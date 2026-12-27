@@ -135,7 +135,7 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'machine.join': {
       const n = nets.find((x) => x.ssid === p['ssid']);
       if (!n) return refuse('That network is out of range now.');
-      if (n.secure && !n.known && p['password'] !== 'sample') return refuse('That password is wrong. In sample mode it is “sample”.');
+      if (n.secure && !n.known && p['password'] !== 'sample99') return refuse('That password is wrong. In sample mode it is “sample99”.');
       for (const x of nets) x.joined = x === n;
       n.known = true;
       machine.wifi = { on: true, ssid: n.ssid };

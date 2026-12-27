@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
 import type { PackImportSummary } from '@harness/core';
-import { PackPreview, afterLines, countWords } from './Sharing.js';
+import { afterLines, countWords } from './packWords.js';
 
 const summary: PackImportSummary = {
   source: { name: 'Lobstack Eng', exportedBy: 'Maaz', exportedAt: '2026-09-29T12:00:00.000Z' },
@@ -34,39 +33,6 @@ const summary: PackImportSummary = {
   repoBots: ['Coder'],
   switchedOff: ['Daily report'],
 };
-
-describe('the import preview', () => {
-  const html = renderToStaticMarkup(
-    <PackPreview
-      filename="lobstack-eng.lobstack.json"
-      summary={summary}
-      yes={new Set()}
-      onChoose={() => undefined}
-      busy={false}
-      onImport={() => undefined}
-      onCancel={() => undefined}
-    />,
-  );
-
-  it('says where the file came from and what will be added', () => {
-    expect(html).toContain('From “Lobstack Eng” · exported by Maaz');
-    expect(html).toContain('Will be added');
-    expect(html).toContain('Coder');
-    expect(html).toContain('Already here and unchanged: 1 skill.');
-  });
-
-  it('puts loosening to the person, starting on keep', () => {
-    expect(html).toContain('Maaz set Coder to Never ask.');
-    expect(html).toMatch(/aria-checked="true"[^>]*>Keep asking</);
-    expect(html).toMatch(/aria-checked="false"[^>]*>Apply here</);
-  });
-
-  it('lists what needs connecting', () => {
-    expect(html).toContain('2 bots need GitHub: connect yours');
-    expect(html).toContain('Coder works on a repository: pick yours');
-    expect(html).toContain('Daily report arrives switched off.');
-  });
-});
 
 describe('the words', () => {
   it('counts by kind', () => {

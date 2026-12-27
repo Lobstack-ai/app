@@ -65,7 +65,7 @@ export function placeFor(open: { section: SettingsSection; anchor?: string }): P
   return GENERAL[to] ?? (to in PAGES ? (to as PageId) : PLACE_OF.general);
 }
 
-const VIEW: Record<PageId, () => JSX.Element | null> = {
+export const VIEW: Record<PageId, () => JSX.Element | null> = {
   home: HomePage,
   system: () => <Group of="system" />,
   about: About,

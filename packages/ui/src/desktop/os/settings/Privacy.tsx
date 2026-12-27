@@ -5,7 +5,7 @@ import { useActions, useAppState } from '../../../state/app.js';
 import { botById } from '../../../state/store.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { saveBytesAs } from '../../../lib/attachmentUrl.js';
-import { waitingLine, SHARED_ITEMS, NEVER_SHARED_ITEMS } from '../../../views/settings/MemoryShare.js';
+import { NEVER_SHARED_ITEMS, SHARED_ITEMS, sharedWords, waitingLine } from '../../../lib/settingsWords.js';
 import { doing } from '../../agentsNow.js';
 import { clipPrefs, clips, setClips } from '../../clips.js';
 import { G, Mark, p } from '../../p.js';
@@ -303,7 +303,7 @@ function Better(): JSX.Element | null {
     <>
       <Trow name="Help Make Lobstack Better" note="Off unless you turn it on. Nothing is shared without it" on={v.on} onChange={(on) => void actions.ask('nexShare.set', { on }).then((got) => got && setV(got))} />
       <Srow
-        note={[`Shared: ${small(SHARED_ITEMS)}`, `Never: ${small(NEVER_SHARED_ITEMS)}`, wait ?? ''].filter(Boolean).join('. ')}
+        note={[`Shared: ${small(SHARED_ITEMS)}`, `Never: ${small(NEVER_SHARED_ITEMS)}`, 'Sent as weekly totals. It isn’t kept with your account, but because Lobstack bills these runs, it could match them to you', wait?.replace(/\.$/, '') ?? ''].filter(Boolean).join('. ')}
         end={
           <Btn kind="ghost" onClick={() => setOpen(!open)}>
             {open ? 'Hide' : 'See What Went'}
@@ -316,8 +316,8 @@ function Better(): JSX.Element | null {
         <>
           {v.shared.length === 0 ? <div className={p('crow muted sm')}>Nothing has been shared from this computer</div> : null}
           {v.shared.map(({ row }) => (
-            <Srow key={row.rowId} note={`${row.model === 'other' ? 'Another model' : row.model} · ${row.outcome} · week ${row.week}`} end={<small className={p('muted num')}>{row.runs === 1 ? '1 job' : `${row.runs} jobs`}</small>}>
-              {row.jobType}
+            <Srow key={row.rowId} note={sharedWords(row).note} end={<small className={p('muted num')}>{row.runs === 1 ? '1 job' : `${row.runs} jobs`}</small>}>
+              {sharedWords(row).name}
             </Srow>
           ))}
           {v.shared.length > 0 && !sure ? <Srow end={<Btn onClick={() => setSure(true)}>Delete It…</Btn>}>Stop, and delete what was shared</Srow> : null}

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Connector } from '@harness/core';
 import { FixtureTransport } from '../client/fixtures.js';
 import { PermissionsView, permissionCell } from './Permissions.js';
-import { SETTINGS_SECTIONS } from './Settings.js';
+import { SETTINGS_SECTIONS } from './settings/sections.js';
 
 async function fixture() {
   const t = new FixtureTransport();

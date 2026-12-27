@@ -202,7 +202,7 @@ describe('nothing is sent without the Send button', () => {
     expect(dialog.match(/void send\(\)/g)).toHaveLength(1);
     expect(dialog.match(/onClick=\{onSend\}/g)).toHaveLength(1);
     expect(dialog).toMatch(/onClick=\{onSend\}[\s\S]{0,200}'Send'/);
-    for (const other of ['../App.tsx', './RunCard.tsx', './Drawer.tsx', '../views/Settings.tsx', './ErrorBoundary.tsx']) {
+    for (const other of ['../App.tsx', './RunCard.tsx', './Drawer.tsx', '../desktop/os/settings/Update.tsx', './ErrorBoundary.tsx']) {
       expect(src(other), other).not.toMatch(/sendReport|report\.send/);
     }
   });

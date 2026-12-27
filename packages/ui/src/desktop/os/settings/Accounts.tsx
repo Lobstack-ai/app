@@ -266,18 +266,18 @@ const ROLES = [
 ] as const;
 
 /** On a shared server, the people it lets in. On your own computer, its other accounts, which only the system may add or remove. */
-function People(): JSX.Element {
+export function People({ initial = null, token = null }: { initial?: { owner: string; people: PersonView[] } | null; token?: { name: string; token: string } | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { access } = state;
   const shared = Boolean(access) && (state.storage?.remote === true || access?.shared === true);
   const here = useAsk('machine.people', {}).got?.people ?? [];
-  const [list, setList] = useState<{ owner: string; people: PersonView[] } | null>(null);
+  const [list, setList] = useState(initial);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [role, setRole] = useState<'admin' | 'member'>('member');
   const [said, setSaid] = useState<string | null>(null);
-  const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  const [made, setMade] = useState(token);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = (): Promise<void> => actions.listPeople().then(setList);

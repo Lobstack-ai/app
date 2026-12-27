@@ -18,7 +18,7 @@ const WAITS: ReadonlyArray<readonly [PhoneWindow, string]> = [
   ['run', 'As Long as the Job Runs'],
 ];
 
-export function Devices(): JSX.Element {
+export function Devices({ initial = null }: { initial?: DevicesList | null } = {}): JSX.Element {
   const { phone } = useAppState();
   const actions = useActions();
   const go = useGo();
@@ -28,7 +28,7 @@ export function Devices(): JSX.Element {
   useEffect(() => {
     if (answered) go('phone');
   }, [answered, go]);
-  return <List go={go} />;
+  return <List go={go} initial={initial} />;
 }
 
 function Dev({ i, name, notes, may, on, tag, children }: { i: Glyph; name: string; notes: string; may: string; on: boolean | null; tag?: string; children?: React.ReactNode }): JSX.Element {
@@ -79,13 +79,13 @@ function Sure({ title, note, yes, busy, onYes, onNo }: { title: string; note: st
   );
 }
 
-function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element {
+function List({ go, initial }: { go: (page: 'phone' | 'computer') => void; initial: DevicesList | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const page = useGo();
   const { phone } = state;
   const about = useAsk('machine.about', {}).got;
-  const [list, setList] = useState<DevicesList | null>(null);
+  const [list, setList] = useState(initial);
   const [remote, setRemote] = useState<RemoteDaemon | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   const [naming, setNaming] = useState<{ id: string; name: string; wrong: string | null } | null>(null);
