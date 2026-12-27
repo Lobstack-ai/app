@@ -61,6 +61,9 @@ function useWorld(): { world: World | null; problem: string | null } {
   return { world, problem: bad };
 }
 
+/* Files opens on everything agents made; the older app's Library opened on documents. */
+let looked = false;
+
 interface Trail {
   list: Place[];
   at: number;
@@ -100,6 +103,11 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
   /** New things can be made here. */
   const can = place !== null && isPath(place) && !locked && shown !== null && !shown.problem;
   const mayChange = (r: Row | null): boolean => r?.entry !== undefined && w !== null && !stays(w, r.entry.path) && (isPath(place ?? '') ? !locked : true);
+
+  useEffect(() => {
+    if (!looked && libraryFilter.get().kind === 'documents') libraryFilter.set({ kind: 'all' });
+    looked = true;
+  }, []);
 
   /* ---- going places ---- */
   const go = useCallback((to: Place): void => {
@@ -455,7 +463,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
   };
 
   return (
-    <div className="fv-files" ref={root}>
+    <>
       <Side label="Files" className="fside" style={{ width: 252 }}>
         <Cap>Pinned</Cap>
         {PINNED.map((id) => w?.places.find((x) => x.id === id)).map((x) =>
@@ -490,7 +498,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
           </Nav>
         </div>
       </Side>
-      <div className={p('fmain')} onKeyDown={onKeys}>
+      <div className={p('fmain')} ref={root} onKeyDown={onKeys}>
         <header className={p('mh fmh')}>
           <span className={p('row g4 fnavb')}>
             <button type="button" className={p('tbtn')} aria-label="Back" disabled={trail.at <= 0} onClick={() => step(-1)}>
@@ -655,7 +663,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
                       <span className={p('row g8 clip')}>
                         {face(r, 18)}
                         {naming === r.id ? <NameBox start={r.name} whole={r.go !== undefined} onDone={(v) => void rename(r, v)} onStop={() => setNaming(null)} /> : <span className={p('clip')}>{r.name}</span>}
-                        {r.where && (q || virtual) && !trash ? <small className={p('muted clip')}>in {r.where}</small> : null}
+                        {r.where && q && !trash ? <small className={p('muted clip')}>in {r.where}</small> : null}
                       </span>
                       <span className={p('row g8 muted clip')}>
                         {trash ? (
@@ -688,13 +696,13 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
           <span className={p('grow')} />
           <span>{drive ? (drive.free === null ? '' : `${sizeWord(drive.free)} free${drive.size ? ` of ${sizeWord(drive.size)}` : ''}`) : w?.free ? `${sizeWord(w.free)} free on this computer` : ''}</span>
         </div>
-      </div>
       <div className={p('fd-g')} ref={ghost} aria-hidden="true">
         <G i="doc" s={18} />
         <span />
       </div>
       <input ref={chooser} type="file" multiple hidden onChange={(e) => void addFiles(actions, [...(e.target.files ?? [])], into.current, w ? labelOf(w, into.current) : undefined)} />
-    </div>
+      </div>
+    </>
   );
 }
 

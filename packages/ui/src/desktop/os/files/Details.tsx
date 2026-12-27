@@ -197,7 +197,7 @@ export function Details({ row, place, world: w, grants, locked, over, does }: { 
     ['Kept', drive ? `On ${drive.name}` : 'On this computer'],
     [
       'Backed up',
-      row.app || (locked && place !== TOP && !k) ? (
+      row.app || (locked && isPath(place)) ? (
         'Not needed. Updates can put it back'
       ) : backedUp === 'Not backed up' ? (
         <Link key="b" onClick={() => goSettings(actions, 'backup')}>
@@ -214,7 +214,7 @@ export function Details({ row, place, world: w, grants, locked, over, does }: { 
       {!folder && (e || k) && k?.artifact.kind !== 'app' ? (
         <Preview file={e ? { path: e.path, name: e.name, size: e.size, modifiedAt: e.modifiedAt } : (shownOf(k!.artifact) as never)} />
       ) : (
-        <div className={p('fthumb')}>{row.bot ? <BotSigil id={row.bot} name={row.name} size={64} /> : <G i={row.i} s={64} w={1.2} {...(row.folder ? {} : { c: 'var(--t2)' })} />}</div>
+        <div className={p('fthumb')}>{row.bot ? <BotSigil id={row.bot} name={row.name} size={64} /> : <G i={row.own ?? row.i} s={64} w={1.2} {...(row.folder && !row.own ? {} : { c: 'var(--t2)' })} />}</div>
       )}
       <div>
         <b style={{ fontSize: 15 }}>{row.name}</b>
@@ -245,7 +245,7 @@ export function Details({ row, place, world: w, grants, locked, over, does }: { 
           </div>
         ))}
       </div>
-      {locked && e && place !== TOP ? (
+      {locked && e && isPath(place) ? (
         <div className={p('fro')}>
           <G i="lock" s={14} />
           <span>Part of the computer itself</span>

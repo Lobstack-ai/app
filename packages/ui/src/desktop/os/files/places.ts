@@ -67,6 +67,7 @@ export function chainOf(w: World, p: Place): Place[] {
   return [TOP, ...out];
 }
 export const upFrom = (w: World, p: Place): Place | null => {
+  if ([RECENTS, SEEN, MADE].includes(p)) return null;
   const c = chainOf(w, p);
   return c.length > 1 ? c.at(-2)! : null;
 };
@@ -76,7 +77,7 @@ export function noteOf(w: World, p: Place, locked: boolean): { i: Glyph; text: s
   if (p === TOP) return { i: 'lock', text: 'The top of this computer' };
   if (p === AGENTS) return { i: 'lock', text: 'One folder per agent. Each agent can always use its own' };
   if (p === APPS) return { i: 'lock', text: 'Installed apps and agents. Only the Store changes these' };
-  if (locked) return { i: 'lock', text: 'The computer itself. Nobody can change it here, not even agents' };
+  if (locked && isPath(p)) return { i: 'lock', text: 'The computer itself. Nobody can change it here, not even agents' };
   const shared = pathOf(w, 'shared');
   if (p === shared) return { i: 'users', text: 'Everyone who uses this computer', info: true };
   return null;

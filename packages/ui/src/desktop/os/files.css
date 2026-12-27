@@ -1,9 +1,5 @@
 /* Files and the Viewer: only what the design's own rules can't say about real files. */
 
-.fv-files {
-  display: contents;
-}
-
 /* Where something being dragged would land: the design's own mark for it. */
 .lobos .p-fside [data-over],
 .lobos .p-frow2[data-over],
