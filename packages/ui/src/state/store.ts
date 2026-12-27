@@ -70,7 +70,7 @@ export type View =
   /** One agent's own page: who it is, what it can do, what it knows. */
   | { kind: 'agent'; botId: Id; focus?: BotFocus }
   /** Every finished job, by day. */
-  | { kind: 'receipts' }
+  | { kind: 'receipts'; /** Only this agent's. */ botId?: Id }
   /** What every agent is doing now. */
   | { kind: 'work' }
   /** Every team as a crew: who is on it, who is working, who waits on you. The rail's Teams. */

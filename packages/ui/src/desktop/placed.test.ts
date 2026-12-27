@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_PLACED, mayDock, placed, readPlaced, setIn } from './placed.js';
+import { FIRST_PLACED, mayDock, mayKeep, placed, readPlaced, setIn, type ItemKey } from './placed.js';
 
 describe('what is kept in the dock, Start and on the desktop', () => {
   it('adds, takes off and moves, never twice', () => {
@@ -13,6 +13,10 @@ describe('what is kept in the dock, Start and on the desktop', () => {
     expect(got.pins).toEqual(FIRST_PLACED.pins);
     expect(got.hid).toEqual(['r1']);
     expect(mayDock('ag:1')).toBe(false);
+  });
+  it('never keeps a window that is only there while something is open in it', () => {
+    expect(readPlaced({ dock: ['mail', 'ext', 'viewer', 'review'] }).dock).toEqual(['mail']);
+    expect(['ext', 'viewer2', 'review', 'markets', 'st:c1'].map((k) => mayKeep(k as ItemKey))).toEqual([false, false, false, true, true]);
   });
   it('is each company’s own', () => {
     placed.set('a', { dock: ['mail'] });

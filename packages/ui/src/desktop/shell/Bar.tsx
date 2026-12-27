@@ -8,7 +8,7 @@ import { guessChrome, resolveChrome, WindowButtons } from '../../components/Titl
 import { deskApp } from '../apps.js';
 import { useFullScreen } from '../fullScreen.js';
 import { useLock, useMachine } from '../machine.js';
-import { barMenus, rowsOf } from '../menus.js';
+import { barMenus, printable, rowsOf } from '../menus.js';
 import { DefaultModel } from '../ModelPicker.js';
 import { easePrefs } from '../prefs.js';
 import { useFacts } from '../windowAsk.js';
@@ -137,6 +137,7 @@ export function Bar(does: BarDoes): JSX.Element {
     pending,
     paused: state.agentsPaused,
     picked: facts.files?.picked?.kind === 'file',
+    prints: printable(app, facts.files?.picked?.kind === 'file'),
     changed: facts.code?.changed === true,
     loggedIn: state.engine === 'lobstack' && Boolean(state.provider?.lobstack.hasKey),
     canLock: lock !== null,

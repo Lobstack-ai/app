@@ -76,7 +76,11 @@ export class SetupFile {
 const many = (n: number, one: string, more: string): string => `${n} ${n === 1 ? one : more}`;
 
 export const setupHandlers: { [M in Methods]: Handler<M> } = {
-  'setup.state': (_p, deps) => have(deps, 'setup').state(),
+  'setup.state': (_p, deps) => {
+    const s = have(deps, 'setup').state();
+    /* Agents in any workspace: somebody used Lobstack here before there was a setup to finish. */
+    return { ...s, done: s.done || (deps.workspaces?.list() ?? []).some((w) => w.bots > 0) };
+  },
   'setup.done': (p, deps) => have(deps, 'setup').finish(String(p.name ?? ''), p.hasWords === true),
 
   'machine.switchPerson': (_p, deps) => plainly(have(deps, 'computer').switchPerson()),

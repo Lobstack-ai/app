@@ -19,7 +19,8 @@ import { setupAgain } from '../setupAgain.js';
 import { tell } from '../tell.js';
 import { openTool } from '../tools.js';
 import { askWindow, useFacts } from '../windowAsk.js';
-import { addOwn, pickOwn } from './addFiles.js';
+import { addFiles } from '../os/files/work.js';
+import { pickOwn } from './addFiles.js';
 import { APP_IDS, closeApp, minimizeApp, showDesktop, snapApp, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
 import { deskDo } from './DeskIcons.js';
 import { goSettings } from './goSettings.js';
@@ -89,11 +90,11 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
   const addTo = (here: boolean): void => {
     const shown = here ? facts.files?.folder : null;
     pickOwn((files) => {
-      if (shown) return void addOwn(actions, files, shown);
+      if (shown) return void addFiles(actions, files, shown);
       void actions.transport.request('files.places', {}).then(
         ({ places }) => {
           const to = places.find((x) => x.id === 'desktop') ?? places.find((x) => x.id === 'home');
-          if (to) void addOwn(actions, files, to.path);
+          if (to) void addFiles(actions, files, to.path);
         },
         (err: unknown) => tell(err instanceof Error ? err.message : String(err), { warn: true }),
       );

@@ -228,7 +228,7 @@ function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element
       <div className={p('dv-add')}>
         <Add i="phone2" name="Add a Phone" note="Approve from anywhere with the Lobstack app" onClick={() => go('phone')} />
         <Add i="box" name="Add a Lobstack Computer" note="Runs your agents while this one is off" onClick={() => go('computer')} />
-        {tele && !tele.chat ? <Add i="chat" name="Add Telegram" note="Approve in a chat with your own bot" onClick={() => actions.setDrawer({ kind: 'connector_add', connectorKind: 'telegram' })} /> : null}
+        {tele && !tele.chat ? <Add i="chat" name="Add Telegram" note="Approve in a private chat of your own" onClick={() => actions.setDrawer({ kind: 'connector_add', connectorKind: 'telegram' })} /> : null}
       </div>
       <Sh3>Approvals on Your Phone</Sh3>
       <Scard>

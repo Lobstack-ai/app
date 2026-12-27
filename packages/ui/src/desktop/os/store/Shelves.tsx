@@ -683,7 +683,7 @@ export function TelegramPage({ onApp, has }: { onApp: () => void; has: boolean }
   const left = pair ? Math.max(0, Math.round((Date.parse(pair.expiresAt) - now) / 1000)) : 0;
   return (
     <>
-      <Head title="Answer from Telegram">Approve and Decline under each question, in a chat with a bot of your own. Payments show there too, but you approve them here</Head>
+      <Head title="Answer from Telegram">Approve and Decline under each question, in a private chat of your own. Payments show there too, but you approve them here</Head>
       {!state.phone ? (
         <p className={p('muted')}>Reading…</p>
       ) : !t ? (
@@ -722,7 +722,7 @@ export function TelegramPage({ onApp, has }: { onApp: () => void; has: boolean }
           {pair ? (
             <div className={p('gl-r')}>
               <span className={p('two grow')}>
-                <span>Send this code to {t.bot ?? 'your bot'}</span>
+                <span>Send this code to {t.bot ?? 'your chat'}</span>
                 <b className={`${p('num')} os-code`} aria-label={`Code ${pair.code.split('').join(' ')}`}>
                   {pair.code}
                 </b>
@@ -755,10 +755,10 @@ export function TelegramPage({ onApp, has }: { onApp: () => void; has: boolean }
               }}
             >
               <span className={p('two')}>
-                <span>Your bot’s key</span>
+                <span>The key from Telegram</span>
                 <small className={p('muted')}>In Telegram, send /newbot to @BotFather. Paste the key it gives you</small>
               </span>
-              <input className="os-grow" type="password" aria-label="Your bot’s key" autoComplete="new-password" spellCheck={false} placeholder="123456789:AA…" value={token} disabled={busy} onChange={(e) => setToken(e.target.value)} />
+              <input className="os-grow" type="password" aria-label="The key from Telegram" autoComplete="new-password" spellCheck={false} placeholder="123456789:AA…" value={token} disabled={busy} onChange={(e) => setToken(e.target.value)} />
               <Btn kind="white" type="submit" disabled={busy || !token.trim()}>
                 {busy ? 'Connecting…' : 'Connect'}
               </Btn>
@@ -768,7 +768,7 @@ export function TelegramPage({ onApp, has }: { onApp: () => void; has: boolean }
             <div className={p('gl-r')}>
               <span className={p('two grow')}>
                 <span>{sure ? 'Turn it off?' : 'Stop answering from Telegram'}</span>
-                <small className={p('muted')}>{sure ? 'Questions stop going there now, buttons already sent stop working, and the bot’s key is forgotten' : 'You can set it up again any time'}</small>
+                <small className={p('muted')}>{sure ? 'Questions stop going there now, buttons already sent stop working, and its key is forgotten' : 'You can set it up again any time'}</small>
               </span>
               {sure ? (
                 <Btn kind="ghost" onClick={() => setSure(false)}>

@@ -26,6 +26,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import type { PlanFacts } from '@harness/core';
 
 import { AgentProcess, agentEnv, agentSignInMethod, needsSignIn, withTimeout, type AcpAgentLaunch } from './acp.js';
+import { commandFor } from './acpAgents.js';
 import { isoOf, modelOptionOf, offeredModels, type OfferedModel } from './acpPlans.js';
 
 export interface ProgramFacts extends PlanFacts {
@@ -63,17 +64,21 @@ interface Ran {
 function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string, string>, opts: { ms: number; signal?: AbortSignal; onOut?: (all: string) => void }): Promise<Ran> {
   const command = launch.program ?? launch.command;
   return new Promise((resolve, reject) => {
-    const windowsScript = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
-    const child = spawn(command, [...(launch.programArgs ?? []), ...args], {
+    const cmd = commandFor(command, [...(launch.programArgs ?? []), ...args]);
+    const child = spawn(cmd.command, cmd.args, {
       env,
       cwd: tmpdir(),
       /* Left open and empty: a program that also takes a pasted code waits on it instead of giving up. */
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      ...(windowsScript ? { shell: true } : {}),
+      ...(cmd.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     let out = '';
-    const stop = (): void => void child.kill();
+    /* On Windows the program can be behind cmd.exe: ending that alone would leave it waiting for the log in. */
+    const stop = (): void => {
+      if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+      else child.kill();
+    };
     const timer = setTimeout(stop, opts.ms);
     opts.signal?.addEventListener('abort', stop, { once: true });
     const add = (d: Buffer): void => {

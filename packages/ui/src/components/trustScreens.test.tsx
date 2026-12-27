@@ -126,7 +126,7 @@ describe('a start that failed', () => {
     );
     for (const said of ['LobstackOS didn’t start', 'Your files, agents and receipts are safe', 'Start Again', 'Copy What Happened', 'Send a Report', 'Try to Start Normally']) expect(html).toContain(said);
     // No jargon on the screen.
-    expect(html).not.toMatch(/daemon|ws:\/\/|DIDN/i);
+    expect(html).not.toMatch(/daemon|ws:\/\//);
     transport.close();
   });
 

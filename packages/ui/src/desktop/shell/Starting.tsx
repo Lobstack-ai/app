@@ -19,12 +19,13 @@ export function DrawnLogo({ size, how }: { size: number; how: 'loop' | 'out' | '
         ))}
       </svg>
     );
+  const moves = how === 'loop' ? p('ls-loop') : p('ls-out');
   return (
-    <svg className={p('ls-an', how === 'loop' ? 'ls-loop' : 'ls-out')} width={size} height={size} viewBox="147 140 720 720" role="img" aria-label="Lobstack">
+    <svg className={`${p('ls-an')} ${moves}`} width={size} height={size} viewBox="147 140 720 720" role="img" aria-label="Lobstack">
       {LOGO_FOLDS.map((d, i) => (
         <g key={i}>
           <mask id={`${id}${i}`} maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000">
-            <path className={p('ls-s', i === 0 ? 's0' : i === 1 ? 's1' : 's2')} pathLength="1" d={LOGO_LINES[i]} fill="none" stroke="#fff" strokeWidth="170" />
+            <path className={p('ls-s', i === 1 && 's1', i === 2 && 's2')} pathLength="1" d={LOGO_LINES[i]} fill="none" stroke="#fff" strokeWidth="170" />
           </mask>
           <g mask={`url(#${id}${i})`}>
             <path fill="currentColor" d={d} />
