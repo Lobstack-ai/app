@@ -102,7 +102,7 @@ const longLog = {
     { type: 'onlyChanged', paths: ['report.json'], say: 'Nothing but report.json should have been added or changed.' },
   ],
   fake: {
-    pass: [{ call: 'shell', args: { command: `node --input-type=module -e "${`${COUNT_LOG} (await import('node:fs')).writeFileSync('report.json', JSON.stringify(right));`.replace(/"/g, '\\"')}"` } }, { say: 'Written.' }],
+    pass: [{ call: 'shell', args: { command: `node --input-type=module -e "${`${COUNT_LOG} (await import('node:fs')).writeFileSync('report.json', JSON.stringify(right));`.replace(/[\\"]/g, '\\$&')}"` } }, { say: 'Written.' }],
     fail: [{ call: 'write_file', args: { path: 'report.json', content: '{"errors": 1204, "topCode": "E101", "worstHour": 13}\n' } }, { say: 'Written.' }],
   },
 };
