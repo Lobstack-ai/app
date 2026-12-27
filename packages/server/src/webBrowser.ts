@@ -129,6 +129,8 @@ interface Tab {
   /** The next window it opens stays behind: a middle click, or one with Ctrl held. */
   behind: number;
   opening: Promise<Page> | null;
+  /** Its page has just closed, and whether the tab goes with it is being settled. */
+  ending: Promise<void> | null;
   find: { text: string; at: number; of: number } | null;
   pressed: boolean;
   /** The person's clicks and keys, each after the one before. */
@@ -600,6 +602,9 @@ export class WebBrowser {
   private pageOf(tab: Tab, opts: { restore?: boolean } = {}): Promise<Page> {
     if (tab.page && !tab.page.isClosed()) return Promise.resolve(tab.page);
     tab.opening ??= (async () => {
+      // A look at a tab in the moment it closes must not open it again.
+      await tab.ending;
+      if (!this.tabs.includes(tab)) throw gone('That tab is closed');
       const context = await this.start();
       const spare = context.pages().find((x) => !this.tabs.some((t) => t.page === x) && x.url() === 'about:blank' && !this.unclaimed.has(x) && !this.adopting.has(x));
       let page = spare;
@@ -619,7 +624,7 @@ export class WebBrowser {
         }
       }
       await this.wire(tab, page);
-      if (opts.restore && isWeb(tab.url)) void this.goto(tab, tab.url, false);
+      if (opts.restore && isWeb(tab.url)) void this.goto(tab, tab.url, false).catch(() => undefined);
       return page;
     })().finally(() => {
       tab.opening = null;
@@ -763,11 +768,16 @@ export class WebBrowser {
       const { context } = this;
       if (!mine() || context === null) return;
       // Chromium going away closes every page a moment before it says so itself. Those tabs stay.
-      setTimeout(() => {
-        if (this.context !== context || !mine()) return;
-        Object.assign(tab, { page: null, cdp: null });
-        this.drop(tab);
-      }, 40);
+      tab.ending = new Promise((done) => {
+        setTimeout(() => {
+          tab.ending = null;
+          if (this.context === context && mine()) {
+            Object.assign(tab, { page: null, cdp: null });
+            this.drop(tab);
+          }
+          done();
+        }, 40);
+      });
     });
   }
 

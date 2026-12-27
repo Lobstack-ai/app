@@ -212,7 +212,10 @@ describe.skipIf(!HAS)('the person’s browser', { timeout: 120_000 }, () => {
       await press(w, 40, 150);
       s = await until(w, (x) => x.tabs.length === 2 && front(x).title === 'Second', 'opens a tab');
       await w.shut(s.active);
+      // An open window never stops asking for pictures: that must not open the tab again.
       s = await until(w, (x) => x.tabs.length === 1, 'closes it');
+      await new Promise((r) => setTimeout(r, 300));
+      expect(w.state().tabs.map((t) => t.id)).toEqual([id]);
       expect(s.closed).toBe(1);
       await press(w, 40, 110, { button: 'middle' });
       s = await until(w, (x) => x.tabs.length === 2, 'opens behind');
