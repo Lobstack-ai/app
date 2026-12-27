@@ -249,7 +249,7 @@ function Sheet(): JSX.Element {
         then();
       };
       const row: Record<Kind, readonly [string, string, () => void]> = {
-        files: [`${s.files === 1 ? '1 file' : `${s.files.toLocaleString()} files`}, in the same folders${s.skipped ? `. ${s.skipped === 1 ? '1 didn’t copy. Look for it' : `${s.skipped.toLocaleString()} didn’t copy. Look for them`} on ${there}` : ''}`, 'Show', go(() => s.folder && filesAt.folder(s.folder))],
+        files: [`${s.files === 1 ? '1 file' : `${s.files.toLocaleString()} files`}, in the same folders${s.skipped ? `. ${s.skipped.toLocaleString()} didn’t copy` : ''}`, 'Show', go(() => s.folder && filesAt.folder(s.folder))],
         agents: ['Its backup, and its 24 recovery words', 'Connect…', () => setPage('backup')],
         mail: ['Log in to your accounts to finish', 'Log In', go(() => goApp('mail'))],
         pw: ['Export them in your old browser, then choose the file here', 'Choose…', () => setPage('file')],

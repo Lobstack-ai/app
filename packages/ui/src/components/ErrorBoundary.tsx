@@ -64,7 +64,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
         { name: 'Load It Again', note: 'What you were typing may be gone. Nothing else is', i: 'restart', run: () => globalThis.location?.reload() },
         {
           name: copied ? 'Copied' : 'Copy What Happened',
-          note: 'To paste to somebody who can help. No keys, names or addresses',
+          note: 'For somebody who can help. No keys or email',
           i: 'copy',
           run: () =>
             void copyText(
