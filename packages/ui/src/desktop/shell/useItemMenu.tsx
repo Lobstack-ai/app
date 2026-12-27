@@ -89,7 +89,6 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   return { show, sheets };
 }
 
-export const askAbout = (files: readonly string[]): string => `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`;
 
 const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const WORDS = new Set<Kind>(['txt', 'md', 'code', 'json']);
