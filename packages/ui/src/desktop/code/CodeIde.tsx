@@ -487,7 +487,6 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
   };
   useAsked('code', { new: newAstac, find: () => (file ? act('actions.find') : showView('search')), open: () => openSheet('pc', true), save: saveOut });
   useTellBar('code', { changed: s.dirty().length > 0 });
-  useTellBar('code', { changed: s.dirty().length > 0 });
 
   const cmd = (k: string): string => (mac ? `⌘${k.replace('Shift ', '⇧').replace('Alt ', '⌥')}` : `Ctrl ${k}`);
   const changed = path !== null && (st?.files.some((f) => f.path === path) ?? false);
