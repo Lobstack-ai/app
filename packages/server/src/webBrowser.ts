@@ -76,6 +76,7 @@ import {
   type Frame,
   type Page,
 } from '@harness/browser/person';
+import { InTurn } from './inTurn.js';
 import { log } from './logger.js';
 import { TRACKERS } from './webTrackers.js';
 
@@ -128,6 +129,8 @@ interface Tab {
   opening: Promise<Page> | null;
   find: { text: string; at: number; of: number } | null;
   pressed: boolean;
+  /** The person's clicks and keys, each after the one before. */
+  line: InTurn;
   results: WebTab['results'];
   /** What was sent on a log-in form, until it is clear whether it worked. */
   typed: { origin: string; username: string; password: string; at: number } | null;
@@ -308,7 +311,6 @@ export class WebBrowser {
   private looked = 0;
   private asleep: ReturnType<typeof setInterval> | null = null;
   /** Everything the person does to a page, in the order they did it. */
-  private line: Promise<unknown> = Promise.resolve();
   private making = 0;
   private readonly unclaimed = new Set<Page>();
   private readonly adopting = new Set<Page>();
@@ -398,7 +400,7 @@ export class WebBrowser {
   /* ---------------------------- what is shown ---------------------------- */
 
   private blank(): Tab {
-    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, find: null, pressed: false, results: null, typed: null };
+    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, find: null, pressed: false, line: new InTurn(), results: null, typed: null };
   }
 
   private changed(save = false): void {
@@ -634,9 +636,11 @@ export class WebBrowser {
   }
   private async take(page: Page): Promise<void> {
     if (page.isClosed() || this.tabs.some((t) => t.page === page)) return;
+    const now = Date.now();
     const from = await page.opener().catch(() => null);
     const parent = this.tabs.find((t) => t.page && t.page === from) ?? this.tabs.find((t) => t.id === this.active);
-    const now = Date.now();
+    // A click still on its way in may be the one that asked for it.
+    if (parent) await this.quick(parent.line.idle(), CLICKED_MS);
     if (!parent || now - parent.touched > CLICKED_MS || this.tabs.length >= TABS_MAX) {
       if (!isWeb(page.url())) await page.waitForURL(/^https?:/, { waitUntil: 'commit', timeout: 1_500 }).catch(() => undefined);
       const url = page.url();
@@ -720,6 +724,8 @@ export class WebBrowser {
       if (!mine()) return void dialog.dismiss().catch(() => undefined);
       const kind = dialog.type() === 'beforeunload' ? 'leave' : (dialog.type() as 'alert' | 'confirm' | 'prompt');
       this.asks.push({ dialog, ask: { id: randomUUID().slice(0, 8), tabId: tab.id, kind, from: hostOf(page.url()), text: dialog.message().slice(0, 4000), value: dialog.defaultValue() } });
+      // Its page answers nothing until the person does.
+      tab.line.letGo();
       if (kind === 'leave' && this.active !== tab.id) void this.pick(tab.id);
       this.changed();
     });
@@ -1142,10 +1148,7 @@ export class WebBrowser {
   /** The person's input, in order. A move answers with the pointer to show. */
   input(id: string, e: WebInput): Promise<{ cursor: string | null }> {
     const tab = this.tab(id);
-    const run = this.line.then(() => this.send(tab, e)).catch(() => ({ cursor: null }));
-    // A page stuck in its own dialog holds its input; the next thing the person does must not wait for ever.
-    this.line = Promise.race([run, new Promise((r) => setTimeout(r, 4_000))]);
-    return run;
+    return tab.line.add(() => this.send(tab, e)).catch(() => ({ cursor: null }));
   }
 
   private async hold(page: Page, mods: readonly WebModifier[] | undefined): Promise<void> {
@@ -1195,8 +1198,12 @@ export class WebBrowser {
       if (tab.pressed) return { cursor: null };
       return { cursor: (await this.quick(this.under(page, x, y), 250))?.at.cursor ?? null };
     }
-    tab.touched = Date.now();
-    if (button === 'middle' || (button === 'left' && e.modifiers?.some((m) => m === 'Control' || m === 'Meta'))) tab.behind = Date.now();
+    const behind = button === 'middle' || (button === 'left' && e.modifiers?.some((m) => m === 'Control' || m === 'Meta'));
+    const touch = (): void => {
+      tab.touched = Date.now();
+      if (behind) tab.behind = tab.touched;
+    };
+    touch();
     if (e.type === 'down') {
       this.asks = this.asks.filter((a) => a.ask.tabId !== tab.id || a.ask.kind !== 'choose');
       if (button === 'left') {
@@ -1225,6 +1232,8 @@ export class WebBrowser {
     tab.pressed = false;
     await page.mouse.move(x, y);
     await page.mouse.up({ button, clickCount: clamp(e.clicks ?? 1, 1, 3) });
+    // Counted from when it landed: a busy computer can take seconds over it.
+    touch();
     this.fieldHushed = false;
     this.spotSoon(tab);
     return { cursor: null };
@@ -1249,9 +1258,9 @@ export class WebBrowser {
 
   /** The words selected on the page, and for a cut, take them out. */
   async copy(id: string, cut: boolean): Promise<string> {
-    const { page } = this.tab(id);
+    const { page, line } = this.tab(id);
     if (!page) return '';
-    await this.line;
+    await line.idle();
     for (const frame of page.frames()) {
       const text = await this.quick(frame.evaluate(selectedText));
       if (!text) continue;
