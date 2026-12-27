@@ -191,6 +191,7 @@ import {
   setPreviousCrash,
 } from './report.js';
 import { FirstAnswerService } from './firstAnswer.js';
+import { AgentRecordsService } from './agentRecords.js';
 import { NexShareService } from './nexShare.js';
 import { log } from './logger.js';
 import { BYOK_VENDOR_BASE_URL, createRuntime, type ConsentStore } from '@harness/runtime';
@@ -401,6 +402,8 @@ export interface RpcDeps {
    * in tests that do not need it: off, signed out, and nowhere to send.
    */
   nexShare?: NexShareService;
+  /** Agent activity in the person's Console (agentRecords.ts). Absent like nexShare. */
+  agentRecords?: AgentRecordsService;
   /**
    * Outside agents' remembered yeses (runtime acpConsent.ts), the same file
    * the engine reads, for Settings to list and forget. Absent in a test
@@ -465,6 +468,7 @@ function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove 
   }
 }
 
+const NO_AGENT_RECORDS = new AgentRecordsService({ file: null, gateway: async () => null, client: '', sendAfterMs: null });
 const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, checkEveryMs: null });
 
 /** Help make Lobstack cheaper is the owner's to change: on a shared server a teammate (an admin too) cannot opt everyone in. */
@@ -3401,6 +3405,15 @@ export const handlers: HandlerMap = {
   'nexShare.delete': (_p, deps) => {
     requireOwner(deps, 'Only the owner of this computer can change what it shares.');
     return nexShareFor(deps).deleteShared();
+  },
+
+  /* ---------------- agent activity in the Console (agentRecords.ts) ---------------- */
+
+  'agentRecords.get': (_p, deps) => (deps.agentRecords ?? NO_AGENT_RECORDS).view(),
+
+  'agentRecords.set': (p, deps) => {
+    requireOwner(deps, 'Only the owner of this computer can change what it shares.');
+    return (deps.agentRecords ?? NO_AGENT_RECORDS).setOn(p?.on === true);
   },
 
   /* ---------------- people ---------------- */

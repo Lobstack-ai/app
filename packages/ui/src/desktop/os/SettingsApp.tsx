@@ -48,7 +48,7 @@ const BODY = 'M12 4.5a1.5 1.5 0 1 1 0-.01M5 8.5l7 1.5 7-1.5M12 10v4.5M9 21l3-6.5
 const PARTS: readonly Part[] = [
   { id: 'home', name: 'Home', d: HOME, words: '' },
   { id: 'system', name: 'System', i: 'desk', words: 'notifications sound badge conversations history export advanced labs data where it runs company name' },
-  { id: 'devices', name: 'Bluetooth and Devices', i: 'bt', words: 'phone computer pair telegram approvals' },
+  { id: 'devices', name: 'Bluetooth and Devices', i: 'bt', words: 'phone computer pair telegram approvals console agent activity' },
   { id: 'network', name: 'Network and Internet', i: 'wifi', words: 'connection online offline' },
   { id: 'personalization', name: 'Personalization', d: PALETTE, words: 'theme light dark wallpaper color' },
   { id: 'accounts', name: 'Accounts', i: 'user', words: 'log in log out profile people team sharing' },

@@ -4661,6 +4661,10 @@ export class FixtureTransport implements Transport {
           fixtureNexShare.on = (params as MethodParams['nexShare.set']).on;
           if (!fixtureNexShare.on) fixtureNexShare.waiting = 0;
           return nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key));
+        case 'agentRecords.get':
+        case 'agentRecords.set':
+          if (method === 'agentRecords.set') fixtureAgentRecordsOn = (params as MethodParams['agentRecords.set']).on;
+          return { on: fixtureAgentRecordsOn, signedIn: Boolean(providerState.lobstack.key), waiting: 0, lastSentAt: null, problem: null };
         case 'nexShare.delete':
           fixtureNexShare.on = false;
           fixtureNexShare.waiting = 0;
@@ -7332,6 +7336,7 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('perms') === 'man
  */
 const FIRST_INSTALLED = new Date(Date.now() - 60 * 60_000).toISOString();
 const fixtureNexShare = nexShareFixture();
+let fixtureAgentRecordsOn = false;
 
 const firstAnswerShare = {
   on: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
