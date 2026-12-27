@@ -314,7 +314,7 @@ describe('the Lobstack Gateway adapter', () => {
 
     const nex = models.find((m) => m.id === 'auto');
     expect(nex).toBeDefined();
-    expect(nex?.name).toBe('Auto');
+    expect(nex?.name).toBe('Astacor');
     // The flag, not the price, is what the UI branches on.
     expect(nex?.router).toBe(true);
     // 'router' is not one of the three picker tiers; it sorts as the middle.

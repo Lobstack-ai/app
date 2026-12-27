@@ -134,6 +134,7 @@ import {
   type RouteInfo,
   trimTrailing,
   withEdits,
+  ROUTER_NAME,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -1767,7 +1768,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             const isRouter = m.tier === ROUTER_TIER;
             return {
               id: m.id,
-              name: m.label ?? known?.name ?? m.id,
+              name: isRouter ? ROUTER_NAME : (m.label ?? known?.name ?? m.id),
               tier: TIER_MAP[m.tier ?? ''] ?? known?.tier ?? 'balanced',
               ...(isRouter ? { router: true as const } : {}),
               // The Gateway's price wins over ours for the same model. When

@@ -39,6 +39,7 @@ import {
   type PlanView,
   type StartSessionSpec,
   type WayStop,
+  ROUTER_NAME,
 } from '@harness/core';
 import { idOfOffered, type AcpAgentLaunch, type ByokHost, type PlanProgram, type PlanUse } from '@harness/runtime';
 import type { Store } from '@harness/store';
@@ -480,7 +481,7 @@ export class ModelsService {
   private nameOf(stored: string): string {
     const p = readStoredModel(stored);
     if (!p) return prettyModelName(stored);
-    if (p.kind === 'auto') return 'Auto';
+    if (p.kind === 'auto') return ROUTER_NAME;
     if (p.kind === 'local') return p.name;
     if (p.kind === 'or') return this.or?.models.find((m) => m.id === p.id)?.name ?? this.o.list.maker('openrouter')?.models.find((m) => m.id === p.id)?.name ?? prettyModelName(p.id.slice(p.id.indexOf('/') + 1));
     if (p.model === OWN_CHOICE) return `${PROGRAM_NAME[makerPlan(p.maker) ?? 'claude'] ?? 'Its Program'}’s Choice`;
@@ -556,7 +557,7 @@ export class ModelsService {
     }
 
     const models: ModelChoice[] = [
-      { id: 'auto', name: 'Auto', maker: 'lobstack', note: 'Picks a model for each step', tag: null, inUsd: null, outUsd: null, ctx: null, pays: this.pays('auto', snap) },
+      { id: 'auto', name: ROUTER_NAME, maker: 'lobstack', note: 'Picks a model for each step', tag: null, inUsd: null, outUsd: null, ctx: null, pays: this.pays('auto', snap) },
     ];
     const makers: ModelMaker[] = [];
     for (const m of MODEL_MAKERS) {

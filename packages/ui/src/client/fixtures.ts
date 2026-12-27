@@ -6512,9 +6512,9 @@ const FIXTURE_ENGINE = ((): string => {
   const e = new URLSearchParams(globalThis.location?.search ?? '').get('engine');
   return e === 'lobstack' || e === 'byok' || e === 'copilot' ? e : 'mock';
 })();
-const NEX: Bootstrap['models'][number] = {
+const ROUTER: Bootstrap['models'][number] = {
   id: 'auto',
-  name: 'Auto',
+  name: 'Astacor',
   tier: 'balanced',
   inputUsdPerMTok: 0,
   outputUsdPerMTok: 0,
@@ -6522,7 +6522,7 @@ const NEX: Bootstrap['models'][number] = {
   router: true,
 };
 const models: Bootstrap['models'] = [
-  ...(FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG),
+  ...(FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [ROUTER, ...MODEL_CATALOG] : MODEL_CATALOG),
   // Outside agents are listed beside the engine's models, as the daemon's multiplexed catalogue does.
   ...OUTSIDE_AGENT_MODELS,
 ];

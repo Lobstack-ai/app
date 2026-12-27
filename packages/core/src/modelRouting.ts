@@ -20,7 +20,7 @@
  *
  * WHAT THE LOBSTACK GATEWAY CAN BE TOLD, AND WHAT IT CANNOT (lobstack repo,
  * src/lib/gateway/intelligence.ts `selectModel`). It takes `model`: `auto`
- * (Nex, the router) or a named model -- and a named model is a CEILING, not a
+ * (Astacor, the router) or a named model -- and a named model is a CEILING, not a
  * pin. A simple request is still served by a smaller model, from any listed
  * company, on Lobstack's keys. There is no request field for allowed models,
  * a top tier or a top price. So on that engine the price limit and the
@@ -53,8 +53,13 @@ export const COMPANY_LABEL: Record<ModelCompany, string> = {
   xai: 'xAI',
 };
 
-/** The Gateway's router, shown as Auto. A wire value, not a model. */
+/** The automatic choice: a model is picked for each call. A wire value, not a model. */
 export const ROUTER_MODEL = 'auto';
+/**
+ * What a person sees for it, everywhere (Brandon, 2026-12-27). It picks among
+ * models and is not the one that answers, so a receipt always names that one.
+ */
+export const ROUTER_NAME = 'Astacor';
 
 export function isRouterModel(id: string | null | undefined): boolean {
   return (id ?? '').trim() === ROUTER_MODEL;
@@ -570,7 +575,7 @@ export function cleanRouteInfo(v: unknown): RouteInfo | null {
 
 /** "claude-haiku-4-5" as a person writes it: "Claude Haiku 4.5". For a model no catalogue names. */
 export function prettyModelName(id: string): string {
-  if (isRouterModel(id)) return 'Auto';
+  if (isRouterModel(id)) return ROUTER_NAME;
   const words = bareModel(id.trim()).split(/[-_\s]+/).filter(Boolean);
   const out: string[] = [];
   for (const w of words) {
