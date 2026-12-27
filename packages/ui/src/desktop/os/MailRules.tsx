@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MAIL_RULE_WHEN, type Bot, type MailRow, type MailRule, type MailRuleInput, type MailRuleWhen } from '@harness/core';
 import { useActions } from '../../state/app.js';
 import { p } from '../p.js';
@@ -38,12 +38,17 @@ export function RuleSheet({ had, accountId, bots, first, onSave, onDelete, onClo
       live = false;
     };
   }, [actions, accountId, when]);
+  const sheet = useRef<HTMLFormElement>(null);
+  // Escape closes it from the start, not only once something in it was pressed.
+  useEffect(() => sheet.current?.focus({ preventScroll: true }), []);
   const fits = found?.when === when ? found : null;
   const name = bots.find((b) => b.id === botId)?.name ?? had?.botName ?? 'The agent';
   return (
     <div className={p('mr-w')}>
       <div className={p('st-scrim')} onClick={onClose} />
       <form
+        ref={sheet}
+        tabIndex={-1}
         className={p('st-sheet mr-sh')}
         role="dialog"
         aria-label={had ? 'Edit rule' : 'New rule'}
@@ -69,7 +74,7 @@ export function RuleSheet({ had, accountId, bots, first, onSave, onDelete, onClo
           <span>Give it to</span>
           <Pick label="Give it to" value={botId} options={bots.map((b) => [b.id, b.name] as const)} onPick={setBotId} />
         </div>
-        <p className={p('muted')}>{name} reads it, does its part, and writes an answer if it needs one. It can’t send anything until you approve</p>
+        <p className={p('muted')}>{name} reads it and does its part. It can’t send anything until you approve</p>
         <div className={p('fld')}>
           <span>And then</span>
           <Pick

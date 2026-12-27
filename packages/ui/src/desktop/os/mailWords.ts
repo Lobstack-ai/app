@@ -71,6 +71,18 @@ export function apart(text: string): { own: string; quoted: string } {
   return own ? { own, quoted: lines.slice(at).join('\n').trim() } : { own: text, quoted: '' };
 }
 
+/** It goes to this one address, and nobody else's. */
+export function onlyTo(approval: Approval, address: string): boolean {
+  let args: Record<string, unknown> = {};
+  try {
+    args = (JSON.parse(approval.detailJson ?? '{}') as { args?: Record<string, unknown> }).args ?? {};
+  } catch {
+    // Said as nobody, below.
+  }
+  const said = JSON.stringify([args.to ?? '', args.cc ?? '', args.bcc ?? '']).toLowerCase().match(/[^\s<>"',;[\]\\]+@[^\s<>"',;[\]\\]+/g) ?? [];
+  return said.length === 1 && said[0] === address.toLowerCase();
+}
+
 /** An agent's question that names this person and this subject is about this conversation. */
 export function aboutRow(approval: Approval, row: MailRow): boolean {
   const said = `${approval.intention} ${approval.detailJson ?? ''}`.toLowerCase();

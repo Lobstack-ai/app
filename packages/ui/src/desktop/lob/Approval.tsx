@@ -135,17 +135,20 @@ export interface CardProps {
   onDone?: (yes: boolean) => void;
   /** Where the card isn't in its own conversation: the way there. */
   away?: boolean;
+  /** In Mail, under the email it answers: whose email that is. The page has said the rest. */
+  answers?: string;
   /** Inside a job on Home, which already says what it is. */
   children?: ReactNode;
 }
 
-export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected = false, onDone, away = false }: CardProps): JSX.Element {
+export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected = false, onDone, away = false, answers }: CardProps): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const lock = useLock();
   const bot = botById(state, a.botId);
   const name = bot?.name ?? 'An agent';
-  const it: Asked = readAsk(a, name, state.liveRuns[a.runId]?.prompt);
+  const asks = readAsk(a, name, state.liveRuns[a.runId]?.prompt);
+  const it: Asked = answers ? { ...asks, head: `Reply to ${answers} · sends as you`, why: [] } : asks;
   const pays = it.warn === 'Moves money';
   const pin = pays && lock?.hasPin === true;
   const [editing, setEditing] = useState(false);

@@ -50,7 +50,6 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
   const [local, setLocal] = useState<Picked[]>([]);
   const [writing, setWriting] = useState(false);
   const asked = useRef(0);
-  const picker = useRef<HTMLInputElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -93,7 +92,7 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
   }, []);
   const pick = async (): Promise<void> => {
     const got = await onPick();
-    if (!got) return void picker.current?.click();
+    if (!got) return;
     let total = [...files, ...carry, ...local].reduce((n, f) => n + f.size, 0);
     const fresh = got.filter((f) => !local.some((x) => x.path === f.path));
     for (const f of fresh) total += f.size;
@@ -222,16 +221,6 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
         <button type="button" className={p('tbtn')} aria-label="Attach a file" title="Attach a file" onClick={() => void pick()}>
           <G i="clip" s={16} />
         </button>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            void add(e.target.files);
-            e.target.value = '';
-          }}
-        />
         <small className={p('muted')} style={{ marginLeft: 'auto' }}>
           You’re sending this yourself
         </small>

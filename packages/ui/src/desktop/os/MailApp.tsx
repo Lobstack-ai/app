@@ -14,19 +14,20 @@ import { ApprovalCard } from '../lob/Approval.js';
 import { openFile } from '../openFile.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Nav, Pop, Side, Sure, Toggle, WindowKeys, type MenuRow } from '../parts.js';
-import { safe, usePrints } from '../printOf.js';
+import { usePrintable } from '../printing.js';
+import { esc } from '../../lib/preview/escape.js';
 import { useOnline } from '../shell/Bar.js';
 import { rightMenu, whereAsked } from '../shell/Right.js';
+import { useHere, useSpaces } from '../spaces.js';
 import { useAsked } from '../windowAsk.js';
-import { askFiles, askFolder } from './askFiles.js';
+import { askFiles, askFolder } from './files/Pick.js';
 import { MailAccountSheet } from './MailAccounts.js';
 import { Compose, type Letter } from './MailCompose.js';
 import { Message, Sender } from './MailRead.js';
 import { RuleSheet } from './MailRules.js';
 import { EVERYDAY, inSpace, putMail, usePutMail, type MailSpace } from './mailSpace.js';
 import { None, Page, Row, Rows, Strip, Under } from './states.js';
-import { aboutRow, answerTo, chipsFor, clock, forwarded, fwdSubject, nameOf, reSubject, typed, whenFull, whenShort } from './mailWords.js';
-import './mail.css';
+import { aboutRow, answerTo, chipsFor, clock, forwarded, fwdSubject, nameOf, onlyTo, reSubject, typed, whenFull, whenShort } from './mailWords.js';
 
 /**
  * Mail: the person's own email, on the design's three columns.
@@ -71,14 +72,13 @@ let letters = 0;
 /** What an email that came in is about, for an agent to be picked. */
 const MAIL_JOB = 'email inbox: sorting email and drafting replies';
 
-/** The list to go in a workspace, and what is said when nothing is. */
-const SPACES: { list: readonly MailSpace[]; here: MailSpace } = { list: [EVERYDAY], here: EVERYDAY };
-
 export function MailApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const ask = actions.transport;
   const online = useOnline();
+  const spaces = useSpaces().spaces;
+  const here = useHere();
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [accountId, setAccountId] = useState(kept);
   const [folders, setFolders] = useState<MailFolders | null>(null);
@@ -120,7 +120,12 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     [state.pendingApprovals],
   );
   const connected = state.connectors.find((c) => MAIL_APPS.some((k) => sameService(c.kind, k)));
-  const writer = useMemo(() => agentFor(MAIL_JOB, state.bots.filter((b) => !b.archived)) ?? null, [state.bots]);
+  /** Who writes a reply when asked: the agent whose work is email, then whoever a rule gives questions to. */
+  const writer = useMemo(() => {
+    const here = state.bots.filter((b) => !b.archived);
+    const asked = rules.rules.find((r) => r.on && r.when === 'question')?.botId;
+    return here.find((b) => /\b(inbox|e-?mail)\b/i.test(b.name)) ?? here.find((b) => b.id === asked) ?? agentFor(MAIL_JOB, here) ?? null;
+  }, [state.bots, rules.rules]);
   const agents = state.bots.filter((b) => !b.archived);
   const name = (botId: string): string => botById(state, botId)?.name ?? 'An agent';
 
@@ -233,7 +238,6 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
   /* Asked about something that is in no list here: it still has to be answered. */
   const loose = asking.filter((a) => ![...waits, ...(rows ?? [])].some((r) => askOn(r)?.id === a.id));
   const all = box === 'wait' && !query ? [...waits, ...(rows ?? []).filter((r) => askOn(r) && !waits.some((w) => w.thread === r.thread))].filter((r) => askOn(r)) : (rows ?? []);
-  const here = SPACES.here;
   const inHere = (r: MailRow): boolean => everywhere || query !== '' || inSpace(r, here, puts);
   const shown = all.filter((r) => (filter !== 'From Agents' || query || r.mark || askOn(r)) && (filter !== 'Unread' || query || r.unread || r.thread === sel) && inHere(r));
   const looseShown = box === 'wait' && !query && filter !== 'Unread' ? loose : [];
@@ -478,8 +482,8 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
       setReading(true);
     },
   });
-  usePrints('mail', () =>
-    got ? { name: got.subject || 'No subject', pages: [`<h1>${safe(got.subject || 'No subject')}</h1>${got.messages.map((m) => `<p><b>${safe(m.mine ? 'You' : nameOf(m.from))}</b> ${safe(whenFull(m.at))}</p>${m.text.split(/\n{2,}/).map((x) => `<p>${safe(x).replace(/\n/g, '<br>')}</p>`).join('')}`).join('')}`] } : null,
+  usePrintable('mail', () =>
+    got ? { name: got.subject || 'No subject', body: `<h1>${esc(got.subject || 'No subject')}</h1>${got.messages.map((m) => `<p class="by"><b>${esc(m.mine ? 'You' : nameOf(m.from))}</b> ${esc(whenFull(m.at))}</p><p class="words">${esc(m.text)}</p>`).join('')}` } : null,
   );
 
   /* All read: what agents did with email, for the page that says so. */
@@ -490,14 +494,14 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
 
   useEffect(() => {
     if (!boxes) return undefined;
-    const esc = (e: KeyboardEvent): void => {
+    const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setBoxes(false);
       boxesButton.current?.focus();
     };
-    globalThis.addEventListener('keydown', esc, true);
-    return () => globalThis.removeEventListener('keydown', esc, true);
+    globalThis.addEventListener('keydown', onKey, true);
+    return () => globalThis.removeEventListener('keydown', onKey, true);
   }, [boxes]);
 
   /* ---------------- the window ---------------- */
@@ -549,7 +553,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     );
   const spaceMenu = (r: MailRow, at: DOMRect): void =>
     rightMenu({ x: at.left, y: at.bottom + 6 }, [
-      ...SPACES.list.slice(1).map((s): MenuRow => ({ label: s.name, on: puts[r.thread] === s.id, run: () => toSpace(r, s) })),
+      ...spaces.slice(1).map((s): MenuRow => ({ label: s.name, on: inSpace(r, s, puts), run: () => toSpace(r, s) })),
       null,
       { label: 'No Workspace', run: () => toSpace(r, EVERYDAY) },
     ]);
@@ -600,7 +604,10 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     const here_ = thread?.of === row.id ? thread : null;
     const draft = here_?.got.messages.find((m) => m.draft);
     const mark = row.mark;
-    const space = SPACES.list.find((s) => s.id === puts[row.thread] && s.id !== EVERYDAY.id);
+    // Only when it goes to the very address on the page; any other is spelled out.
+    const theirs = here_?.got.messages.filter((m) => !m.mine).at(-1)?.from;
+    const answering = asked && theirs && onlyTo(asked, theirs.address) ? nameOf(theirs) : null;
+    const space = spaces.find((s) => s.id !== EVERYDAY.id && inSpace(row, s, puts));
     pane = (
       <>
         <div className={p('mh mread-h')}>
@@ -611,7 +618,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
             {icon('fwd', 'Forward', () => last && forward(last))}
           </span>
           <span className={p('grow')} />
-          {SPACES.list.length > 1 ? (
+          {spaces.length > 1 ? (
             <button type="button" className={p('ws-tag m-wt')} aria-haspopup="menu" title="Which workspace this belongs to" onClick={(e) => spaceMenu(row, e.currentTarget.getBoundingClientRect())}>
               {space?.name ?? 'No Workspace'}
             </button>
@@ -646,7 +653,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
           {asked ? (
             <>
               <div style={{ marginTop: 16 }}>
-                <ApprovalCard key={asked.id} approval={asked} />
+                <ApprovalCard key={asked.id} approval={asked} {...(answering ? { answers: answering } : {})} />
               </div>
               {mark && mark.approvalId === asked.id ? (
                 <small className={p('muted')} style={{ display: 'block', marginTop: 8 }}>
@@ -1071,7 +1078,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
         </div>
         <Body front={front} className="wfull" style={{ position: 'relative', minWidth: 0 }} data-reading={reading || undefined}>
           {pane}
-          {letter ? <Compose key={letter.key} letter={letter} writer={writer?.name ?? null} onWrite={writeIt} onPick={() => askFiles({ title: 'Attach Files', ok: 'Attach', sub: 'Goes out with this email when you send it' })} onSend={send} onClose={putAway} onTrouble={(why) => actions.store.toast('warn', why)} /> : null}
+          {letter ? <Compose key={letter.key} letter={letter} writer={writer?.name ?? null} onWrite={writeIt} onPick={() => askFiles({ title: 'Attach Files', ok: 'Attach' })} onSend={send} onClose={putAway} onTrouble={(why) => actions.store.toast('warn', why)} /> : null}
         </Body>
       </Under>
       <div className={p('mf-scrim')} data-open={boxes || undefined} onClick={() => setBoxes(false)} />

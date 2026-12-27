@@ -1,11 +1,11 @@
 /* The Mail window: only what the design's own rules can't say. */
 
 /* Room for a strip that isn't there: the panels sit in the window as if it weren't either. */
-.os-bare {
+.lobos .os-under {
   display: contents;
 }
 
-:where(.lobos) .p-win > .p-inner > .os-bare > :where(.os-bare) > * {
+:where(.lobos) .p-win > .p-inner > .os-under > :where(.os-under) > * {
   min-width: 0;
   margin: 6px 6px 6px 0;
   border-radius: var(--o-r-tile);
@@ -13,7 +13,7 @@
   box-shadow: 0 0 0 1px var(--line);
 }
 
-[data-theme='light'] :where(.lobos) .p-win > .p-inner > .os-bare > :where(.os-bare) > * {
+[data-theme='light'] :where(.lobos) .p-win > .p-inner > .os-under > :where(.os-under) > * {
   box-shadow:
     0 0 0 1px var(--line),
     0 1px 2px rgb(0 0 0 / 3%);
@@ -96,7 +96,7 @@
   }
 
   /* The same columns under a strip that says you're offline. */
-  .lobos #win-mail .os-bare > .p-mlist,
+  .lobos #win-mail .os-under > .p-mlist,
   .lobos #win-mail .p-sx-row > .p-mlist {
     flex: 0 0 auto !important;
     width: 280px !important;
@@ -105,7 +105,7 @@
 }
 
 @container win (max-width: 720px) {
-  .lobos #win-mail .os-bare > .p-mlist,
+  .lobos #win-mail .os-under > .p-mlist,
   .lobos #win-mail .p-sx-row > .p-mlist {
     flex: 1 1 0% !important;
     width: auto !important;

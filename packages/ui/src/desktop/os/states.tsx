@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Glyph } from '../glyphs.js';
 import { G, p } from '../p.js';
-import './mail.css';
 
 /**
  * Empty, first use, offline and broken, as the design draws them:
@@ -25,9 +24,9 @@ export const Strip = ({ title, children, action }: { title: string; children: Re
  * internet goes.
  */
 export const Under = ({ strip, children }: { strip: ReactNode; children: ReactNode }): JSX.Element => (
-  <div className={strip ? p('sx-wrap') : 'os-bare'}>
+  <div className={strip ? p('sx-wrap') : 'os-under'}>
     {strip}
-    <div key="under" className={strip ? p('sx-row') : 'os-bare'}>
+    <div key="under" className={strip ? p('sx-row') : 'os-under'}>
       {children}
     </div>
   </div>
