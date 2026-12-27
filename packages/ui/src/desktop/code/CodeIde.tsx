@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CodeBranch, CodeChanged, CodeEntry, CodePlace, CodePull } from '@harness/core';
+import { folderOf, inside } from '../os/files/look.js';
 import { useActions, useAppState } from '../../state/app.js';
 import { formatRelative } from '../../lib/format.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
@@ -484,7 +485,19 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     setNaming({ kind, folder: kind === 'file' && path ? dirName(path) : '' });
   };
 
-  useAsked('code', { new: () => newFile('file'), find: () => act('actions.find'), open: () => openSheet('pc'), save: () => void s.saveAll() });
+  /* One file of this computer, from the Viewer: in the project it belongs to, or in its own folder. */
+  const openOne = async (path: string): Promise<void> => {
+    const home = state.repos.filter((r) => r.kind === 'local' && inside(path, r.remoteUrl)).sort((a, b) => b.remoteUrl.length - a.remoteUrl.length)[0];
+    try {
+      const repo = home ?? (await actions.transport.request('code.openFolder', { path: folderOf(path) }));
+      if (!home) await actions.refreshRepos();
+      onPlace({ repoId: repo.id });
+      void sessionFor({ repoId: repo.id }, actions).openFile(path.slice(repo.remoteUrl.length).replace(/\\/g, '/').replace(/^\/+/, ''));
+    } catch (e) {
+      actions.store.toast('warn', e instanceof Error ? e.message : String(e));
+    }
+  };
+  useAsked('code', { new: () => newFile('file'), find: () => act('actions.find'), open: () => openSheet('pc'), save: () => void s.saveAll(), file: (path) => void openOne(String(path)) });
   useTellBar('code', { changed: s.dirty().length > 0 });
 
   const cmd = (k: string): string => (mac ? `⌘${k.replace('Shift ', '⇧').replace('Alt ', '⌥')}` : `Ctrl ${k}`);
