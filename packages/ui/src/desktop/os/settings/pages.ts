@@ -65,7 +65,7 @@ export const PAGES: Record<PageId, PageInfo> = {
   spending: { name: 'Spending', i: 'coin', words: 'money limits budget cost' },
   time: { name: 'Time and Language', i: 'globe', words: 'region clock calendar week' },
   accessibility: { name: 'Accessibility', d: BODY, words: 'vision hearing motor text size magnifier contrast captions motion read aloud pointer' },
-  privacy: { name: 'Privacy and Security', i: 'lock', words: 'privacy report clipboard export delete lost' },
+  privacy: { name: 'Privacy and Security', i: 'lock', words: 'privacy report agent activity console clipboard export delete lost' },
   permissions: { name: 'What Agents Can Do', sub: 'What asks you first, folders, and using this computer', i: 'shield', parent: 'privacy', words: 'what agents can touch permissions rules automations' },
   memory: { name: 'What Agents Remember', sub: 'About you, your business and each agent', i: 'mem', parent: 'privacy', words: 'memory knowledge notes' },
   vault: { name: 'Passwords and Cards', sub: 'Agents use them without seeing them', i: 'key', parent: 'privacy', words: 'vault logins keys' },
