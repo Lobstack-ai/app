@@ -47,7 +47,7 @@ import type {
   RuntimeSession,
   StartSessionSpec,
 } from '@harness/core';
-import { astacProgram, type AstacPlace } from '@harness/core';
+import { ASTAC_INSTALL, astacProgram, type AstacPlace } from '@harness/core';
 import { ToolGate } from '../acpTools.js';
 import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf } from './folder.js';
 import { fileTools, Hands } from './hands.js';
@@ -57,7 +57,7 @@ import { keepRun } from './pastRuns.js';
 import { RunFile, type RunStart } from './runFile.js';
 
 /** The tool an install goes through (server astacTools.ts). */
-export const INSTALL_TOOL = 'install_astac_program';
+export const INSTALL_TOOL = ASTAC_INSTALL;
 
 export interface AstacEngineOpts {
   /** The workspace's own engine, for `model.answer`. Read per call: Settings can swap it. */
@@ -251,7 +251,7 @@ class AstacSession implements RuntimeSession {
           saveNotes(place.dir, files, at.files);
           addReceipts(place.dir, name, day, time, at.receipts);
           /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
-          if (!this.stopped && !simulated && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal);
+          if (!this.stopped && !simulated && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal, at.state);
         }
         file.end();
       }
@@ -259,9 +259,9 @@ class AstacSession implements RuntimeSession {
   }
 
   /** Keep it for trying new versions on, if the person keeps runs. Never a reason for a run to fail. */
-  private keep(place: AstacPlace, start: RunStart, journal: readonly Entry[]): void {
+  private keep(place: AstacPlace, start: RunStart, journal: readonly Entry[], end: 'done' | 'stopped'): void {
     try {
-      keepRun(place.dir, start, journal, this.spec.threadId, place.keepDays ? place.keepDays() : 0);
+      keepRun(place.dir, start, journal, this.spec.threadId, place.keepDays ? place.keepDays() : 0, end);
     } catch {
       /* a full disk, say */
     }

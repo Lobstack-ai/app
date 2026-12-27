@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { HISTORY_RETENTION_CHOICES } from '@harness/core';
+import { useEffect, useState } from 'react';
+import { ASTAC_RUNS_CHOICES, ASTAC_RUNS_DEFAULT, HISTORY_RETENTION_CHOICES, type PastRunsView } from '@harness/core';
 import { applySkin, applyTheme, useActions, useAppState, useAppearance, type ThemeChoice } from '../../state/app.js';
 import { SkinPicker } from '../../skins/SkinPicker.js';
 import { OFFERED_SKINS, skinById } from '../../skins/registry.js';
 import { LobstackSignIn } from '../../components/LobstackSignIn.js';
 import type { SelectOption } from '../../components/Select.js';
+import { formatBytes } from '../../lib/format.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
 import { Group, Pill, PillSelect, Row, Saved, SectionHead, SwitchRow, useSaveOnBlur } from './ui.js';
 import { appNotifier, useNotifyPrefs, writePrefs } from '../../lib/notify.js';
@@ -188,6 +189,77 @@ const RETENTION_OPTIONS: SelectOption<string>[] = HISTORY_RETENTION_CHOICES.map(
   label: d === null ? 'Forever' : d === 365 ? 'For a year' : `For ${d} days`,
 }));
 
+const RUNS_OPTIONS: SelectOption<string>[] = ASTAC_RUNS_CHOICES.map((d) => ({
+  value: d === null ? 'forever' : String(d),
+  label: d === null ? 'Until I clear them' : d === 0 ? 'Not at all' : d === 365 ? 'For a year' : `For ${d} days`,
+}));
+
+/**
+ * Runs of agents that are programs, kept so a new version can be tried on
+ * them (runtime astac/pastRuns.ts). They hold what the agent read, so how long
+ * is the person's to say, and they can all go now.
+ */
+function PastRunsRows(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const days = state.workspace?.astacRunsDays === undefined ? ASTAC_RUNS_DEFAULT : state.workspace.astacRunsDays;
+  const words = state.workspace?.historyRetentionDays ?? null;
+  const [view, setView] = useState<PastRunsView | null>(null);
+  const [sure, setSure] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void actions.ask('pastRuns.list', {}).then((v) => live && v && setView(v));
+    return () => {
+      live = false;
+    };
+  }, [actions, days, words]);
+
+  const shorter = words !== null && days !== 0 && (days === null || days > words);
+  return (
+    <>
+      <Row
+        name="Keep past runs"
+        hint={`To try new versions of an agent on. They hold what it read, and stay on this computer${shorter ? `. Yours go after ${words === 365 ? 'a year' : `${words} days`}, as conversations do` : ''}`}
+        control={
+          <PillSelect<string>
+            value={days === null ? 'forever' : String(days)}
+            options={RUNS_OPTIONS}
+            ariaLabel="Keep past runs"
+            onChange={(v) => void actions.updateWorkspace({ astacRunsDays: v === 'forever' ? null : Number(v) })}
+          />
+        }
+      />
+      {view && view.kept > 0 ? (
+        <Row
+          name={`${view.kept} ${view.kept === 1 ? 'run' : 'runs'} kept`}
+          hint={sure ? 'Clear them? This can’t be undone. Receipts stay' : formatBytes(view.bytes)}
+          control={
+            sure ? (
+              <>
+                <Pill onClick={() => setSure(false)}>Keep them</Pill>
+                <Pill
+                  onClick={() =>
+                    void actions.ask('pastRuns.clear', {}).then((v) => {
+                      if (!v) return;
+                      setSure(false);
+                      setView(v);
+                    })
+                  }
+                >
+                  Clear
+                </Pill>
+              </>
+            ) : (
+              <Pill onClick={() => setSure(true)}>Clear now</Pill>
+            )
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
 /**
  * How long conversations are kept, and a way to take them all with you.
  * Whatever it says, what a conversation cost and the files it made stay in
@@ -223,6 +295,7 @@ export function ConversationsGroup(): JSX.Element {
           />
         }
       />
+      <PastRunsRows />
       <Row
         name="Export all conversations"
         hint="Markdown to read, JSON for another tool"

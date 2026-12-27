@@ -1,6 +1,7 @@
 import { G } from '../desktop/p.js';
 import { useEffect, useRef, useState } from 'react';
-import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
+import { amountsDiffer, approveRefusal, isAstacInstall, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
+import { AstacCardBody } from './AstacCard.js';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
@@ -627,6 +628,7 @@ function FilesDetail({ detail }: { detail: string }): JSX.Element | null {
 }
 
 function RawDetail({ approval }: { approval: Approval }): JSX.Element | null {
+  if (isAstacInstall(approval)) return approval.detail ? <AstacCardBody detail={approval.detail} /> : null;
   if (approval.kind === 'files') {
     return approval.detail ? <FilesDetail detail={approval.detail} /> : null;
   }
@@ -938,7 +940,8 @@ export function toastApproved(actions: Actions, approval: Approval): void {
  * short card (ApprovalInbox.tsx, approved design 2026-12-15).
  */
 export function needsFullCard(approval: Approval): boolean {
-  if (isInChatSetup(approval)) return true;
+  /* What a new agent could do is the whole question: never a yes to its name alone. */
+  if (isInChatSetup(approval) || isAstacInstall(approval)) return true;
   if (approval.kind === 'payment' && parseCheckoutTarget(approval.target)) return true;
   return approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
 }
@@ -1097,7 +1100,7 @@ function GenericApprovalCard({
       {alwaysAsks ? <p className="apr__why apr__always">{alwaysAsks}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || isAstacInstall(approval) || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
