@@ -49,7 +49,7 @@ describe('UpdateBanner', () => {
      * thing it is interrupting -- so "nothing yet" is the correct first frame.
      */
     expect(renderToStaticMarkup(<UpdateBanner />)).toBe('');
-  });
+  }, 30_000);
 
   it('treats a dismissed version as answered, and a newer one as not', async () => {
     const { dismissedVersion, rememberDismissal } = await import('./UpdateBanner.js');

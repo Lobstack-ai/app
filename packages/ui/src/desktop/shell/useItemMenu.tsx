@@ -89,7 +89,6 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   return { show, sheets };
 }
 
-
 const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const WORDS = new Set<Kind>(['txt', 'md', 'code', 'json']);
 /** A file as something to send, or null when it is too big or of a kind a message can't carry: then the agent is told where it is. */

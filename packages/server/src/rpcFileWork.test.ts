@@ -47,6 +47,22 @@ describe('the rest of Files', () => {
     }
   });
 
+  it('reads an email that is only a page as words, with nothing in it running', async () => {
+    writeFileSync(join(root, 'q.eml'), ['From: Oakline <q@oak.example>', 'To: a@b.example', 'Subject: Quote', 'Date: Mon, 21 Dec 2026 10:12:00 -0600', 'Content-Type: text/html', '', '<style>p{}</style><p>Hello</p><script>steal()</script><p>1 &lt; 2</p>'].join('\r\n'));
+    const m = await F['files.letter']({ path: join(root, 'q.eml') }, deps);
+    expect(m).toMatchObject({ from: 'Oakline <q@oak.example>', to: 'a@b.example', subject: 'Quote', at: '2026-12-21T16:12:00.000Z', files: [] });
+    expect(m.text).toContain('Hello');
+    expect(m.text).toContain('1 < 2');
+    expect(m.text).not.toMatch(/steal|p\{\}/);
+  });
+
+  it('looks at a thing in the Trash by its id, and nothing else that way', async () => {
+    const { id } = await filesHandlers['files.trash']({ path: join(root, 'notes.txt') }, deps);
+    const got = await F['files.read']({ path: '', trash: id }, deps);
+    expect(Buffer.from(got.base64, 'base64').toString()).toBe('one');
+    await expect(F['files.read']({ path: join(root, 'Finance'), trash: '../../x' }, deps)).rejects.toThrow(/not in the Trash/);
+  });
+
   it('brings a big file in and reads it back, a piece at a time', async () => {
     const big = Buffer.alloc(FILE_PIECE + 1234, 7);
     const first = await F['files.add']({ folder: root, name: 'film.mp4', base64: big.subarray(0, FILE_PIECE).toString('base64'), done: false }, deps);
