@@ -343,7 +343,7 @@ export function EventSheet({ draft, calendars, bots, now, taken, clash, onSave, 
             <span>Place</span>
             <span className={p('cxe-pl')}>
               <input value={x.place} placeholder="Address or room" autoComplete="off" onChange={(ev) => set({ place: ev.target.value })} />
-              {x.place.trim() ? null : (
+              {/^(https?:\/\/)?meet\./i.test(x.place.trim()) ? null : (
                 <Btn title="Makes a room on Jitsi Meet that anyone with the link can open" onClick={() => set({ place: videoLink(x.title) })}>
                   <G d={VIDEO} s={15} />
                   Add Video Link

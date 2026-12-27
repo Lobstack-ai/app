@@ -5,7 +5,7 @@
   display: contents;
 }
 
-:where(.lobos) .p-win > .p-inner > .os-under > :where(.os-under) > * {
+:where(.lobos) .p-inner > .p-side ~ .os-under > :where(.os-under) > * {
   min-width: 0;
   margin: 6px 6px 6px 0;
   border-radius: var(--o-r-tile);
@@ -13,16 +13,14 @@
   box-shadow: 0 0 0 1px var(--line);
 }
 
-[data-theme='light'] :where(.lobos) .p-win > .p-inner > .os-under > :where(.os-under) > * {
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 1px 2px rgb(0 0 0 / 3%);
-}
-
 @container win (max-width: 900px) {
   .lobos #win-mail .p-inner > .p-side[data-open] {
     transform: none;
     visibility: visible;
+  }
+
+  .lobos #win-mail .p-side[data-open] > .p-wcrow:first-child {
+    background: inherit;
   }
 
   .lobos #win-mail .p-mf-scrim[data-open] {
@@ -86,13 +84,13 @@
 }
 
 /* With no email yet there is no list to hold the window's buttons once the sidebar has gone. */
-.os-mail-keys {
+.lobos .os-mail-keys {
   display: none;
 }
 
 @container win (max-width: 900px) {
-  .os-mail-keys {
-    display: block;
+  .lobos .os-mail-keys {
+    display: flex;
   }
 
   /* The same columns under a strip that says you're offline. */
