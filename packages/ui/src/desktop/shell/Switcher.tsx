@@ -47,7 +47,8 @@ export function Switcher({ desk, onPick }: { desk: Desk; onPick: (app: AppId) =>
     const go = (by: 1 | -1): void => {
       const { at: s, desk: d } = now.current;
       if (s) return setAt({ ...s, i: (s.i + by + s.list.length) % s.list.length });
-      const list = d.wins.filter((w) => w.space === d.active).sort((a, b) => b.z - a.z);
+      /* One just minimized is still the newest, but you are not in it. */
+      const list = d.wins.filter((w) => w.space === d.active).sort((a, b) => Number(a.min) - Number(b.min) || b.z - a.z);
       if (list.length === 0) return tell('No windows open');
       setAt({ list, i: list.length > 1 ? 1 : 0 });
     };

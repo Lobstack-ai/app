@@ -253,7 +253,7 @@ function Agents({ front, bots, load }: { front: boolean; bots: readonly Bot[]; l
                   <td className={p('r num')}>{today ? formatCents(cost(b.id)) : '…'}</td>
                   <td className={p('r')}>
                     <Btn kind="ghost icon" aria-label={`${still(b) ? 'Resume' : 'Pause'} ${b.name}`} title={still(b) ? 'Resume' : 'Pause'} onClick={() => pause(b)}>
-                      <G i={still(b) ? 'play' : 'pause'} s={16} />
+                      {still(b) ? <G i="play" s={16} /> : <G d="M8 6v12M16 6v12" s={16} />}
                     </Btn>
                     <Btn kind="ghost icon" aria-label={`Open ${b.name}`} title="Open" onClick={() => (run ? void actions.openThread(run.run.threadId) : void actions.openBot(b.id))}>
                       <G i="chev_r" s={16} />
@@ -609,7 +609,7 @@ function Storage({ front }: { front: boolean }): JSX.Element {
     <Body front={front} className="scroll pad20">
       <div className={p('row')} style={{ marginBottom: 10 }}>
         <span className={p('two grow')}>
-          <b style={{ fontSize: 18, fontWeight: 500 }}>{Math.round(it.total / GB)} GB Disk</b>
+          <b style={{ fontSize: 18, fontWeight: 500 }}>{it.total / GB >= 1000 ? `${Math.round(it.total / GB / 100) / 10} TB` : `${Math.round(it.total / GB)} GB`} Disk</b>
           <small className={p('muted')}>{it.counting ? 'Still adding it up' : 'On this computer'}</small>
         </span>
         <b className={p('num')} style={{ fontSize: 20, fontWeight: 500 }}>

@@ -45,7 +45,7 @@
   padding: 1px 5px;
   border-radius: var(--o-r-sm);
   background: var(--chip);
-  font: var(--o-small) / 18px var(--mono);
+  font: var(--o-small) / 18px var(--font-mono);
 }
 
 .p-lvt .code-block {
@@ -87,7 +87,7 @@
   padding: 12px;
   background: none;
   box-shadow: none;
-  font: var(--o-small) / 19px var(--mono);
+  font: var(--o-small) / 19px var(--font-mono);
 }
 
 .p-lvt :is(.md-img, .md-figure img) {
@@ -106,7 +106,8 @@
 
 /* ── Turns ── */
 
-.p-me .lob-plain {
+.p-me .lob-plain,
+.lob-astac .lob-plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -218,7 +219,7 @@
   border-radius: var(--o-r-group);
   background: var(--win3);
   box-shadow: inset 0 0 0 1px var(--line);
-  font: var(--o-small) / 19px var(--mono);
+  font: var(--o-small) / 19px var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -484,4 +485,24 @@
 
 .lob-past:hover {
   color: var(--t1);
+}
+
+/* An agent to install: its folds sit in the card, not at a sheet's edge. */
+.lob-astac {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.lob-astac details {
+  margin: 12px 0 0;
+}
+
+/* A long receipt scrolls under its own buttons. */
+.lob-rfoot {
+  position: sticky;
+  bottom: -20px;
+  margin: auto -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--win);
 }

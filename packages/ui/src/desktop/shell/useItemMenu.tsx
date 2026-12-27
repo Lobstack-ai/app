@@ -9,6 +9,7 @@ import { giveFiles } from '../lob/giveFiles.js';
 import { readFile } from '../os/files/bytes.js';
 import { kindOfFile, nameOf, type Kind } from '../os/files/look.js';
 import { goApp } from '../goApp.js';
+import { askAbout } from '../lob/dropPaths.js';
 import { idOf, isOutside, useDeskNow, useItems, usePlacing } from '../items.js';
 import { itemMenu, rowsOf } from '../menus.js';
 import type { ItemKey } from '../placed.js';
@@ -70,7 +71,7 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
           if (isOutside(bot)) return goApp('code');
           return setCode(bot.id);
         case 'agent:receipts':
-          return actions.setView({ kind: 'receipts' });
+          return actions.setView({ kind: 'receipts', botId: bot.id });
         case 'agent:pause':
           return void actions.updateBot(bot.id, { paused: !bot.paused }).then(() => actions.store.toast('info', `${bot.name} ${bot.paused ? 'resumed' : 'paused'}`));
       }
@@ -87,8 +88,6 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   const sheets = shown && !astacProgram(botRuntime(shown)) ? <CodeSheet name={shown.name} program={inAstac(shown, state.routines.find((r) => r.botId === shown.id && r.enabled))} onClose={() => setCode(null)} /> : gone ? <UninstallAsk connectorId={gone} onClose={() => setGone(null)} /> : null;
   return { show, sheets };
 }
-
-export const askAbout = (files: readonly string[]): string => `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`;
 
 const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const WORDS = new Set<Kind>(['txt', 'md', 'code', 'json']);

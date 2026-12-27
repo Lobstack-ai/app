@@ -43,7 +43,7 @@ export function Mini({ desk, space, area, width }: { desk: Desk; space: SpaceVie
   const k = width / area.w;
   const mine = space.wall === 'own' && own;
   return (
-    <span className={p('ws-m wthumb', `wt-${mine ? 'graphite' : space.wall}`)} style={{ width, height: Math.round((area.h + 32) * k), ...(mine ? { background: `center / cover url("${own}")` } : {}) }}>
+    <span className={`${p('ws-m wthumb')} ${mine ? p('wt-graphite') : p(`wt-${space.wall}`)}`} style={{ width, height: Math.round((area.h + 32) * k), ...(mine ? { background: `center / cover url("${own}")` } : {}) }}>
       {mine ? null : wallPicture(space.wall, light)}
       {desk.wins
         .filter((w) => w.space === space.id && !w.min)

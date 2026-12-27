@@ -19,15 +19,6 @@
 }
 
 .os-monaco,
-.os-diff {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--win2);
-}
-
 .os-monaco > div {
   flex: 1;
 }
@@ -146,12 +137,6 @@
 
 .os-stale > .p-grow {
   min-width: 220px;
-}
-
-.lobos .os-diff > .p-idh {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line);
 }
 
 .lobos .p-ia-send:disabled {

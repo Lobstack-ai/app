@@ -544,10 +544,10 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     </span>
   );
   /** "With Ledger", "Written by Inbox · You approved" */
-  const markWords = (m: MailMark): JSX.Element =>
+  const markWords = (m: MailMark, short = false): JSX.Element =>
     m.state === 'sent' ? (
       <>
-        Written by {m.botName} · <span style={{ color: 'var(--goldtext)' }}>You approved</span>
+        {short ? 'By' : 'Written by'} {m.botName} · <span style={{ color: 'var(--goldtext)' }}>You approved</span>
       </>
     ) : (
       <>{m.state === 'with' ? `With ${m.botName}` : `Handled by ${m.botName}`}</>
@@ -858,10 +858,8 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
       <>
         {side}
         <Body front={front} className="wfull sx-only">
-          <div className={p('mh')}>
-            <span className="os-mail-keys">
-              <WindowKeys />
-            </span>
+          <div className={`${p('mh')} os-mail-keys`}>
+            <WindowKeys />
           </div>
           <Page
             first
@@ -1004,7 +1002,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
                     ) : r.mark ? (
                       <small className={p('mtag')}>
                         <BotSigil id={r.mark.botId} name={r.mark.botName} size={16} />
-                        <span className={p('clip')}>{markWords(r.mark)}</span>
+                        <span className={p('clip')}>{markWords(r.mark, true)}</span>
                       </small>
                     ) : null}
                   </span>

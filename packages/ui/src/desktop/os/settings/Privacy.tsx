@@ -11,6 +11,7 @@ import { clipPrefs, clips, setClips } from '../../clips.js';
 import { G, Mark, p } from '../../p.js';
 import { Btn, stage } from '../../parts.js';
 import { saverPrefs } from '../../prefs.js';
+import { AgentActivity } from './Activity.js';
 import { PAGES, type PageId } from './pages.js';
 import { Ask, errorText, Scard, Sh3, Srow, Trow, useGo, Waiting } from './rows.js';
 import { Over } from './sheets.js';
@@ -56,6 +57,7 @@ export function Privacy(): JSX.Element {
         <Srow end={<span className={p('muted sm')}>Encrypted before they leave</span>}>Shared receipts</Srow>
         <Trow name="Hide details on the lock screen" note="Shows “2 approvals” but not what they are" on={saver.hideDetails} onChange={(hideDetails) => saverPrefs.set({ hideDetails })} />
         <Better />
+        <AgentActivity />
       </Scard>
       <Sh3>Clipboard</Sh3>
       <Scard>

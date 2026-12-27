@@ -109,7 +109,7 @@ export function Passwords({ onClose, onOpen, start }: { onClose: () => void; onO
     <button key={k} type="button" className={p('nav', view === k && 'on')} aria-current={view === k ? 'page' : undefined} onClick={() => go(k)}>
       <G i={i} s={15} />
       <span className={p('grow')}>{name}</span>
-      <small className={p('muted num', k === 'issues' && n > 0 && 'amber')}>{n}</small>
+      <small className={p('muted num', i === 'warn' && n > 0 && 'amber')}>{n}</small>
     </button>
   ));
 
