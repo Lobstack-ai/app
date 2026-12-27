@@ -102,6 +102,7 @@ function Picker({ ask: h, onDone }: { ask: Ask; onDone: (got: FileEntry[] | stri
   const placeAt = places.find((x) => x.path === at);
   const trail = rows?.trail ?? [];
   const crumbs = home && inside(at, home) ? trail.filter((t) => inside(t.path, home)).map((t) => (t.path === home ? { ...t, name: 'Home' } : t)) : trail;
+  const recents = at === 'recents';
   const bad = h.folder && (no(at) || rows?.locked === true);
   const pickable = h.folder ? !bad && !!at && at !== h.from : sel.length > 0;
   const yes = (): void => onDone(h.folder ? at : sel);
@@ -134,7 +135,7 @@ function Picker({ ask: h, onDone }: { ask: Ask; onDone: (got: FileEntry[] | stri
         <div className={p('rp-b')}>
           <div className={p('rp-s')}>
             {h.folder ? null : (
-              <button type="button" className={p('nav', at === 'recents' && !text && 'on')} onClick={() => go('recents')}>
+              <button type="button" className={p('nav', recents && !text && 'on')} onClick={() => go('recents')}>
                 <G i="clock" s={16} />
                 <span className={p('grow')}>Recents</span>
               </button>

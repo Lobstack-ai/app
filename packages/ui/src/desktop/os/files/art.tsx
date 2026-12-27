@@ -86,8 +86,8 @@ export function PdfPage({ doc, n, ratio, width, className, onDrawn }: { doc: Pdf
     return () => {
       live = false;
     };
-    // `near` starts it; drawing again is for another width.
-  }, [doc, n, width, state === 'near']);
+    // Coming near starts it; drawing again is for another width.
+  }, [doc, n, width, state === 'wait']);
   return (
     <>
       <div ref={box} className={className} style={{ aspectRatio: String(1 / ratio) }} aria-label={`Page ${n}`} hidden={state === 'bad'} />

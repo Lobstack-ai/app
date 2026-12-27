@@ -2481,7 +2481,7 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
+  'files.places': { /** What this computer is called. */ computer?: string; places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
   'files.search': FilesFound;

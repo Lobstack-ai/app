@@ -1,12 +1,10 @@
-import { lazy, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { G, p } from '../p.js';
 import { Btn, Nothing } from '../parts.js';
-import { useLook } from './look.js';
-import { CARE } from './parts.js';
+import { diffLines, near } from './diff.js';
+import { CARE, DiffRows } from './parts.js';
 import { formatBytes } from '../../lib/format.js';
 import { baseName, type CodeSession, type Doc } from './session.js';
-
-const CodeDiff = lazy(() => import('./Editor.js').then((m) => ({ default: m.CodeDiff })));
 
 /** The file on disk moved on while there is work here. Nothing was written over; the person says which stays. */
 export function Stale({ session: s, path, gone, dirty }: { session: CodeSession; path: string; gone: boolean; dirty: boolean }): JSX.Element {
@@ -34,7 +32,6 @@ export function Stale({ session: s, path, gone, dirty }: { session: CodeSession;
 }
 
 export function Diff({ session: s, path, onDiscard }: { session: CodeSession; path: string; onDiscard: () => void }): JSX.Element {
-  const look = useLook();
   const [before, setBefore] = useState<string | null | undefined>(undefined);
   const change = s.status?.files.find((f) => f.path === path);
   const gone = change?.unstaged === 'D' || change?.staged === 'D';
@@ -51,8 +48,10 @@ export function Diff({ session: s, path, onDiscard }: { session: CodeSession; pa
     };
   }, [path, s, s.status?.head, gone]);
   const doc = s.docs.get(path);
+  const now = gone ? '' : (doc?.model?.getValue() ?? '');
+  const rows = useMemo(() => near(diffLines(before ?? '', now), 2), [before, now]);
   return (
-    <div className="os-diff">
+    <div className={p('idiffw')}>
       <div className={p('idh')}>
         <b>{path}</b>
         <small className={p('muted')}>{!change ? 'Nothing has changed since the last commit' : gone ? 'Deleted since the last commit' : before === null ? 'New since the last commit' : 'Changes since the last commit'}</small>
@@ -72,13 +71,13 @@ export function Diff({ session: s, path, onDiscard }: { session: CodeSession; pa
         </Btn>
       </div>
       {before === undefined || (!gone && !doc) ? (
-        <div className="os-monaco" aria-busy="true" />
+        <div className={p('idiff')} aria-busy="true" />
       ) : doc && !doc.model ? (
         <Nothing i="doc" title="No Changes to Show">
           {baseName(path)} isn’t text that can be compared here
         </Nothing>
       ) : (
-        <CodeDiff session={s} look={look} path={path} before={before ?? ''} language={doc?.model?.getLanguageId() ?? 'plaintext'} />
+        <DiffRows rows={rows} most={4000} />
       )}
     </div>
   );

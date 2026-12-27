@@ -93,12 +93,14 @@ export function Media({ url, kind, name, note, onSize, onBad }: { url: string; k
       if (m.paused && m.currentTime > 0 && !on) m.currentTime = 0;
     },
   };
+  const part = Number.isFinite(length) && length > 0 ? Math.round((at / length) * 1000) : 0;
   const seek = (
     <input
       type="range"
       min="0"
       max="1000"
-      value={Number.isFinite(length) && length > 0 ? Math.round((at / length) * 1000) : 0}
+      value={part}
+      style={{ ['--p' as string]: `${part / 10}%` }}
       aria-label="Position"
       aria-valuetext={clock(at)}
       onChange={(e) => {

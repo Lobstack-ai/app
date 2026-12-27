@@ -173,12 +173,6 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     setChatAsk((x) => ({ ...(words ? { words } : {}), seq: x.seq + 1 }));
   };
   const openSheet = (tab: OpenTab, browse = false): void => setAsking({ kind: 'open', tab, browse });
-  /* From the File menu, while this window is in front. */
-  useEffect(() => {
-    const pick = (): void => openSheet('pc', true);
-    globalThis.addEventListener('lobstack:open-folder', pick);
-    return () => globalThis.removeEventListener('lobstack:open-folder', pick);
-  }, []);
 
   /* ---------------------------- git ---------------------------- */
 
@@ -484,7 +478,15 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     setNaming({ kind, folder: kind === 'file' && path ? dirName(path) : '' });
   };
 
-  useAsked('code', { new: () => newFile('file'), find: () => act('actions.find'), open: () => openSheet('pc'), save: () => void s.saveAll() });
+  /* What the bar asks of this window. Work here is on the disk once it is saved, so that is what "to your computer" does. */
+  const saveOut = (): void => {
+    const n = s.dirty().length;
+    if (!n) return s.note('Everything here is saved on this computer');
+    const [one] = s.dirty();
+    void s.saveAll().then((ok) => ok && s.note(`${n === 1 ? baseName(one!.path) : `${n} files`} saved on this computer`));
+  };
+  useAsked('code', { new: newAstac, find: () => (file ? act('actions.find') : showView('search')), open: () => openSheet('pc', true), save: saveOut });
+  useTellBar('code', { changed: s.dirty().length > 0 });
   useTellBar('code', { changed: s.dirty().length > 0 });
 
   const cmd = (k: string): string => (mac ? `⌘${k.replace('Shift ', '⇧').replace('Alt ', '⌥')}` : `Ctrl ${k}`);
@@ -508,6 +510,8 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     { label: 'Open a project…', run: () => openSheet('pc') },
     { label: 'Open from GitHub…', run: () => openSheet('gh') },
     { label: 'New project…', run: () => openSheet('new') },
+    { label: 'Open a folder from your computer…', run: () => openSheet('pc', true) },
+    { label: 'Save changed files to your computer…', run: saveOut },
     { label: 'Switch or make a branch…', off: !st || st.untracked === true, run: () => git.branches() },
     { label: 'Commit', off: !st, run: () => (st?.files.length ? commit() : showView('git')) },
     { label: 'Sync with GitHub', off: !st, run: sync },
@@ -970,7 +974,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
               </div>
             ) : null}
           </div>
-          {s.at.kind === 'file' ? (
+          {s.at.kind !== 'welcome' ? (
             <div className={p('icrumb')}>
               {s.at.path.split('/').map((step, i, all) => (
                 <span key={i} style={{ display: 'contents' }}>
