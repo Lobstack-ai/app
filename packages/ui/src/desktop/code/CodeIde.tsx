@@ -61,7 +61,7 @@ interface Command {
 }
 
 /** The design's own rules for each look. */
-const THEMES = { lobstack: '', midnight: 'cz-midnight', paper: 'cz-paper', contrast: 'cz-contrast' } as const;
+const THEMES = { lobstack: '', midnight: p('cz-midnight'), paper: p('cz-paper'), contrast: p('cz-contrast') } as const;
 
 /** The width where the design puts Chat away (prototype.css has the same number). */
 const SMALL = 860;
@@ -115,6 +115,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     setViewNow(v);
   };
   const [searchAsk, setSearchAsk] = useState(0);
+  const [finding, setFinding] = useState({ more: false, swap: false });
   const [chatAsk, setChatAsk] = useState<{ words?: string; seq: number }>({ seq: 0 });
   const [pane, setPane] = useState<Pane>('terminal');
   const [max, setMax] = useState(false);
@@ -171,7 +172,13 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     showChat(true);
     setChatAsk((x) => ({ ...(words ? { words } : {}), seq: x.seq + 1 }));
   };
-  const openSheet = (tab: OpenTab): void => setAsking({ kind: 'open', tab });
+  const openSheet = (tab: OpenTab, browse = false): void => setAsking({ kind: 'open', tab, browse });
+  /* From the File menu, while this window is in front. */
+  useEffect(() => {
+    const pick = (): void => openSheet('pc', true);
+    globalThis.addEventListener('lobstack:open-folder', pick);
+    return () => globalThis.removeEventListener('lobstack:open-folder', pick);
+  }, []);
 
   /* ---------------------------- git ---------------------------- */
 
@@ -589,7 +596,12 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
               hubRow,
             ]
         : view === 'search'
-          ? [{ label: 'Clear Search', run: () => setSearchAsk(-Math.abs(searchAsk) - 1) }]
+          ? [
+              { label: 'Clear Search', run: () => setSearchAsk(-Math.abs(searchAsk) - 1) },
+              null,
+              { label: `${finding.more ? '✓ ' : ''}Search Options`, run: () => setFinding({ ...finding, more: !finding.more }) },
+              { label: `${finding.swap ? '✓ ' : ''}Replace in Files`, run: () => setFinding({ ...finding, swap: !finding.swap }) },
+            ]
           : [{ label: 'Refresh', run: () => void s.refresh().then(() => b.checkAll()).then(() => s.note('Up to date')) }];
   const account = state.account?.status === 'ready' ? state.account.account : null;
   const me = account?.name || account?.email || state.workspace?.name || 'You';
@@ -790,7 +802,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
   const chatLeft = look.agentPos === 'left';
   return (
     <div
-      className={p('wfull lobapp ide vsc', THEMES[look.theme], sideRight && 'cz-side-right', look.act === 'hidden' && 'cz-act-hidden', zen && 'cz-zen', !look.crumbs && 'cz-nocrumbs', chatLeft && 'cz-agent-left')}
+      className={`${THEMES[look.theme]} ${p('wfull lobapp ide vsc', sideRight && 'cz-side-right', look.act === 'hidden' && 'cz-act-hidden', zen && 'cz-zen', !look.crumbs && 'cz-nocrumbs', chatLeft && 'cz-agent-left')}`.trim()}
       ref={root}
       style={{ '--ide-fs': `${look.fs}px`, '--ide-lh': `${lineHeight(look)}px`, '--vside': `${look.sideW}px`, '--vchat': `${look.chatW}px`, '--vpanel': `${look.panelH}px` } as React.CSSProperties}
     >
@@ -888,7 +900,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                 ) : view === 'files' ? (
                   <Explorer session={s} active={path} naming={naming} setNaming={setNaming} onDelete={(entry) => setAsking({ kind: 'delete', entry })} onTerminal={() => (setPane('terminal'), setLook({ panel: true }))} onHistory={() => showView('git')} />
                 ) : view === 'search' ? (
-                  <SearchSide key={searchAsk < 0 ? searchAsk : 'q'} session={s} focus={searchAsk} />
+                  <SearchSide key={searchAsk < 0 ? searchAsk : 'q'} session={s} focus={searchAsk} {...finding} />
                 ) : view === 'git' ? (
                   <GitSide session={s} git={git} active={path} />
                 ) : view === 'debug' ? (
@@ -984,6 +996,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                 does={{
                   onNew: newAstac,
                   onOpen: () => openSheet('pc'),
+                  onBrowse: () => openSheet('pc', true),
                   onClone: () => openSheet('gh'),
                   onChat: () => ask(),
                   onProject: (repoId) => onPlace({ repoId }),

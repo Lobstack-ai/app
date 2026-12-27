@@ -87,7 +87,7 @@ export async function run(name: string, a: readonly string[], sh: Shell): Promis
         const job = jobsNow((await actions.homeOverview())?.working ?? []);
         const rows = bots.map((b): Row => {
           const now = doing(state, b, job.get(b.id));
-          const own = b.connectorIds.flatMap((id) => state.connectors.find((c) => c.id === id)?.name ?? []);
+          const own = b.connectorIds.flatMap((id) => state.connectors.find((c) => c.id === id)?.kind ?? []);
           const repo = state.repos.find((r) => r.id === b.repoId)?.name;
           return {
             name: b.name,
@@ -252,7 +252,7 @@ export async function run(name: string, a: readonly string[], sh: Shell): Promis
       case 'store': {
         const [sub = '', ...r] = a;
         const q = r.join(' ');
-        const all = [...appItems(state.catalog, state.connectors), ...skillItems((await actions.skillLibrary())?.skills ?? [], state.skills)];
+        const all = [...appItems(state.catalog, state.connectors), ...skillItems((await actions.skillLibrary()) ?? [], state.skills)];
         const row = (x: (typeof all)[number]): Row => ({ name: x.name, kind: x.type, installed: isAdded(x) ? 'yes' : '' });
         if (sub === 'search' && q) return { cols: ['name', 'kind', 'installed'], rows: searchItems(all, q).slice(0, 12).map(row) };
         if (sub === 'installed' || sub === 'ls') return { cols: ['name', 'kind'], rows: all.filter(isAdded).map(row) };

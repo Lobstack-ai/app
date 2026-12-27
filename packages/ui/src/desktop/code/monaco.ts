@@ -60,11 +60,15 @@ teachAstac(monaco);
 
 /* ---------------------------- the app's own colors ---------------------------- */
 
-/** Any CSS color as #rrggbbaa, which is all Monaco reads. */
-function hex(css: string, fallback: string): string {
+/** Any CSS color as #rrggbbaa, which is all Monaco reads. `on`: what a see-through one is laid over. */
+function hex(css: string, fallback: string, on?: string): string {
   const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (!pen || !css) return fallback;
   pen.canvas.width = pen.canvas.height = 1;
+  if (on) {
+    pen.fillStyle = on;
+    pen.fillRect(0, 0, 1, 1);
+  }
   pen.fillStyle = fallback;
   pen.fillStyle = css;
   pen.fillRect(0, 0, 1, 1);
@@ -78,11 +82,11 @@ const lightness = (c: string): number => [1, 3, 5].reduce((n, i) => n + Number.p
 export type Inks = Record<'word' | 'text' | 'type' | 'inside' | 'money' | 'number' | 'comment' | 'permanent', string>;
 
 /** What color the design gives one of its own classes, here and in this theme. */
-function drawn(from: HTMLElement, name: string): string {
+function drawn(from: HTMLElement, name: string, on: string): string {
   const probe = document.createElement('span');
   probe.className = name;
   from.append(probe);
-  const color = hex(getComputedStyle(probe).color, '#808080').slice(0, 7);
+  const color = hex(getComputedStyle(probe).color, '#808080', on).slice(0, 7);
   probe.remove();
   return color;
 }
@@ -94,8 +98,8 @@ export function paint(from: HTMLElement, inks: Inks): void {
   // A look of its own (Paper, Midnight) can be the other way round from the system's.
   const dark = lightness(hex(at.getPropertyValue('--win').trim(), at.colorScheme.includes('dark') ? '#151517' : '#ffffff')) < 0.5;
   const solid = (name: string, fallback?: string): string => v(name, fallback).slice(0, 7);
-  const ink = (token: string, name: keyof Inks, more: object = {}): object => ({ token, foreground: drawn(from, inks[name]).slice(1), ...more });
   const win = solid('--win', dark ? '#151517' : '#ffffff');
+  const ink = (token: string, name: keyof Inks, more: object = {}): object => ({ token, foreground: drawn(from, inks[name], win).slice(1), ...more });
   monaco.editor.defineTheme('lobstack', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
@@ -124,7 +128,7 @@ export function paint(from: HTMLElement, inks: Inks): void {
       'editor.background': win,
       'editor.foreground': solid('--t1', dark ? '#f5f5f7' : '#1d1d1f'),
       'editorLineNumber.foreground': v('--t3'),
-      'editorLineNumber.activeForeground': v('--t1'),
+      'editorLineNumber.activeForeground': v('--t3'),
       'editor.lineHighlightBackground': v('--tile'),
       'editor.lineHighlightBorder': '#00000000',
       'editor.selectionBackground': `${solid('--blue', '#8fa8f0')}40`,

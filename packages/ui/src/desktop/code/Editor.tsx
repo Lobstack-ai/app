@@ -109,7 +109,7 @@ export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCu
   const paused = session.bench.paused?.path === doc.path ? session.bench.paused.line : null;
   useEffect(() => {
     if (!code || paused === null) return undefined;
-    const marks = code.createDecorationsCollection([{ range: new M.Range(paused, 1, paused, 1), options: { isWholeLine: true, className: 'os-here', marginClassName: 'os-here' } }]);
+    const marks = code.createDecorationsCollection([{ range: new M.Range(paused, 1, paused, 1), options: { isWholeLine: true, className: 'os-here', lineNumberClassName: 'os-here-n' } }]);
     code.revealLineInCenter(paused);
     return () => marks.clear();
   }, [code, paused, doc.model]);

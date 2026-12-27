@@ -44,7 +44,7 @@ export function RunSide({ session: s, path, onRun, onDebug }: { session: CodeSes
                 <small className={p('muted')}>Waiting for your yes: “{paused.question}”</small>
                 <div className={p('row g8')} style={{ marginTop: 8 }}>
                   <Btn kind="subtle sm grow" disabled={b.busy} onClick={() => void b.answer(true)}>
-                    Yes, go on
+                    Yes, Go on
                   </Btn>
                   <Btn kind="subtle sm grow" disabled={b.busy} onClick={() => void b.answer(false)}>
                     No
@@ -107,7 +107,7 @@ export function TestSide({ session: s, path }: { session: CodeSession; path: str
       <div className={p('row g8')}>
         <Btn kind="subtle grow" disabled={b.busy} onClick={() => void runTests(s, file)}>
           <G d={PLAY} s={12} />
-          <span style={{ marginLeft: 6 }}>Run tests</span>
+          <span style={{ marginLeft: 6 }}>Run Tests</span>
         </Btn>
         {list ? (
           <small className={p(passed === list.length ? 'num' : 'errt num')}>
