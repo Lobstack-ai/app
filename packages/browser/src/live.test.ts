@@ -132,14 +132,21 @@ describe('the live view', () => {
     // Frames follow the pane: a small view gets a small picture, a large one on a
     // 2x screen gets the page's full rendered pixels -- and w/h stay the page's
     // CSS size either way, which is what the person's clicks are mapped onto.
+    /** The newest picture, once it is one of the size asked for: a busy computer takes longer over it. */
+    const sized = async (ok: (width: number) => boolean): Promise<Record<string, unknown>> => {
+      const end = Date.now() + 15_000;
+      for (;;) {
+        const f = c.got.filter((m) => m.type === 'frame').at(-1)!;
+        if (ok(jpegSize(String(f.data)).width) || Date.now() > end) return f;
+        await wait(100);
+      }
+    };
     c.send({ type: 'view', width: 640, height: 450 });
-    await wait(700);
-    const small = c.got.filter((m) => m.type === 'frame').at(-1)!;
+    const small = await sized((n) => n <= 640);
     expect(jpegSize(String(small.data)).width).toBeLessThanOrEqual(640);
     expect({ w: small.w, h: small.h }).toEqual({ w: 1280, h: 900 });
     c.send({ type: 'view', width: 2560, height: 1800 });
-    await wait(700);
-    const sharp = c.got.filter((m) => m.type === 'frame').at(-1)!;
+    const sharp = await sized((n) => n > 640);
     expect(jpegSize(String(sharp.data))).toEqual({ width: 2560, height: 1800 });
     expect({ w: sharp.w, h: sharp.h }).toEqual({ w: 1280, h: 900 });
     // The bot's own screenshot is not affected: still the page's CSS size.
@@ -148,15 +155,13 @@ describe('the live view', () => {
 
     // Take over: the bot's acting tools are refused, the person's click lands.
     c.send({ type: 'takeover' });
-    await wait(200);
-    expect(c.got.some((m) => m.type === 'state' && m.control === 'person')).toBe(true);
+    await expect.poll(() => c.got.some((m) => m.type === 'state' && m.control === 'person'), { timeout: 5_000 }).toBe(true);
     expect(s.control).toBe('person');
     const refused = await s.navigate(`${base}/pay`);
     expect(refused.isError).toBe(true);
     expect(refused.text).toMatch(/taken over/);
     c.send({ type: 'input', event: { kind: 'click', x: 120, y: 230 } });
-    await wait(400);
-    expect(await s.activePage()!.title()).toBe('clicked');
+    await expect.poll(() => s.activePage()!.title(), { timeout: 5_000 }).toBe('clicked');
     c.send({ type: 'input', event: { kind: 'click', x: 60, y: 310 } });
     c.send({ type: 'input', event: { kind: 'type', text: 'typed by a person' } });
     // Polled, not a fixed wait: a key at a time on a loaded machine is not a race the test should lose.
@@ -164,15 +169,14 @@ describe('the live view', () => {
 
     // Hand back: the bot drives again.
     c.send({ type: 'handback' });
-    await wait(200);
-    expect(s.control).toBe('bot');
+    await expect.poll(() => s.control, { timeout: 5_000 }).toBe('bot');
     expect((await s.navigate(`${base}/pay`)).isError).toBeFalsy();
 
     // A screenshot for the timeline, on request, without watching.
     const d = await client(path);
     d.send({ type: 'hello', token: 't0k3n' });
     d.send({ type: 'shot', id: 'step_1' });
-    await wait(800);
+    await expect.poll(() => d.got.some((m) => m.type === 'shot'), { timeout: 10_000 }).toBe(true);
     const shot = d.got.find((m) => m.type === 'shot')!;
     expect(shot.id).toBe('step_1');
     expect(String(shot.data).length).toBeGreaterThan(100);
