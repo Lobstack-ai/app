@@ -280,7 +280,7 @@ function Check({ now, bot, head }: { now: Extract<ShowNow, { k: 'check' }>; bot:
             {answers ? (
               <small className={p('muted')}>Every time</small>
             ) : (
-              <Pick label="Ask me" value={job.ask > 9 ? 99 : job.ask > 0 ? 3 : 0} options={[[3, 'The First 3 Times'], [99, 'Every Time'], [0, 'Not at All']]} onPick={(ask) => put({ ask })} />
+              <Pick label="Ask me" value={job.ask > 9 ? '99' : job.ask > 0 ? '3' : '0'} options={[['3', 'The First 3 Times'], ['99', 'Every Time'], ['0', 'Not at All']]} onPick={(ask) => put({ ask: Number(ask) })} />
             )}
           </div>
           {needs.map((n) => (
