@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CodeBranch, CodeChanged, CodeEntry, CodePlace, CodePull } from '@harness/core';
+import { folderOf, inside } from '../os/files/look.js';
 import { useActions, useAppState } from '../../state/app.js';
 import { formatRelative } from '../../lib/format.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
@@ -478,6 +479,18 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     setNaming({ kind, folder: kind === 'file' && path ? dirName(path) : '' });
   };
 
+  /* One file of this computer, from the Viewer: in the project it belongs to, or in its own folder. */
+  const openOne = async (path: string): Promise<void> => {
+    const home = state.repos.filter((r) => r.kind === 'local' && inside(path, r.remoteUrl)).sort((a, b) => b.remoteUrl.length - a.remoteUrl.length)[0];
+    try {
+      const repo = home ?? (await actions.transport.request('code.openFolder', { path: folderOf(path) }));
+      if (!home) await actions.refreshRepos();
+      onPlace({ repoId: repo.id });
+      void sessionFor({ repoId: repo.id }, actions).openFile(path.slice(repo.remoteUrl.length).replace(/\\/g, '/').replace(/^\/+/, ''));
+    } catch (e) {
+      actions.store.toast('warn', e instanceof Error ? e.message : String(e));
+    }
+  };
   /* What the bar asks of this window. Work here is on the disk once it is saved, so that is what "to your computer" does. */
   const saveOut = (): void => {
     const n = s.dirty().length;
@@ -485,7 +498,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     const [one] = s.dirty();
     void s.saveAll().then((ok) => ok && s.note(`${n === 1 ? baseName(one!.path) : `${n} files`} saved on this computer`));
   };
-  useAsked('code', { new: newAstac, find: () => (file ? act('actions.find') : showView('search')), open: () => openSheet('pc', true), save: saveOut });
+  useAsked('code', { new: newAstac, find: () => (file ? act('actions.find') : showView('search')), open: () => openSheet('pc', true), save: saveOut, file: (path) => void openOne(String(path)) });
   useTellBar('code', { changed: s.dirty().length > 0 });
   useTellBar('code', { changed: s.dirty().length > 0 });
 

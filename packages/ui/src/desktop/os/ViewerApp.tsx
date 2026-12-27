@@ -6,7 +6,7 @@ import { agentFor } from '../ask.js';
 import { filesAt, filesChanged, useFilesChanged } from '../filesAt.js';
 import { isDisk, isTable, openFile, sameFile, showIn, useShown, viewerIs, type DiskFile, type KeptFile, type Shown, type ViewerId } from '../openFile.js';
 import { openTool } from '../tools.js';
-import { useAsked, useTellBar } from '../windowAsk.js';
+import { askWindow, useAsked, useTellBar } from '../windowAsk.js';
 import { command } from '../shell/command.js';
 import { giveTo } from '../shell/useItemMenu.js';
 import { G, p } from '../p.js';
@@ -184,7 +184,8 @@ function Viewing({ win, file, list, front }: { win: ViewerId; file: DiskFile | K
   const ask = async (): Promise<void> => {
     const bots = state.bots.filter((b) => !b.archived);
     if (kept?.artifactId && detail) return void actions.openThread(detail.threadId);
-    const bot = agentFor(file.name, bots);
+    const seers = disk ? bots.filter((b) => levelOf(grants, b.id, disk.path) !== 'none') : [];
+    const bot = agentFor(file.name, seers.length > 0 ? seers : bots);
     if (!bot) return command('newAgent');
     await draft.flush();
     const path = disk?.path;
@@ -211,10 +212,12 @@ function Viewing({ win, file, list, front }: { win: ViewerId; file: DiskFile | K
   const withs: [string, string][] = [
     ['here', APP_OF[kind]],
     ...(EDITS.has(kind) && kind !== 'txt' && disk ? ([['edit', 'Edit as Text']] as [string, string][]) : []),
+    ...((kind === 'txt' || kind === 'md') && disk ? ([['code', 'Lobstack Code']] as [string, string][]) : []),
     ...(disk ? ([['outside', 'Another Program']] as [string, string][]) : []),
   ];
   const openWith = (v: string): void => {
     if (v === 'outside') return void draft.flush().then(() => openOutside(actions, disk!.path));
+    if (v === 'code') return void draft.flush().then(() => askWindow('code', 'file', disk!.path));
     if (v === 'here' && editing && kind !== 'txt') void draft.flush().then(again);
     setEditing(v === 'edit' || kind === 'txt');
   };
@@ -394,7 +397,7 @@ function Viewing({ win, file, list, front }: { win: ViewerId; file: DiskFile | K
                 <span>{b}</span>
               </div>
             ))}
-            <b style={{ marginTop: 12 }}>Agents That Can See It</b>
+            <b style={{ marginTop: 12 }}>Agents that can see it</b>
             {sees.length > 0 ? (
               sees.map(({ b, level }) => (
                 <div key={b.id} className={p('row g8')} style={{ padding: '4px 0' }}>
