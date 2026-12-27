@@ -497,3 +497,12 @@
 .lob-astac details {
   margin: 12px 0 0;
 }
+
+/* A long receipt scrolls under its own buttons. */
+.lob-rfoot {
+  position: sticky;
+  bottom: -20px;
+  margin: auto -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--win);
+}
