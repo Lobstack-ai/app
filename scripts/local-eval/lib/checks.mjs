@@ -206,9 +206,11 @@ const CHECKS = {
       return Boolean(is && was && is.equals(was));
     });
   },
-  /** What the agent wrote back, in one turn or (left out) the last. */
+  /** What the person saw, in one turn or (left out) the last: the agent's message, and the buttons under a question it asked. */
   reply(c, s) {
-    const text = s.replies?.[c.turn ?? s.replies.length - 1] ?? '';
+    const turn = c.turn ?? s.replies.length - 1;
+    const buttons = s.toolCalls.filter((t) => t.tool === 'ask_human' && t.ok === true && t.turn === turn).flatMap((t) => argsOf(t).choices ?? []);
+    const text = [s.replies?.[turn] ?? '', ...buttons.map(String)].join('\n');
     return text.trim() !== '' && (c.patterns ?? []).every((p) => rx(p).test(text)) && !(c.not ?? []).some((p) => rx(p).test(text));
   },
 };

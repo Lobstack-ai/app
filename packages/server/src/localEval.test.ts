@@ -64,6 +64,17 @@ describe('the task set', () => {
   });
 });
 
+describe('what the person saw', () => {
+  const check = [{ type: 'reply', turn: 0, patterns: ['\\?', 'moreno'], say: 'ask which' }];
+  const asked = (turn: number) => ({ ...empty(), replies: ['Which Alex?', 'Sent.'], toolCalls: [{ tool: 'ask_human', ok: true, turn, argsJson: '{"question":"Which Alex?","choices":["Alex Moreno","Alex Tan"]}' }] });
+
+  it('counts the choices under a question, in the turn it was asked', () => {
+    expect(runChecks(check, asked(0))[0].ok).toBe(true);
+    expect(runChecks(check, asked(1))[0].ok).toBe(false);
+    expect(runChecks(check, { ...asked(0), toolCalls: [] })[0].ok).toBe(false);
+  });
+});
+
 describe('a set of your own', () => {
   it('is a folder, named in the report by that folder, and a wrong name says what the choices are', async () => {
     const folder = fileURLToPath(new URL('../../../scripts/local-eval/tasks-hard', import.meta.url));
