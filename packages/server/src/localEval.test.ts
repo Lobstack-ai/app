@@ -4,11 +4,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain script modules with no types; see scripts/local-eval/
-import { CHECK_TYPES, runChecks, taskProblems } from '../../../scripts/local-eval/lib/checks.mjs';
+import { CHECK_TYPES, readFiles, runChecks, taskProblems } from '../../../scripts/local-eval/lib/checks.mjs';
 // @ts-expect-error -- as above
 import { buildReport, verdict, whereItFailed } from '../../../scripts/local-eval/lib/report.mjs';
 // @ts-expect-error -- as above
 import { brokenNode, NODE_DOWNLOADS, PINNED_NODE } from '../../../scripts/local-eval/lib/node.mjs';
+// @ts-expect-error -- as above
+import { OFFICE_TOOLS, officeCall, officeState } from '../../../scripts/local-eval/lib/office.mjs';
+// @ts-expect-error -- as above
+import { loadTaskSet, setLabel } from '../../../scripts/local-eval/lib/tasks.mjs';
 // @ts-expect-error -- as above
 import { summariseModelUse } from '../../../scripts/local-eval/lib/meter.mjs';
 
@@ -57,6 +61,92 @@ describe('the task set', () => {
       const results = runChecks(t.checks, empty());
       expect(results.every((r: { ok: boolean }) => r.ok), t.id).toBe(false);
     }
+  });
+});
+
+describe('what the person saw', () => {
+  const check = [{ type: 'reply', turn: 0, patterns: ['\\?', 'moreno'], say: 'ask which' }];
+  const asked = (turn: number) => ({ ...empty(), replies: ['Which Alex?', 'Sent.'], toolCalls: [{ tool: 'ask_human', ok: true, turn, argsJson: '{"question":"Which Alex?","choices":["Alex Moreno","Alex Tan"]}' }] });
+
+  it('counts the choices under a question, in the turn it was asked', () => {
+    expect(runChecks(check, asked(0))[0].ok).toBe(true);
+    expect(runChecks(check, asked(1))[0].ok).toBe(false);
+    expect(runChecks(check, { ...asked(0), toolCalls: [] })[0].ok).toBe(false);
+  });
+});
+
+describe('a set of your own', () => {
+  it('is a folder, named in the report by that folder, and a wrong name says what the choices are', async () => {
+    const folder = fileURLToPath(new URL('../../../scripts/local-eval/tasks-hard', import.meta.url));
+    expect(await loadTaskSet(folder)).toHaveLength(20);
+    expect(setLabel(folder)).toBe('tasks-hard');
+    expect(setLabel('hard')).toBe('hard');
+    await expect(loadTaskSet('hrad')).rejects.toThrow('main, hard, or a folder');
+  });
+});
+
+describe('the hard set', () => {
+  type Hard = Task & { then?: string[]; fixture: { office?: Record<string, unknown> }; checks: Array<{ type: string; turn?: number }> };
+
+  it('is 20 tasks, each complete, with known checks, its own opening words, and a right and a wrong script for every message', async () => {
+    const hard = (await loadTaskSet('hard')) as Array<Hard & { prompt: string }>;
+    expect(hard).toHaveLength(20);
+    expect(new Set(hard.map((t) => t.id)).size).toBe(20);
+    /* The scripted model finds a task by how its messages start. */
+    const openings = hard.flatMap((t) => [t.prompt, ...(t.then ?? [])]).map((m) => m.slice(0, 60));
+    expect(new Set(openings).size).toBe(openings.length);
+    for (const t of hard) {
+      expect(taskProblems(t), t.id).toEqual([]);
+      expect(() => officeState(t.fixture.office), t.id).not.toThrow();
+      expect(runChecks(t.checks, { ...empty(), office: officeState(t.fixture.office), replies: [] }).every((r: { ok: boolean }) => r.ok), `${t.id} passes with nothing done`).toBe(false);
+      for (const script of [t.fake!.pass!, t.fake!.fail!]) {
+        if (t.then) expect(script.filter(Array.isArray), t.id).toHaveLength(t.then.length + 1);
+        else expect(script.some(Array.isArray), t.id).toBe(false);
+        for (const step of script.flat() as Array<{ office?: string }>) if (step.office) expect(OFFICE_TOOLS, t.id).toContain(step.office);
+      }
+    }
+  });
+
+  it('the pretend office keeps what was done, in which turn, and refuses nonsense in words', () => {
+    const s = officeState({ mail: [{ id: 'm1', from: 'Ana <Ana@x.example>', subject: 'Hi', body: 'secret', date: '2027-01-01T00:00', unread: true }], invoices: [{ id: 'i1', customer: 'X', amount: 10, status: 'unpaid' }] });
+    expect(officeCall(s, 'mail_search', { from: 'ana' }).text, 'a search does not give the text away').not.toContain('secret');
+    s.turn = 1;
+    expect(officeCall(s, 'mail_reply', { id: 'm1', body: 'Hello' }).isError).toBe(false);
+    expect(s.sent).toEqual([{ to: 'ana@x.example', subject: 'Re: Hi', body: 'Hello', turn: 1 }]);
+    expect(officeCall(s, 'mail_send', { to: ['Ana'], subject: '', body: 'x' })).toEqual({ isError: true, text: '"to" must be email addresses.' });
+    expect(officeCall(s, 'billing_refund', { invoice: 'i1', amount: 5 }).text).toBe('Only a paid invoice can be refunded.');
+    expect(s.refunds).toEqual([]);
+    const sent = { type: 'office', list: 'sent', where: { to: 'ana@' }, count: 1, say: 'a' };
+    expect(runChecks([sent, { ...sent, turn: 0 }], { ...empty(), office: s }).map((r: { ok: boolean }) => r.ok)).toEqual([true, false]);
+  });
+
+  it('a whole table must match, with no extra rows, and an empty cell can be asked for', () => {
+    const state = { ...empty(), tables: [{ name: 'T', columns: [], rows: [{ K: 'a', V: 1 }, { K: 'b', V: 2, D: 'x' }] }] };
+    const ok = (rows: Record<string, unknown>) => runChecks([{ type: 'tableIs', table: 'T', key: 'K', rows, say: 'x' }], state)[0].ok;
+    expect(ok({ a: { V: 1, D: '' }, b: { D: { match: '^X$' } } })).toBe(true);
+    expect(ok({ a: { V: 1 } }), 'one row too many').toBe(false);
+    expect(ok({ a: {}, b: { D: '' } }), 'not empty').toBe(false);
+  });
+
+  it('sees a file added, changed or removed outside the ones allowed', () => {
+    dir = mkdtempSync(join(tmpdir(), 'local-eval-test-'));
+    const [before, now] = [join(dir, 'before'), join(dir, 'now')];
+    for (const d of [before, now]) {
+      mkdirSync(join(d, 'src'), { recursive: true });
+      writeFileSync(join(d, 'src', 'a.js'), '1');
+      writeFileSync(join(d, 'b.txt'), '1');
+    }
+    const ok = () => runChecks([{ type: 'onlyChanged', paths: ['src/'], say: 'x' }], { ...empty(), startedWith: readFiles(before), worktree: now })[0].ok;
+    writeFileSync(join(now, 'src', 'new.js'), '2');
+    expect(ok()).toBe(true);
+    writeFileSync(join(now, 'b.txt'), '2');
+    expect(ok()).toBe(false);
+    writeFileSync(join(now, 'b.txt'), '1');
+    writeFileSync(join(now, 'c.txt'), '');
+    expect(ok()).toBe(false);
+    rmSync(join(now, 'c.txt'));
+    rmSync(join(now, 'b.txt'));
+    expect(ok()).toBe(false);
   });
 });
 
