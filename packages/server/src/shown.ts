@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { ErrorCodes, ProtocolError, shownFits, shownName, shownTitle, shownWhenWords, shownWords, wrapEventFacts, type Id, type ShownAsk, type ShownDone, type ShownJob, type ShownLine, type ShownStep, type ShownWhen } from '@harness/core';
+import { ErrorCodes, ProtocolError, shownFits, shownName, shownNeeds, shownTitle, shownWhenWords, shownWords, wrapEventFacts, type Id, type ShownAsk, type ShownDone, type ShownJob, type ShownLine, type ShownStep, type ShownWhen } from '@harness/core';
 import type { DeskWorkspace, MailDesk } from './mail/desk.js';
 import type { MailFacts, MailService } from './mail/service.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -133,6 +133,16 @@ export class ShownJobs {
     if (raw.mail) this.opts.mail.accounts().some((a) => a.id === raw.mail!.accountId) || this.gone();
     return { botId: raw.botId, mail: raw.mail, folder: raw.folder, when: raw.when, steps: raw.steps, ask: raw.steps.some((s) => s.k === 'reply') ? 99 : Math.max(0, Math.min(99, Math.round(Number(raw.ask) || 0))), not: (raw.not ?? []).map((x) => String(x).toLowerCase()) };
   }
+  /** The person's own switches for this agent hold for this too. */
+  private needs(j: ShownAsk): string | null {
+    const bot = this.opts.home(j.botId)?.store.bots.get(j.botId);
+    const n = bot ? shownNeeds(j, bot.access) : [];
+    return bot && n.length ? `${bot.name} can’t ${n.map((x) => x.words).join(' or ')} yet. Allow it first` : null;
+  }
+  private may(j: ShownAsk): void {
+    const no = this.needs(j);
+    if (no) throw new ProtocolError(ErrorCodes.FORBIDDEN, no);
+  }
   private gone(): never {
     throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That email account isn’t here any more.');
   }
@@ -159,7 +169,7 @@ export class ShownJobs {
   /* ---------------- one email or file, worked through ---------------- */
 
   private async plan(j: ShownAsk, t: Thing): Promise<ShownLine> {
-    const line: ShownLine = { ref: t.ref, from: 'mail' in t ? t.mail.row.from.name || t.mail.row.from.address : null, name: t.name, out: [], bad: null };
+    const line: ShownLine = { ref: t.ref, from: 'mail' in t ? t.mail.row.from.name || t.mail.row.from.address : null, address: 'mail' in t ? t.mail.row.from.address.toLowerCase() : null, name: t.name, out: [], bad: null };
     const say = (k: ShownStep['k'], words: string, idle = false): void => void line.out.push({ k, words, idle });
     for (const s of j.steps) {
       if (s.k === 'move') {
@@ -308,6 +318,7 @@ export class ShownJobs {
   now(raw: ShownAsk, refs: readonly string[]): Promise<{ done: ShownDone; lines: ShownLine[]; back: string | null }> {
     return this.alone(async () => {
       const j = this.check(raw);
+      this.may(j);
       const things = (await this.things(j)).filter((t) => refs.includes(t.ref));
       if (!things.length) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'Those aren’t there any more.');
       const { done, undo } = await this.run(j, things, true);
@@ -320,6 +331,7 @@ export class ShownJobs {
   keep(raw: ShownAsk, id?: string): Promise<ShownJob> {
     return this.alone(async () => {
       const ask = this.check(raw);
+      this.may(ask);
       const had = id ? this.job(id) : null;
       if (!had && this.jobs.length >= JOBS_MAX) throw new ProtocolError(ErrorCodes.CONFLICT, 'That is a lot of jobs. Delete one first.');
       /* What is there now was the person's to decide on the sheet. It starts with the next one. */
@@ -412,7 +424,7 @@ export class ShownJobs {
     });
   }
   private async take(j: Kept, came: Thing[]): Promise<void> {
-    if (this.opts.paused() || this.opts.home(j.botId)?.store.bots.get(j.botId)?.archived !== false) return;
+    if (this.opts.paused() || this.opts.home(j.botId)?.store.bots.get(j.botId)?.archived !== false || this.needs(j)) return;
     const fresh: Thing[] = [];
     for (const t of came.filter((x) => !j.seen.includes(x.ref)).slice(0, AT_ONCE)) {
       const l = await this.plan(j, t);
@@ -446,6 +458,7 @@ export class ShownJobs {
       if (l) l.state = state;
     };
     ws.orchestrator.proposeJob({
+      mail: j.mail !== null,
       botId: j.botId,
       threadId,
       said: `${shownWhenWords(j.when, j).replace(/ (arrives|lands)/, (_, v: string) => (v === 'arrives' ? ' arrived' : ' landed'))}. Can I do the job you showed me?`,
@@ -453,6 +466,7 @@ export class ShownJobs {
       detail: `${lines.map((l) => (lines.length > 1 ? `${l.from ? `${l.from}: ` : ''}${l.name}: ` : '') + l.out.map((o) => o.words).join('. ')).join('\n')}. You can put it back afterwards`,
       yes: () =>
         this.alone(async () => {
+          this.may(j);
           /* It may have been filed by hand while it waited. */
           const still = (await this.things(j)).filter((t) => things.some((x) => x.ref === t.ref));
           if (!still.length) {

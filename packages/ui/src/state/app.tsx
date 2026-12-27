@@ -53,6 +53,7 @@ import type {
   InboundAttachment,
 } from '@harness/core';
 import type { Transport } from '../client/transport.js';
+import { withEar } from '../client/heard.js';
 import { RequestError } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
@@ -2789,9 +2790,9 @@ export interface CreateRuntimeOptions {
 
 export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   const store = new Store();
-  const transport: Transport = opts.transport ?? (fixturesRequested()
+  const transport: Transport = withEar(opts.transport ?? (fixturesRequested()
     ? new FixtureTransport()
-    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {}));
+    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {})));
   const actions = new Actions(store, transport);
 
   transport.onStatus((status) => store.setStatus(status));

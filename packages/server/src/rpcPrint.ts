@@ -47,7 +47,7 @@ export const printHandlers: { [M in Methods]: Handler<M> } = {
     if ('tab' in p) {
       const { webBrowser } = deps;
       if (!webBrowser) throw no('Browser isn’t running here.', ErrorCodes.CONFLICT);
-      return plainly(webBrowser.paper(String(p.tab)).then((x) => desk.fromPdf(x.name, x.pdf)));
+      return plainly(webBrowser.of().paper(String(p.tab)).then((x) => desk.fromPdf(x.name, x.pdf)));
     }
     if ('base64' in p) return plainly(desk.fromBytes(String(p.name ?? 'Document').slice(0, 200), Buffer.from(String(p.base64), 'base64')));
     return plainly(readable(p.path, deps).then((at) => desk.fromFile(at)));

@@ -103,6 +103,7 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     const n = Number(fact('Copies')) || 1;
     return { ...base, icon: 'print', head: `Print on ${fact('Printer') || paper.printer || 'your printer'}`, title: paper.path.split(/[\\/]/).pop() ?? a.intention, words: `${n === 1 ? '1 copy' : `${n} copies`}, ${(fact('Color') || 'Black and white').toLowerCase()}`, warn: null, next: null, print: true };
   }
+  if (a.target === 'shown_job') return { ...base, icon: d?.args?.mail === false ? 'folder' : 'mail', head: `The job you showed ${bot}`, words: a.detail, warn: null, next: null };
   if (a.kind === 'payment') {
     const at = parseCheckoutTarget(a.target);
     const detail = isCheckoutTarget(a.target) ? parseCheckoutDetail(a.detail) : null;

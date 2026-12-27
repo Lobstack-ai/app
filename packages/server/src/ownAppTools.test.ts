@@ -13,7 +13,7 @@ const apps = (): OwnApps => ({
     draft: vi.fn(async () => 'd1'),
     move: vi.fn(async () => []),
   },
-  calendar: { list: () => ({ calendars: [{ id: 'c1', name: 'Work', readOnly: false }] }) as never, events: async () => [], saveEvent: vi.fn(async () => ({ undo: 'u' })) },
+  calendar: { list: () => ({ calendars: [{ id: 'c1', name: 'Work', readOnly: false }] }) as never, events: async () => [], saveEvent: vi.fn(async () => ({ undo: 'u', id: 'e1', told: 0 })) },
 });
 const names = (a: Partial<AgentAccess>): string[] => buildOwnAppTools(apps(), () => cleanAccess(a)).map((t) => t.name);
 

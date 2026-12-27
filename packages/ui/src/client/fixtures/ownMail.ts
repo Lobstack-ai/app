@@ -1,4 +1,6 @@
 import { MAIL_RULE_NAMES, type Approval, type MailAccount, type MailAddress, type MailFolders, type MailMark, type MailMessage, type MailOutgoing, type MailPage, type MailRow, type MailRule, type MailRuleInput, type MailRuleWhen, type MailThread } from '@harness/core';
+import { demoFiles } from './computerFiles.js';
+import { samplePdf } from './printing.js';
 
 /**
  * Sample mode's mail: a made-up account at a made-up company, every address
@@ -39,6 +41,8 @@ let held: Held[] = [
   mail('sam', 'inbox', SAM, [DANA], 'Q4 numbers', 70, 'Got them, looks good. One question on slide 6: is the Leeds number gross or net?', { attachments: file('December cash.png', 'image/png', 26_600) }),
   mail('sam', 'sent', DANA, [SAM], 'Re: Q4 numbers', 69, 'Net. I’ll say so on the slide.'),
   mail('draft', 'drafts', DANA, [MARCO], 'Re: Offsite on the 15th?', 5, 'Hi Marco,\n\nYes, still the 15th.', { draft: true }),
+  mail('figma', 'archive', at('Figma', 'billing@figma.example'), [DANA], 'Your December receipt', 96, 'Thanks for your payment of $45.00. Your receipt is attached.', { attachments: file('receipt-48120.pdf', 'application/pdf', 53_000) }),
+  mail('notion', 'archive', at('Notion Team', 'team@notion.example'), [DANA], 'Receipt 48457 for December', 120, 'Your receipt for $32.00 is attached.', { attachments: file('receipt-48457.pdf', 'application/pdf', 44_000) }),
   mail('old', 'archive', OAK, [DANA], 'Quote 2291, first version', 200, 'Here is our first quote for the fence.'),
 ];
 
@@ -117,6 +121,12 @@ const people = (s: string | undefined): MailAddress[] =>
       return m ? { name: m[1]!.trim(), address: m[2]! } : { name: '', address: x };
     });
 
+/** An email that comes while you watch. */
+export function demoArrives(from: MailAddress, subject: string, text: string, file: string): string {
+  const made = { ...mail(`new${Date.now()}`, 'inbox', from, [DANA], subject, 0, text), unread: true, at: new Date().toISOString(), attachments: [{ part: '2', name: file, type: 'application/pdf', size: 61_000 }] };
+  held = [...held, made];
+  return made.id;
+}
 export function demoMail(method: string, p: Record<string, unknown>, changed: (accountId: string) => void): unknown {
   const ids = (p['ids'] as string[] | undefined) ?? [];
   const id = String(p['accountId'] ?? FIRST.id);
@@ -184,7 +194,7 @@ export function demoMail(method: string, p: Record<string, unknown>, changed: (a
     }
     case 'mail.saveAttachment': {
       const name = held.find((m) => m.id === p['id'])?.attachments.find((f) => f.part === p['part'])?.name ?? 'Attachment';
-      return { path: `C:\\Users\\dan\\Downloads\\${name}`, name };
+      return { path: (demoFiles('files.add', { folder: String(p['dir'] ?? 'C:\\Users\\dan\\Downloads'), name, base64: samplePdf([name, '', 'A sample of a file from an email.']), done: true as unknown as string }) as { path: string }).path, name };
     }
     case 'mail.picture':
       return { type: 'image/svg+xml', base64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#111827"/><path d="M6 25V14h4v11zM13 25V9h4v16zM20 25v-8h4v8z" fill="#5b8def"/></svg>') };

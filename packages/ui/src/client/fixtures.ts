@@ -10,6 +10,7 @@ import { demoSettings, prints } from './fixtures/settings.js';
 import { demoPrint } from './fixtures/printing.js';
 import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
 import { demoNotes } from './fixtures/meetingNotes.js';
+import { demoShown, demoShownDecided } from './fixtures/shown.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
@@ -3822,6 +3823,7 @@ export class FixtureTransport implements Transport {
             )
             .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
+          demoShownDecided(String(p['approvalId']), p['decision'] !== 'deny');
           demoMailDecided(String(p['approvalId']), p['decision'] !== 'deny', p['edited'] as { body?: string } | undefined, (accountId) => this.#emit('mail.changed', { accountId }));
           return this.#decide(
             String(p['approvalId']),
@@ -4637,6 +4639,23 @@ export class FixtureTransport implements Transport {
             setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
           }
           return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
+        case 'shown.list':
+        case 'shown.counts':
+        case 'shown.try':
+        case 'shown.now':
+        case 'shown.save':
+        case 'shown.set':
+        case 'shown.remove':
+        case 'shown.back':
+          return demoShown(method, p as Record<string, unknown>, {
+            name: (id) => bots.find((b) => b.id === id)?.name ?? 'It',
+            ask: (approval) => {
+              approvals.push(approval);
+              this.#emit('approval.requested', { approval });
+            },
+            tell: (event) => this.#emit('shown.changed', event),
+            mail: (accountId) => this.#emit('mail.changed', { accountId }),
+          });
         case 'calendar.list':
         case 'calendar.events':
         case 'calendar.save':
