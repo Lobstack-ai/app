@@ -193,7 +193,7 @@ export function pageDoes(web: Web, tab: WebTab, what: WebDo, actions: ReturnType
       if (!blank && !tab.error) void web.ask('web.save', { id: tab.id, as: 'pdf' }).then((r) => r?.path && store.toast('info', 'Saved the page to Downloads', { label: 'Open', run: () => openFile(r.path!) }));
       return true;
     case 'print':
-      if (!blank && !tab.error && !openTool('print', { title: tab.title, url: tab.url, el: document.querySelector('.os-webpage > canvas'), pdf: () => web.ask('web.save', { id: tab.id, as: 'pdf' }).then((r) => r?.path ?? null) })) pageDoes(web, tab, 'pdf', actions);
+      if (!blank && !tab.error && !openTool('print', { app: web.which ? 'ext' : 'browser' })) pageDoes(web, tab, 'pdf', actions);
       return true;
     case 'bigger':
     case 'smaller':
