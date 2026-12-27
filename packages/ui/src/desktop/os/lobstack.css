@@ -106,7 +106,8 @@
 
 /* ── Turns ── */
 
-.p-me .lob-plain {
+.p-me .lob-plain,
+.lob-astac .lob-plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -484,4 +485,15 @@
 
 .lob-past:hover {
   color: var(--t1);
+}
+
+/* An agent to install: its folds sit in the card, not at a sheet's edge. */
+.lob-astac {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.lob-astac details {
+  margin: 12px 0 0;
 }
