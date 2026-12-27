@@ -4,7 +4,7 @@ import type { MoveFrom } from '@harness/core';
 import { useActions } from '../../state/app.js';
 import type { Glyph } from '../glyphs.js';
 import { bringThings, FROM, fromSaid, isMoving, moveDo, timeLeft, useBringing, useMove } from '../bring.js';
-import { askApp } from '../askApp.js';
+import { goApp } from '../goApp.js';
 import { filesAt } from '../filesAt.js';
 import { G, p } from '../p.js';
 import { Btn, stage, Toggle } from '../parts.js';
@@ -251,7 +251,7 @@ function Sheet(): JSX.Element {
       const row: Record<Kind, readonly [string, string, () => void]> = {
         files: [`${s.files === 1 ? '1 file' : `${s.files.toLocaleString()} files`}, in the same folders${s.skipped ? `. ${s.skipped === 1 ? '1 didn’t copy. Look for it' : `${s.skipped.toLocaleString()} didn’t copy. Look for them`} on ${there}` : ''}`, 'Show', go(() => s.folder && filesAt.folder(s.folder))],
         agents: ['Its backup, and its 24 recovery words', 'Connect…', () => setPage('backup')],
-        mail: ['Log in to your accounts to finish', 'Log In', go(() => askApp('mail'))],
+        mail: ['Log in to your accounts to finish', 'Log In', go(() => goApp('mail'))],
         pw: ['Export them in your old browser, then choose the file here', 'Choose…', () => setPage('file')],
         bm: ['Export them in your old browser, then choose the file here', 'Choose…', () => setPage('file')],
         wifi: ['Join the ones near you', 'Join', go(() => goSettings(actions, 'network'))],

@@ -13,7 +13,7 @@ import { G, p } from '../p.js';
 import { ApprovalCard } from '../lob/Approval.js';
 import { holdsOnly, readAsk, type Asked } from '../lob/asks.js';
 import { Btn, Pick, Pop, Side, Sure, WindowKeys } from '../parts.js';
-import { usePrintable } from '../printing.js';
+import { usePrints } from '../printOf.js';
 import { esc } from '../../lib/preview/escape.js';
 import { useMinute, useOnline } from '../shell/Bar.js';
 import { useAsked } from '../windowAsk.js';
@@ -1114,14 +1114,14 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       today();
     },
   });
-  usePrintable('calendar', () => {
+  usePrints('calendar', () => {
     const name = look === 'Week' ? `Week of ${say(span[0]!, { month: 'long', day: 'numeric' })}` : `${title} ${year}`;
     const days = span.map((d) => [d, items.filter((i) => i.event && (i.allDay ? i.from <= d && i.to > d : sameDay(i.from, d)))] as const).filter(([, on]) => on.length > 0);
     return {
       name,
-      body: `<h1>${esc(name)}</h1>${days
+      pages: [`<h1>${esc(name)}</h1>${days
         .map(([d, on]) => `<h2>${esc(say(d, { weekday: 'long', month: 'short', day: 'numeric' }))}</h2>${on.map((i) => `<p class="ev"><span>${esc(i.allDay ? 'All day' : clockOf(hourOf(i.from)))}</span>${esc(i.title)}</p>`).join('')}`)
-        .join('')}`,
+        .join('')}`],
     };
   });
 

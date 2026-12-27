@@ -52,7 +52,7 @@ describe('a PIN', () => {
     expect(LOCKED_ALLOWS.has('lock.forgot')).toBe(true);
   });
   it('and the rest of setup are the owner’s alone', async () => {
-    const deps = { caller: { kind: 'person', name: 'Sam', role: 'admin' }, lock: new ScreenLock(null), setup: {}, models: {}, moveIn: {}, computer: {}, backups: {} } as unknown as RpcDeps;
+    const deps = { caller: { kind: 'person', name: 'Sam', role: 'admin' }, lock: new ScreenLock(null), setup: {}, modelGetter: {}, moveIn: {}, computer: {}, backups: {} } as unknown as RpcDeps;
     for (const [name, run] of Object.entries(setupHandlers)) await expect((async () => (run as (p: unknown, d: RpcDeps) => unknown)({ from: 'win', words: '' }, deps))(), name).rejects.toThrow('Only the person');
   });
 });

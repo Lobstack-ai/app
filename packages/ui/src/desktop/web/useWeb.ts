@@ -8,6 +8,8 @@ import { useActions } from '../../state/app.js';
  * are asked for only while the page can be seen.
  */
 export interface Web {
+  /** The site's own window it is for. Absent: the Browser window. */
+  which?: string | undefined;
   state: WebState | null;
   /** The newest picture, for a page that was not there yet to draw it. */
   latest: { readonly current: WebFrame | null };
@@ -19,7 +21,8 @@ export interface Web {
   tell: <M extends MethodName>(method: M, params: MethodParams[M]) => Promise<MethodResults[M] | null>;
 }
 
-export function useWeb(shown: boolean, draw: (frame: WebFrame) => Promise<void> | void): Web {
+/** `which` is a site's own window (`app:<id>`); left out, the Browser window's. */
+export function useWeb(shown: boolean, draw: (frame: WebFrame) => Promise<void> | void, which?: string): Web {
   const actions = useActions();
   const [state, setState] = useState<WebState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -35,7 +38,7 @@ export function useWeb(shown: boolean, draw: (frame: WebFrame) => Promise<void> 
       while (live) {
         try {
           const { rev, frame } = seen.current;
-          const out = await actions.transport.request('web.next', { rev, frame, pictures: shown });
+          const out = await actions.transport.request('web.next', { rev, frame, pictures: shown, ...(which ? { in: which } : {}) });
           if (!live) return;
           wait = 500;
           setProblem(null);
@@ -62,22 +65,24 @@ export function useWeb(shown: boolean, draw: (frame: WebFrame) => Promise<void> 
     return () => {
       live = false;
     };
-  }, [actions, shown]);
+  }, [actions, shown, which]);
 
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    /** Everything asked through this goes to the browser it draws. */
+    const inside = <P,>(method: string, params: P): P => (which && method.startsWith('web.') ? { ...params, in: which } : params);
+    return {
+      which,
       state,
       latest,
       problem,
       ask: (method, params) =>
-        actions.transport.request(method, params).catch((err: unknown) => {
+        actions.transport.request(method, inside(method, params)).catch((err: unknown) => {
           actions.store.toast('warn', err instanceof Error ? err.message : 'That didn’t work');
           return null;
         }),
-      tell: (method, params) => actions.transport.request(method, params).catch(() => null),
-    }),
-    [actions, state, problem],
-  );
+      tell: (method, params) => actions.transport.request(method, inside(method, params)).catch(() => null),
+    };
+  }, [actions, state, problem, which]);
 }
 
 /** Whether an element can be seen: its window is open, on this desktop, and this app's window is not hidden. */

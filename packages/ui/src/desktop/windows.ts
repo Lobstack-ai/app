@@ -8,7 +8,7 @@
 
 import { MAIN_SPACE } from '@harness/core';
 
-export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets', 'review', 'viewer', 'viewer2', 'viewer3', 'viewer4'] as const;
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets', 'review', 'ext', 'viewer', 'viewer2', 'viewer3', 'viewer4'] as const;
 export type AppId = (typeof APP_IDS)[number];
 
 /** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
@@ -97,6 +97,7 @@ const FIRST: Record<AppId, Rect> = {
   viewer2: { x: 276, y: 84, w: 1040, h: 734 },
   viewer3: { x: 312, y: 112, w: 1040, h: 734 },
   viewer4: { x: 348, y: 140, w: 1040, h: 734 },
+  ext: { x: 340, y: 120, w: 760, h: 520 },
 };
 /** The bar above every window, and what the bar, the dock and their gaps take of the height. */
 const TOP = 32;

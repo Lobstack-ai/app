@@ -1006,7 +1006,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   const setup = new SetupFile(join(config.dataDir, 'me', 'setup.json'));
   const moveIn = new MoveIn({ changed: (m) => tellWindows(() => workspaces.active().bus.emit('move.changed', m)) });
-  const models = new ModelGetter({
+  const modelGetter = new ModelGetter({
     dataDir: config.dataDir,
     changed: (o) => tellWindows(() => workspaces.active().bus.emit('local.offered', o)),
     ready: async (path, m) => {
@@ -1079,7 +1079,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     rates: new Rates(join(config.dataDir, 'me', 'rates.json')),
     setup,
     moveIn,
-    models,
+    modelGetter,
     money,
     privacy,
     storeRatings,
@@ -1202,7 +1202,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   void firstAnswer.maybeSend();
   /* The local model a person turned on last time, and any server a killed daemon left running. */
   void localModels.resume();
-  void models.resume();
+  void modelGetter.resume();
   account.start();
   const auth = await runtime.auth().catch(() => null);
   printBanner(
@@ -1242,7 +1242,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * installer may replace files it holds open (lesson #1, locked DLLs on
      * Windows), and the shell gives this whole shutdown three seconds.
      */
-    await Promise.all([models.close(), moveIn.close()]).catch(() => undefined);
+    await Promise.all([modelGetter.close(), moveIn.close()]).catch(() => undefined);
     await localModels.stop().catch(() => undefined);
     // Early, and waited for: Chromium writes the newest cookies as it closes.
     await webBrowser.close().catch(() => undefined);

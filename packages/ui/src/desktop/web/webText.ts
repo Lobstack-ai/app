@@ -67,6 +67,24 @@ export function byDay(visits: readonly WebVisit[], now = new Date()): Array<{ da
   return out;
 }
 
+/** Said of something that is over: just now, 9:12 AM, yesterday, Dec 9. */
+export function whenWas(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (now.getTime() - at.getTime() < 60_000) return 'just now';
+  if (at.toDateString() === now.toDateString()) return clockOf(iso);
+  const before = new Date(now);
+  before.setDate(now.getDate() - 1);
+  return at.toDateString() === before.toDateString() ? 'yesterday' : at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+export function whenDay(iso: string): string {
+  const w = whenWas(iso);
+  return w === 'just now' || w === clockOf(iso) ? 'today' : w;
+}
+
 export function clockOf(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
+
+/** A file that runs something when it is opened. */
+export const isProgram = (name: string): boolean => /\.(exe|msi|msix|bat|cmd|com|scr|ps1|vbs|vbe|jse|wsf|hta|cpl|lnk|reg|jar|app|dmg|pkg|command|sh|run|bin|deb|rpm|appimage|flatpakref|desktop|apk)$/i.test(name.trim());

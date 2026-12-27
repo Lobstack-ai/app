@@ -15,7 +15,7 @@ const no = (code: (typeof ErrorCodes)[keyof typeof ErrorCodes], message: string)
 const mine = (deps: RpcDeps): void => {
   if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw no(ErrorCodes.FORBIDDEN, 'Only the person whose computer this is can do that, on it.');
 };
-function have<K extends 'models' | 'moveIn' | 'lock' | 'backups' | 'setup' | 'computer'>(deps: RpcDeps, k: K): NonNullable<RpcDeps[K]> {
+function have<K extends 'modelGetter' | 'moveIn' | 'lock' | 'backups' | 'setup' | 'computer'>(deps: RpcDeps, k: K): NonNullable<RpcDeps[K]> {
   mine(deps);
   const got = deps[k];
   if (!got) throw no(ErrorCodes.CONFLICT, 'That isn’t available here.');
@@ -98,9 +98,9 @@ export const setupHandlers: { [M in Methods]: Handler<M> } = {
     return { hasPin: lock.hasPin, locked: lock.locked, waitMs: lock.waitMs, deviceCheck: deps.computer?.deviceCheck ?? null, approvals: 0, working: 0 };
   },
 
-  'local.offer': (_p, deps) => have(deps, 'models').offer(),
-  'local.get': (_p, deps) => have(deps, 'models').get(),
-  'local.drop': (_p, deps) => have(deps, 'models').drop(),
+  'local.offer': (_p, deps) => have(deps, 'modelGetter').offer(),
+  'local.get': (_p, deps) => have(deps, 'modelGetter').get(),
+  'local.drop': (_p, deps) => have(deps, 'modelGetter').drop(),
 
   'move.state': (_p, deps) => have(deps, 'moveIn').state(),
   'move.start': (p, deps) => {

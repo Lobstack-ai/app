@@ -8,7 +8,7 @@ import { aboutRow, answerTo, apart, linked, mailPage, reSubject, typed, whenShor
 const SAT = new Date(2026, 11, 26, 9, 50);
 const at = (d: number, h: number): Date => new Date(2026, 11, d, Math.floor(h), Math.round((h % 1) * 60));
 const event = (title: string, s: Date, e: Date, more: Partial<CalendarEvent> = {}): CalendarEvent => ({
-  id: title, calendarId: 'c', title, allDay: false, start: s.toISOString(), end: e.toISOString(), repeats: false, repeat: '', repeatText: '', place: '', notes: '', remind: 10, guests: [], readOnly: false, ...more,
+  id: title, calendarId: 'c', title, allDay: false, start: s.toISOString(), end: e.toISOString(), repeats: false, repeat: '', repeatText: '', place: '', notes: '', remind: 10, guests: [], readOnly: false, yours: true, prep: null, ...more,
 });
 
 describe('typing an event the way you’d say it', () => {

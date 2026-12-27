@@ -15,7 +15,7 @@ import { holdsOnly } from '../lob/asks.js';
 import { openFile } from '../openFile.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Nav, Pop, Side, Sure, Toggle, WindowKeys, type MenuRow } from '../parts.js';
-import { usePrintable } from '../printing.js';
+import { usePrints } from '../printOf.js';
 import { esc } from '../../lib/preview/escape.js';
 import { useOnline } from '../shell/Bar.js';
 import { rightMenu, whereAsked } from '../shell/Right.js';
@@ -483,8 +483,8 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
       setReading(true);
     },
   });
-  usePrintable('mail', () =>
-    got ? { name: got.subject || 'No subject', body: `<h1>${esc(got.subject || 'No subject')}</h1>${got.messages.map((m) => `<p class="by"><b>${esc(m.mine ? 'You' : nameOf(m.from))}</b> ${esc(whenFull(m.at))}</p><p class="words">${esc(m.text)}</p>`).join('')}` } : null,
+  usePrints('mail', () =>
+    got ? { name: got.subject || 'No subject', pages: [`<h1>${esc(got.subject || 'No subject')}</h1>${got.messages.map((m) => `<p class="by"><b>${esc(m.mine ? 'You' : nameOf(m.from))}</b> ${esc(whenFull(m.at))}</p><p class="words">${esc(m.text)}</p>`).join('')}`] } : null,
   );
 
   /* All read: what agents did with email, for the page that says so. */
@@ -1079,7 +1079,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
         </div>
         <Body front={front} className="wfull" style={{ position: 'relative', minWidth: 0 }} data-reading={reading || undefined}>
           {pane}
-          {letter ? <Compose key={letter.key} letter={letter} writer={writer?.name ?? null} onWrite={writeIt} onPick={() => askFiles({ title: 'Attach Files', ok: 'Attach' })} onSend={send} onClose={putAway} onTrouble={(why) => actions.store.toast('warn', why)} /> : null}
+          {letter ? <Compose key={letter.key} letter={letter} writer={writer?.name ?? null} onWrite={writeIt} onPick={() => askFiles({ title: 'Attach Files', ok: 'Attach' }).then((l) => l?.map((x) => ({ ...x, size: x.size ?? 0 })) ?? null)} onSend={send} onClose={putAway} onTrouble={(why) => actions.store.toast('warn', why)} /> : null}
         </Body>
       </Under>
       <div className={p('mf-scrim')} data-open={boxes || undefined} onClick={() => setBoxes(false)} />

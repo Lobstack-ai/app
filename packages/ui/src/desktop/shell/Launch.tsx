@@ -13,7 +13,7 @@ import { filesAt } from '../filesAt.js';
 import { openFile } from '../openFile.js';
 import { useHere, worksHere } from '../spaces.js';
 import { doing } from '../agentsNow.js';
-import { G, Mark, p } from '../p.js';
+import { AppIcon, G, Mark, p } from '../p.js';
 import { Btn, Link, stage } from '../parts.js';
 import { openSearch } from '../search/searchAt.js';
 import { frontOf, winOf, type AppId, type Desk } from '../windows.js';
@@ -57,7 +57,7 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onSpac
   const look = useDockPreview();
   const kept = now.dock.map(item).filter((x): x is Item => x !== null);
   /* An app that isn't kept in the dock shows there while it is open. */
-  const guests = DESK_APPS.filter((a) => winOf(desk, a.id) && !now.dock.includes(a.id)).map((a) => item(a.id)!).concat(VIEWERS.filter((v) => winOf(desk, v)?.min).map((v) => item(v)!));
+  const guests = DESK_APPS.filter((a) => winOf(desk, a.id) && !now.dock.includes(a.id)).map((a) => item(a.id)!).concat(winOf(desk, 'ext') ? [item('ext')!] : [], VIEWERS.filter((v) => winOf(desk, v)?.min).map((v) => item(v)!));
   const beside = held?.to.on === 'dock' ? held.to : null;
 
   const button = (it: Item, keep: boolean): JSX.Element => {

@@ -339,7 +339,7 @@ export interface RpcDeps {
   agentPause?: import('./pause.js').AgentPause;
   /** First setup, a model for this computer, and moving things in from another one (rpcSetup.ts). */
   setup?: import('./rpcSetup.js').SetupFile;
-  models?: import('./llama/models.js').ModelGetter;
+  modelGetter?: import('./llama/models.js').ModelGetter;
   moveIn?: import('./moveIn.js').MoveIn;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;

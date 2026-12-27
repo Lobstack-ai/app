@@ -25,7 +25,10 @@ import { SettingsApp } from './os/SettingsApp.js';
 import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
 import { WalletApp } from './os/WalletApp.js';
+import { WebAppWindow } from './os/WebAppWindow.js';
 import { WorkApp } from './os/WorkApp.js';
+import { useWebApp } from './web/webApp.js';
+import { AgentWants } from './web/AgentWants.js';
 import { Bar } from './shell/Bar.js';
 import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
@@ -51,7 +54,6 @@ import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
-import { useAskedApp } from './askApp.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { spacesNow } from './spaces.js';
@@ -206,10 +208,6 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && folder.seq > 0 && folder.path) open('files');
   }, [ready, folder, open]);
-  const asked = useAskedApp();
-  useEffect(() => {
-    if (ready && asked.seq > 0 && asked.app) open(asked.app);
-  }, [ready, asked, open]);
   const day = useCalendarAt();
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
@@ -223,12 +221,11 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     };
     return review.hear(look);
   }, [ready, open]);
-  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
   useWindowNames();
-  const wanted = useGoApp();
+  const site = useWebApp();
   useEffect(() => {
-    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
-  }, [ready, wanted, open]);
+    if (ready && site) open('ext');
+  }, [ready, site, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -550,6 +547,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <Saver actions={actions} />
         <ClipPop />
         <Tools front={front} />
+        <AgentWants onBrowser={() => pickApp('browser')} />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel />
         <Switcher desk={desk} onPick={pickApp} />
@@ -805,6 +803,8 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <CalendarApp front={front} />;
     case 'code':
       return <CodeApp front={front} />;
+    case 'ext':
+      return <WebAppWindow front={front} />;
     case 'wallet':
       return <WalletApp front={front} />;
     case 'markets':

@@ -8,7 +8,7 @@ import { PLACE_OF, placeFor } from './os/SettingsApp.js';
 import { landing } from './os/settings/Display.js';
 import { PAGES, SIDE, topOf, type PageId } from './os/settings/pages.js';
 import { changes } from './os/settings/Update.js';
-import { placesFor } from './shell/DeskIcons.js';
+import { placesFor } from './deskGrid.js';
 import { freePlace, WIDGETS } from './shell/Widgets.js';
 import { whereItWorks } from './whereItWorks.js';
 import { localeNow, writeFor } from '../lib/region.js';

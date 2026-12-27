@@ -130,6 +130,16 @@ export class WebBrowsers {
     this.of().brought(d);
   }
 
+  /** A tab as pages, whichever window it is in. */
+  async paper(tab: string): Promise<{ name: string; pdf: Buffer }> {
+    const w = [...this.open.values()].find((x) => x.state().tabs.some((t) => t.id === tab)) ?? this.of();
+    return w.paper(tab);
+  }
+  /** Bookmarks brought from another browser, into the one in use. */
+  addMarks(list: ReadonlyArray<{ name: string; url: string }>): void {
+    this.of().addMarks(list);
+  }
+
   apps(): WebApp[] {
     return this.all;
   }

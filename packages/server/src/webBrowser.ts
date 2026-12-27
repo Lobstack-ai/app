@@ -1516,7 +1516,7 @@ export class WebBrowser {
     if (error.kind === 'no-site') error.near = [...close, ...hosts.filter((h) => !close.includes(h))].slice(0, 2);
     if (error.kind === 'unsafe') {
       const before = this.visits.find((v) => hostOf(v.url) === host);
-      error.facts = [['Address', host], ['First seen', before ? 'You’ve been here before' : 'Today'], ['Certificate', certificate(code)], ...(close[0] ? ([['The one you know', close[0]]] as Array<[string, string]>) : [])];
+      error.facts = [['Address', host], ['First seen', before ? 'You’ve been here before' : 'Today'], ['Certificate', certificate(code)], ...(close[0] ? ([['The real one', close[0]]] as Array<[string, string]>) : [])];
       error.near = close.slice(0, 1);
     }
     return error;

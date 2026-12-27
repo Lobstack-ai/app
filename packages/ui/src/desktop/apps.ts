@@ -52,6 +52,7 @@ export const WIN_ID: Record<AppId, string> = {
   code: 'win-lobapp',
   review: 'win-review',
   markets: 'win-ext',
+  ext: 'win-web',
   viewer: 'win-viewer',
   viewer2: 'win-viewer-2',
   viewer3: 'win-viewer-3',
@@ -61,8 +62,11 @@ export const WIN_ID: Record<AppId, string> = {
 /** A window called by what is in it: a Viewer has its file's name. */
 const called: Partial<Record<AppId, string>> = {};
 export const nameWindow = (id: AppId, name: string): void => void (called[id] = name);
+/** The window for apps from the web goes by the name of the one in it. It is not in Start: its apps are. */
+let ext: DeskApp = { id: 'ext', name: 'App', note: 'A site in a window of its own', icon: icon('browser') };
+export const setExtApp = (app: { name: string; icon: string | null }): void => void (ext = { ...ext, name: app.name, icon: app.icon ?? icon('browser') });
 export const deskApp = (id: AppId): DeskApp => {
-  const app = [...DESK_APPS, ...VIEWER_APPS].find((a) => a.id === id)!;
+  const app = id === 'ext' ? ext : [...DESK_APPS, ...VIEWER_APPS].find((a) => a.id === id)!;
   return called[id] ? { ...app, name: called[id] } : app;
 };
 
@@ -116,6 +120,7 @@ export const FIRST_PLACES: Places = {
   viewer2: home,
   viewer3: home,
   viewer4: home,
+  ext: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },
