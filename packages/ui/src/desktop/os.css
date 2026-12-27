@@ -408,7 +408,7 @@
 
 .lobos .p-fmain,
 .lobos .p-ftr {
-  --folder: var(--blue);
+  --folder: var(--acc-blue);
 }
 
 /* ── A small window ── */

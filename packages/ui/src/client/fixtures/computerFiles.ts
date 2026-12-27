@@ -3,6 +3,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { attachmentBytes } from '../../lib/attachmentUrl.js';
 import { toBase64 } from '../../lib/preview/escape.js';
 import { fixtureFolderGrants } from './localFiles.js';
+import { demoComputer } from './settings.js';
 
 /** A small computer for the demo (`?fixtures=1`): made-up folders that behave like the real service (server rpcFiles.ts, rpcFileWork.ts). */
 
@@ -175,7 +176,7 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
         { id: 'shared', name: 'Shared', path: 'C:\\Users\\Public' },
         { id: 'computer', name: 'This Computer', path: 'C:\\' },
       ];
-      return { places, drives: [{ name: 'Drive D', path: 'D:\\', free: 1.2e12, size: 2e12 }], free: 412e9 };
+      return { computer: demoComputer(), places, drives: [{ name: 'Drive D', path: 'D:\\', free: 1.2e12, size: 2e12 }], free: 412e9 };
     }
     case 'files.list':
       return list(path);

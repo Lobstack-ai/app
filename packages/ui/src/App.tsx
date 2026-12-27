@@ -63,7 +63,6 @@ import { WorkApp } from './desktop/os/WorkApp.js';
 import { useLayout } from './desktop/useDesktop.js';
 import { FirstRun } from './mobile/FirstRun.js';
 import { Narrow } from './mobile/Narrow.js';
-import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
 import './App.css';
@@ -565,7 +564,7 @@ function Unlocked(): JSX.Element {
     return (
       <div className="shell">
         {desktop ? null : <TitleBar />}
-        {desktop ? <FirstSetup onDone={first.onDone} /> : layout === 'phone' ? <FirstRun {...first} /> : <Welcome {...first} />}
+        {desktop ? <FirstSetup onDone={first.onDone} /> : <FirstRun {...first} />}
         {desktop ? null : <Toasts />}
       </div>
     );

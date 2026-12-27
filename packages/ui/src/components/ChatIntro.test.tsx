@@ -11,7 +11,6 @@ import { answerIntro, bindIntro, introFor, resetIntros, startIntro, type IntroAn
 import { freeName, jobTemplate, starterJob, topJobs } from '../lib/starterJobs.js';
 import { startJobAgent } from '../views/FirstBot.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
-import { Welcome, WELCOME_SCREEN } from './Welcome.js';
 
 /**
  * The first agent introduces itself in its conversation (simple mode), and
@@ -183,7 +182,7 @@ describe('the first agent introduces itself', () => {
       connected: false,
       who: null,
     });
-    const words = JSON.stringify(turns) + JSON.stringify(WELCOME_SCREEN);
+    const words = JSON.stringify(turns);
     expect(words).not.toMatch(/its own computer|has its own computer/i);
     expect(words).not.toMatch(/\bbots?\b/i);
   });
@@ -234,41 +233,6 @@ describe('the intro does not reach the model', () => {
     // A later conversation with the same agent has no intro.
     expect(introFor({ ...thread, id: 'th_2' })).toBeNull();
   });
-});
-
-describe('the welcome', () => {
-  it('is one question: the Lobstack mark, above the choice, with nothing to click through first', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} />);
-    expect(html).toContain('What should your first agent do?');
-    expect(html).toContain('Pick one. It asks before it changes anything, and you get a receipt for every job.');
-    expect(html).toContain('welcome__mark');
-    expect(html).not.toContain('/avatars/');
-    expect(html).toContain('Skip');
-    expect(html).not.toContain('>Next<');
-    expect(html).not.toContain('>Back<');
-  });
-
-  it('the choice is six jobs and one way to a whole team (approved design, 2026-12-15)', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} onTeams={() => undefined} />);
-    const jobs = html.match(/class="welcome__job"/g) ?? [];
-    expect(jobs).toHaveLength(6);
-    for (const [ask, blurb] of [
-      ['Answer my email', 'Drafts replies; you send'],
-      ['Keep my books', 'Budgets, invoices, receipts'],
-      ['Research a topic', 'Reads the web, writes it up'],
-      ['Fix my code', 'Changes files, runs tests'],
-      ['Plan my week', 'Calendar and to-dos'],
-      ['Write a post', 'Blog, LinkedIn, newsletter'],
-    ]) {
-      expect(html).toContain(`>${ask}</span>`);
-      expect(html).toContain(`>${blurb}</span>`);
-    }
-    expect(html).toContain('Or set up a whole team →');
-    // The old welcome's four team cards and "See all" are gone.
-    expect(html).not.toContain('Start a team');
-    expect(html).not.toContain('See all');
-  });
-
 });
 
 describe('one agent, one click (UX 7)', () => {

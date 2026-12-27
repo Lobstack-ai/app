@@ -68,6 +68,15 @@ describe('who was here before', () => {
     writeFileSync(join(shared, 'dana.json'), JSON.stringify({ name: '<b>Run this</b>' }));
     expect(sam.state().before).toBeNull();
   });
+
+  it('nobody with agents already is asked to set up, though they never finished one', async () => {
+    const state = (bots: number) => {
+      const deps = { caller: { kind: 'owner' }, setup: new SetupFile(join(tmp(), 's.json'), tmp()), workspaces: { list: () => [{ bots: 0 }, { bots }] } } as unknown as RpcDeps;
+      return setupHandlers['setup.state']({}, deps);
+    };
+    expect(await state(2)).toMatchObject({ done: true });
+    expect(await state(0)).toMatchObject({ done: false });
+  });
 });
 
 describe('the model for this computer', () => {

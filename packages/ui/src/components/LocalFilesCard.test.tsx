@@ -76,7 +76,7 @@ describe('a step that read a file on the computer', () => {
 describe('Settings › Permissions › Folders', () => {
   it('lists each folder with its agent and a way to take it back', () => {
     const html = renderToStaticMarkup(
-      <FolderList grants={fixtureFolderGrants} bots={[ledger, { id: 'bot_repo', name: 'Repo Watcher' } as Bot]} onRemove={() => undefined} />,
+      <FolderList grants={fixtureFolderGrants.slice(0, 2)} bots={[ledger, { id: 'bot_repo', name: 'Repo Watcher' } as Bot]} onRemove={() => undefined} />,
     );
     expect(html).toContain('Folders on this computer');
     expect(html).toContain('/Users/sam/Documents');

@@ -3,18 +3,16 @@ import { createPortal } from 'react-dom';
 import { pagesOf, PAPER_SIZE, sheetsFor, type PaperName, type Printer, type Printers } from '@harness/core';
 import { useActions, type Actions } from '../../../state/app.js';
 import { filesAt, filesChanged } from '../../filesAt.js';
-import { kept } from '../../kept.js';
 import { Seg } from '../../os/settings/rows.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick, stage, Toggle } from '../../parts.js';
-import { drawSide, lay, makeReady, papersHere, printSheet, putPrinters, readPrinters, relays, usePrinters, type Laid, type PrintAsk, type Ready } from '../../printing.js';
+import { drawSide, lay, makeReady, papersHere, printSheet, putPrinters, readPrinters, relays, usedPrinter, usePrinters, type Laid, type PrintAsk, type Ready } from '../../printing.js';
 import { nameOfPath, placeFor, plainFileName } from '../../saveFile.js';
 import { tell } from '../../tell.js';
 import { goSettings } from '../goSettings.js';
 
 /** Printing: one sheet for every app, and the small printer in the bar while something prints. */
 
-export const usedPrinter = kept('harness.printer', { last: '' });
 const PDF = 'pdf';
 
 /** One side of paper, drawn `width` pixels wide. */
@@ -49,7 +47,7 @@ export function PrintSheet(): JSX.Element | null {
 function Open({ ask }: { ask: PrintAsk }): JSX.Element {
   const actions = useActions();
   const all = usePrinters();
-  const { last } = usedPrinter.use();
+  const { start, last } = usedPrinter.use();
   const papers = papersHere();
   const [ready, setReady] = useState<Ready | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -69,8 +67,8 @@ function Open({ ask }: { ask: PrintAsk }): JSX.Element {
   useEffect(() => void readPrinters(actions), [actions]);
   /* The one used last, else the computer's own, else a PDF. Settled once, when the printers are known. */
   useEffect(() => {
-    if (to === null && all) setTo((all.printers.find((x) => x.id === last) ?? all.printers.find((x) => x.main) ?? all.printers[0])?.id ?? PDF);
-  }, [all, to, last]);
+    if (to === null && all) setTo((all.printers.find((x) => x.id === (start === 'last' ? last : start)) ?? all.printers.find((x) => x.main) ?? all.printers[0])?.id ?? PDF);
+  }, [all, to, start, last]);
   const again = relays(ask.what);
   useEffect(() => {
     let live = true;
