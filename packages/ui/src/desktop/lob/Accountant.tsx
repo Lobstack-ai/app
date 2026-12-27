@@ -33,14 +33,14 @@ const KINDS: ReadonlyArray<readonly [string, RegExp]> = [
 ];
 export const kindOf = (words: string): string => KINDS.find(([, re]) => re.test(words))?.[0] ?? 'Everything else';
 
-export function paidFrom(approvals: readonly Approval[], nameOf: (id: string) => string): Paid[] {
+export function paidFrom(approvals: readonly Approval[], nameOf: (id: string) => string, shared = false): Paid[] {
   return approvals.flatMap((a) => {
     const pays = a.state === 'granted' ? paymentOnCard(a) : null;
     if (!pays) return [];
     const it = readAsk(a, nameOf(a.botId));
     const row = (k: string): string | undefined => it.rows.find(([x]) => x === k)?.[1];
     const to = row('To') ?? a.intention;
-    return [{ id: a.id, at: a.decidedAt ?? a.createdAt, to, usd: pays.amountUsd, kind: kindOf(`${to} ${a.intention}`), by: nameOf(a.botId), yes: a.decidedBy === 'person' ? (a.decidedByName ?? 'You') : 'Your rules', invoice: row('Invoice') ?? null }];
+    return [{ id: a.id, at: a.decidedAt ?? a.createdAt, to, usd: pays.amountUsd, kind: kindOf(`${to} ${a.intention}`), by: nameOf(a.botId), yes: a.decidedBy === 'person' ? ((shared && a.decidedByName) || 'You') : 'Your rules', invoice: row('Invoice') ?? null }];
   });
 }
 
@@ -66,7 +66,7 @@ export function Accountant({ onClose }: { onClose: () => void }): JSX.Element {
   const adding = useRef<string | null>(null);
   useEffect(() => {
     void actions.ask('approval.history', { limit: 500 }).then((list) => {
-      const rows = paidFrom(list ?? [], (id) => botById(state, id)?.name ?? 'An agent');
+      const rows = paidFrom(list ?? [], (id) => botById(state, id)?.name ?? 'An agent', state.access?.shared);
       setAll(rows);
       setWhich(rows[0] ? month(rows[0].at) : month(new Date().toISOString()));
     });

@@ -44,13 +44,13 @@ const read = (): string => {
 };
 
 /** What each agent finished, newest first, one job each. */
-export function finishedBy(recent: readonly RunSummary[], max = 3): Array<{ botId: string; job: string; more: number; threadId: string }> {
-  const by = new Map<string, { botId: string; job: string; more: number; threadId: string }>();
+export function finishedBy(recent: readonly RunSummary[], max = 3): Array<{ botId: string; job: string; more: number; threadId: string; runId: string }> {
+  const by = new Map<string, { botId: string; job: string; more: number; threadId: string; runId: string }>();
   for (const r of recent) {
     if (r.run.status !== 'done') continue;
     const had = by.get(r.run.botId);
     if (had) had.more += 1;
-    else by.set(r.run.botId, { botId: r.run.botId, job: r.threadTitle.trim() || r.run.prompt.trim() || 'a job', more: 0, threadId: r.run.threadId });
+    else by.set(r.run.botId, { botId: r.run.botId, job: r.threadTitle.trim() || r.run.prompt.trim() || 'a job', more: 0, threadId: r.run.threadId, runId: r.run.id });
   }
   return [...by.values()].slice(0, max);
 }
@@ -213,7 +213,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                 <p>
                   {finished.map((f) => (
                     <span key={f.botId}>
-                      <b>{nameOf(f.botId)}</b> finished <Ref onClick={() => void actions.openThread(f.threadId)}>{f.job}</Ref>
+                      <b>{nameOf(f.botId)}</b> finished <Ref onClick={() => actions.setView({ kind: 'run', runId: f.runId })}>{f.job}</Ref>
                       {f.more > 0 ? ` and ${f.more} more` : ''}.{' '}
                     </span>
                   ))}

@@ -17,6 +17,7 @@ const NO = 'M5 5l14 14M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z';
 type Kind = 'added' | 'changed' | 'deleted';
 const DID: Record<Kind, string> = { added: 'Made', changed: 'Changed', deleted: 'Deleted' };
 const BACK: Record<Kind, string> = { added: 'Moves to Trash', changed: 'Your earlier version comes back', deleted: 'Comes back' };
+const LOOKS: ReadonlySet<Approval['kind']> = new Set<Approval['kind']>(['read', 'url', 'files', 'login']);
 const KINDS: readonly Kind[] = ['added', 'changed', 'deleted'];
 const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 const line = (k: Kind, n: number): string => `${DID[k]} ${n} ${n === 1 ? 'file' : 'files'}`;
@@ -47,6 +48,8 @@ export function goneFrom(approvals: readonly Approval[], agent: string): Gone[] 
 export interface Changed {
   plan: RunUndoPlan | null;
   gone: Gone[];
+  /** You said yes to something that wasn't only looking, so “it only read” would not be true. */
+  acted: boolean;
   /** Files that can go back now. */
   can: number;
   words: string;
@@ -73,7 +76,8 @@ export function useChanged(run: Pick<Run, 'id' | 'status' | 'botId'> | null | un
   const words = KINDS.map((k) => files.filter((f) => f.change === k).length)
     .flatMap((n, i) => (n > 0 ? [line(KINDS[i]!, n)] : []))
     .join(', ');
-  return { plan, gone, can: files.length, words, read };
+  const acted = approvals.some((a) => a.state === 'granted' && !LOOKS.has(a.kind));
+  return { plan, gone, acted, can: files.length, words, read };
 }
 
 /** Under a reply: "Changed 3 files · Put It Back". */
@@ -105,7 +109,7 @@ export function WhatChanged({ changed }: { changed: Changed }): JSX.Element {
   return (
     <div className={p('pbk-sum')}>
       <b>What It Changed</b>
-      {none ? <p className={p('muted')}>Nothing. It only read things</p> : null}
+      {none ? <p className={p('muted')}>{changed.acted ? 'No files on this computer' : 'Nothing. It only read things'}</p> : null}
       {KINDS.map((k) => {
         const of = files.filter((f) => f.change === k);
         return of.length > 0 ? (

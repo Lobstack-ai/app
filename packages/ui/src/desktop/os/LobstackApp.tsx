@@ -104,11 +104,12 @@ export function LobstackApp({ front }: { front: boolean }): JSX.Element {
 
   return (
     <div className={p('lobin')}>
+      {/* First, so the page's own margins, which every sibling after the side gets, are not put on it. */}
+      <VoiceView />
       {side}
       <div className={p('lobmain')} {...(front && view.kind === 'thread' ? { id: CONTENT_ID, tabIndex: -1 } : {})}>
         {inside}
       </div>
-      <VoiceView />
       <PlanSheet onHome={() => actions.setView({ kind: 'home' })} />
     </div>
   );
