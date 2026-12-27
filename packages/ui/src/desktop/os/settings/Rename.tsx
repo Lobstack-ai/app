@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { filesChanged } from '../../filesAt.js';
 import { useActions, useAppState } from '../../../state/app.js';
 import { p } from '../../p.js';
 import { Btn } from '../../parts.js';
@@ -10,16 +11,21 @@ export function useRename(name: string | undefined, onName: (name: string) => vo
   const actions = useActions();
   const run = useDo();
   const [typed, setTyped] = useState<string | null>(null);
+  /* Files and the desktop say it too. */
+  const named = (n: string): void => {
+    onName(n);
+    filesChanged();
+  };
   const save = async (): Promise<void> => {
     const was = name;
     const done = typed && was && typed !== was ? await run('machine.rename', { name: typed }) : null;
     setTyped(null);
     if (!done || !was) return;
-    onName(done.name);
+    named(done.name);
     /* The same name on the phone and on lobstack.ai, when there is an account. */
     const mine = state.account?.status === 'ready' ? state.account.account?.deviceId : null;
     if (mine) void actions.renameDevice(mine, done.name);
-    actions.store.toast('info', `This computer is now ${done.name}`, { label: 'Undo', run: () => void run('machine.rename', { name: was }).then((r) => r && onName(r.name)) });
+    actions.store.toast('info', `This computer is now ${done.name}`, { label: 'Undo', run: () => void run('machine.rename', { name: was }).then((r) => r && named(r.name)) });
   };
   return {
     start: () => setTyped(name ?? ''),

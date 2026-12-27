@@ -6,6 +6,7 @@ import { Scan } from '../../os/settings/Scan.js';
 import { p } from '../../p.js';
 import { stage } from '../../parts.js';
 import { easePrefs } from '../../prefs.js';
+import { useMirror } from '../../mirror.js';
 import { isViewer } from '../../openFile.js';
 import { printOf } from '../../printOf.js';
 import { printSheet, readPrinters, toPrint, type ToPrint } from '../../printing.js';
@@ -24,6 +25,7 @@ export function Tools({ front }: { front: AppId | null }): JSX.Element {
   const actions = useActions();
   const [scan, setScan] = useState<{ id: string; name: string; folder?: string } | null>(null);
   useQuietEnds();
+  useMirror(actions);
   useEffect(() => void readPrinters(actions), [actions]);
   useTool('magnify', () => easePrefs.set({ zoom: easePrefs.get().zoom > 1 ? 1 : 2 }));
   useTool('record', () => (recording.now() ? recording.stop() : askAbout.open({ record: true })));

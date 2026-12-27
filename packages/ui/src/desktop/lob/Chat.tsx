@@ -9,6 +9,8 @@ import { displayChannelName } from '../../lib/channel.js';
 import { useIntro } from '../../lib/chatIntro.js';
 import { copyText } from '../../lib/clipboard.js';
 import { fillComposer } from '../../lib/composerFill.js';
+import { dragged, endDrag, holdsDrag } from '../fileDrag.js';
+import { dropPaths } from './dropPaths.js';
 import { BottomFollow } from '../../lib/followBottom.js';
 import { doing } from '../agentsNow.js';
 import { G, p } from '../p.js';
@@ -184,19 +186,25 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
         tabIndex={-1}
         aria-label={`Conversation with ${name}`}
         onDragEnter={(e) => {
-          if (!e.dataTransfer.types.includes('Files')) return;
+          if (!e.dataTransfer.types.includes('Files') && !holdsDrag(e)) return;
           e.preventDefault();
           setOver(true);
         }}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+          if (e.dataTransfer.types.includes('Files') || holdsDrag(e)) e.preventDefault();
         }}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
         }}
         onDrop={(e) => {
           const files = filesFrom(e.dataTransfer);
+          const it = holdsDrag(e) ? dragged(e) : null;
           setOver(false);
+          if (it) {
+            e.preventDefault();
+            endDrag();
+            return dropPaths(e.currentTarget, [it.path]);
+          }
           if (files.length === 0) return;
           e.preventDefault();
           box.current?.take(files);

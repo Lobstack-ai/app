@@ -1,14 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Screen, ScreensState } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { setZoom, zoomLevel } from '../../../lib/zoom.js';
 import { isDesktopShell } from '../../../lib/platform.js';
 import { changeMachine, openSystemSettings, useMachine } from '../../machine.js';
+import { mirrorPrefs, sawScreens } from '../../mirror.js';
 import { p } from '../../p.js';
 import { Btn, Pick } from '../../parts.js';
 import { nightPrefs } from '../../prefs.js';
 import { WallThumb } from '../../Wall.js';
-import { Scard, Seg, Sh3, Slider, Srow, Trow, useAsk, useDo } from './rows.js';
+import { Scard, Seg, Sh3, Slider, Srow, Tog, Trow, useAsk, useDo } from './rows.js';
 
 /** System › Display: the screens as they stand on the desk, how big things are, brightness and Night Light. */
 
@@ -23,6 +24,8 @@ export function Display(): JSX.Element {
   const [looking, setLooking] = useState(false);
   const [size, setSize] = useState(() => Math.round(zoomLevel() * 100));
   const night = nightPrefs.use();
+  const { hide } = mirrorPrefs.use();
+  useEffect(() => void (got && sawScreens(got)), [got]);
   const screens = got?.screens ?? [];
   const main = screens.find((s) => s.main) ?? screens[0];
   const at = screens.find((s) => s.id === on) ?? main;
@@ -56,13 +59,18 @@ export function Display(): JSX.Element {
           >
             Use {(screens.find((s) => !s.main) ?? at).name} for
           </Srow>
+          {same ? (
+            <Srow note="Someone may be watching. They wait in Approvals" end={<Tog on={hide} label="Keep agents’ questions off the screens" onChange={(on) => mirrorPrefs.set({ hide: on })} />}>
+              Keep agents’ questions off the screens
+            </Srow>
+          ) : null}
         </Scard>
       ) : null}
       {at ? (
         <div className={p('ds-hd')}>
           <span className={p('two grow')}>
             <b>{at.name}</b>
-            <small className={p('muted')}>{!two ? (at.builtIn ? 'Built into this computer' : 'Plugged in to this computer') : at.main ? (same ? 'Built into this computer' : 'Main screen. The dock and agents’ questions are here') : same ? 'Shows the same as the main screen' : 'Windows you move here stay here'}</small>
+            <small className={p('muted')}>{!two ? (at.builtIn ? 'Built into this computer' : 'Plugged in to this computer') : at.main ? (same ? 'Built into this computer' : 'Main screen. The dock and agents’ questions are here') : same ? 'Shows the same as the main screen' : 'Other apps’ windows go here. LobstackOS opens on the main screen'}</small>
           </span>
           {two ? (
             at.main || same ? null : <Btn onClick={() => void change({ id: at.id, main: true })}>Move the Dock Here</Btn>

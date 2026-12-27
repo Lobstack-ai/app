@@ -12,6 +12,7 @@ import { openTool } from '../../tools.js';
 
 const SAID: Record<ShownDone['state'], string> = { waiting: 'Waiting for you', done: 'Done', no: 'You said not now', back: 'Put back', failed: 'Stopped by a problem' };
 
+const asks = (d: ShownDone | undefined): boolean => d?.state === 'waiting';
 /** A job shown once, among the other automations. */
 export function ShownRow({ job, who, open, onOpen }: { job: ShownJob; who: boolean; open: boolean; onOpen: () => void }): JSX.Element {
   const state = useAppState();
@@ -21,7 +22,7 @@ export function ShownRow({ job, who, open, onOpen }: { job: ShownJob; who: boole
   const title = shownTitle(job);
   const gone = !bot || bot.archived;
   const needs = bot ? shownNeeds(job, bot.access) : [];
-  const waits = job.log[0]?.state === 'waiting';
+  const waits = asks(job.log[0]);
   const next = gone ? 'Its agent was removed. Delete it, or show it to another' : !job.on ? 'Off' : needs.length > 0 ? `Can’t ${needs[0]!.words} yet` : bot.paused ? `${bot.name} is paused` : waits ? 'Waiting for you' : 'Next: the next time it happens';
   const set = (change: { on?: boolean; ask?: number }): void => void actions.ask('shown.set', { id: job.id, ...change }).then(() => readShown(actions));
   const back = async (d: ShownDone): Promise<void> => {
@@ -65,7 +66,7 @@ export function ShownRow({ job, who, open, onOpen }: { job: ShownJob; who: boole
                   <span className={p('grow')}>{d.words}</span>
                 )}
                 {d.back ? <Link onClick={() => void back(d)}>Put It Back</Link> : null}
-                <small className={p(d.state === 'waiting' ? 'amb' : 'muted')}>{SAID[d.state]}</small>
+                <small className={p(asks(d) ? 'amb' : 'muted')}>{SAID[d.state]}</small>
                 <small className={p('muted num')}>{formatRelative(d.at)}</small>
               </div>
             ))}

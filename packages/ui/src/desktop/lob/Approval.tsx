@@ -2,7 +2,6 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { approveRefusal, isAstacInstall, spendLimitLine, paymentOnCard, type Approval, type EditedWords } from '@harness/core';
 import { useActions, useAppState, type Actions } from '../../state/app.js';
 import { botById, teamChannelOf } from '../../state/store.js';
-import { AstacCardBody } from '../../components/AstacCard.js';
 import { monthSoFar } from '../../components/SpendLimit.js';
 import { displayChannelName } from '../../lib/channel.js';
 import { queueComposerFill } from '../../lib/composerFill.js';
@@ -11,6 +10,7 @@ import { savedRule } from '../../lib/remembered.js';
 import { readLock, useLock } from '../machine.js';
 import { G, p } from '../p.js';
 import { Btn, Link, Pick } from '../parts.js';
+import { AstacAsk } from './AstacAsk.js';
 import { readAsk, type Asked } from './asks.js';
 import { pinPad } from './PinPad.js';
 import { PrintAsked, PrintOff } from './PrintAsked.js';
@@ -235,7 +235,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         <div className={p('apr-b')}>
           <Editable className="apr-t" label="Subject" text={words?.subject ?? it.title} on={editing && it.edit?.subject !== undefined} onText={(t) => setWords((w) => ({ ...w, subject: t }))} />
           {isAstacInstall(a) ? (
-            <AstacCardBody detail={a.detail} />
+            <AstacAsk detail={a.detail} />
           ) : it.code === 'change' && it.words ? (
             <Diff text={it.words} />
           ) : it.code === 'command' && it.words ? (

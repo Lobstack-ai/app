@@ -18,7 +18,10 @@ export interface Placed {
 export type Shelf = 'pins' | 'dock' | 'desk';
 export const FIRST_PLACED: Placed = { pins: [...PINNED], dock: [...DOCK_APPS], desk: ['code', 'store'], hid: [] };
 
-export const isKey = (k: unknown): k is ItemKey => typeof k === 'string' && (/^(ag|st):.+/.test(k) || (APP_IDS as readonly string[]).includes(k));
+/** Windows that are only there while something is open in them, so there is nothing to keep. */
+const PASSING: readonly string[] = ['ext', 'review', 'viewer', 'viewer2', 'viewer3', 'viewer4'] satisfies AppId[];
+export const mayKeep = (key: ItemKey): boolean => !PASSING.includes(key);
+export const isKey = (k: unknown): k is ItemKey => typeof k === 'string' && !PASSING.includes(k) && (/^(ag|st):.+/.test(k) || (APP_IDS as readonly string[]).includes(k));
 
 /** On, off, or to another place in the row. An agent never goes in the dock's apps: it has its own end of it. */
 export function setIn(list: readonly ItemKey[], key: ItemKey, on: boolean, at?: number): ItemKey[] {

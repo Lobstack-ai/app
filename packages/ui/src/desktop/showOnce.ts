@@ -1,4 +1,4 @@
-import { guessName, shownStem, type MailAddress, type MailThread, type MethodName, type ShownAsk, type ShownJob, type ShownLine, type ShownStep, type ShownWhen, BILL_WORDS } from '@harness/core';
+import { guessName, shownStem, type MailAddress, type MailThread, type MethodName, type MethodParams, type MethodResults, type ShownAsk, type ShownJob, type ShownLine, type ShownStep, type ShownWhen, BILL_WORDS } from '@harness/core';
 import { useSyncExternalStore } from 'react';
 import { listen } from '../client/heard.js';
 import type { Actions } from '../state/app.js';
@@ -132,34 +132,46 @@ export function watch(actions: Actions, botId: string): void {
     if (now?.k === 'watch' && !now.paused) showOnce.put({ ...now, seen: note(now.seen, d) });
   };
   const heard = async (method: MethodName, params: unknown, result: unknown): Promise<void> => {
-    const p = params as Record<string, never>;
-    const r = result as Record<string, never>;
+    /* The call's name says what was asked and answered: the window's own types for it. */
+    const of = <M extends MethodName>(_m: M): [p: MethodParams[M], r: MethodResults[M]] => [params as MethodParams[M], result as MethodResults[M]];
     switch (method) {
-      case 'mail.thread':
-        return learn(p['accountId'], result as MailThread);
-      case 'mail.saveAttachment': {
-        const mail = p['open'] ? null : await mailOf(p['accountId'], [p['id']]);
-        return mail ? add({ do: 'saved', path: r['path'], name: r['name'], mail }) : undefined;
+      case 'mail.thread': {
+        const [p, r] = of('mail.thread');
+        return learn(p.accountId, r);
       }
-      case 'mail.move':
-      case 'mail.flag': {
-        const ids = p['ids'] as string[];
-        const after = (r['ids'] as string[] | undefined) ?? [];
-        const mail = await mailOf(p['accountId'], [...ids.filter((id) => known.has(id)), ...after, ...(method === 'mail.flag' ? ids : [])]);
+      case 'mail.saveAttachment': {
+        const [p, r] = of('mail.saveAttachment');
+        const mail = p.open ? null : await mailOf(p.accountId, [p.id]);
+        return mail ? add({ do: 'saved', path: r.path, name: r.name, mail }) : undefined;
+      }
+      case 'mail.move': {
+        const [p, r] = of('mail.move');
+        /* Moved, an email has a new number. The old one answers only if it was opened before. */
+        const mail = await mailOf(p.accountId, [...p.ids.filter((id) => known.has(id)), ...r.ids]);
         if (!mail) return;
-        for (const id of after) known.set(id, mail);
-        return add(method === 'mail.move' ? { do: 'filed', to: p['to'], mail } : { do: 'flagged', on: p['flagged'] === true, mail });
+        for (const id of r.ids) known.set(id, mail);
+        return add({ do: 'filed', to: p.to, mail });
+      }
+      case 'mail.flag': {
+        const [p] = of('mail.flag');
+        const mail = await mailOf(p.accountId, p.ids);
+        return mail ? add({ do: 'flagged', on: p.flagged, mail }) : undefined;
       }
       case 'mail.send': {
-        const m = p['message'] as { answers?: string; text: string };
-        const mail = m.answers ? await mailOf(p['accountId'], [m.answers]) : null;
-        return mail ? add({ do: 'answered', text: m.text, mail }) : undefined;
+        const [{ accountId, message }] = of('mail.send');
+        const mail = message.answers ? await mailOf(accountId, [message.answers]) : null;
+        return mail ? add({ do: 'answered', text: message.text, mail }) : undefined;
       }
-      case 'files.rename':
-      case 'files.move':
-        return add({ do: 'moved', path: p['path'], to: r['path'] });
+      case 'files.rename': {
+        const [p, r] = of('files.rename');
+        return add({ do: 'moved', path: p.path, to: r.path });
+      }
+      case 'files.move': {
+        const [p, r] = of('files.move');
+        return add({ do: 'moved', path: p.path, to: r.path });
+      }
       case 'files.trash':
-        return add({ do: 'trashed', path: p['path'] });
+        return add({ do: 'trashed', path: of('files.trash')[0].path });
     }
   };
   showOnce.put({ k: 'watch', botId, seen: NOTHING, paused: false });

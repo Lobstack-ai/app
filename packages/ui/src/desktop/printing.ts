@@ -4,6 +4,7 @@ import { esc } from '../lib/preview/escape.js';
 import { drawPage, openPdf } from '../lib/preview/pdf.js';
 import type { Actions } from '../state/app.js';
 import { attachmentBytes } from '../lib/attachmentUrl.js';
+import { kept } from './kept.js';
 import { regionPrefs } from './prefs.js';
 import type { Printable } from './printOf.js';
 import { base64 } from './saveFile.js';
@@ -154,6 +155,9 @@ export async function drawSide(side: Laid, pages: Ready['pages'], color: boolean
 }
 
 /* ---------------- printers ---------------- */
+
+/** What the sheet starts with: the one used last, or one picked in Settings. */
+export const usedPrinter = kept('harness.printer', { start: 'last', last: '' });
 
 let printers: Printers | null = null;
 const heard = new Set<() => void>();

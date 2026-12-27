@@ -577,7 +577,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
               <section>
                 <h3 className={p('gl-h')}>
                   Recent Receipts
-                  <Link onClick={() => actions.setView({ kind: 'receipts' })}>All</Link>
+                  <Link onClick={() => actions.setView({ kind: 'receipts', botId: bot.id })}>All</Link>
                 </h3>
                 <div className={p('gl ag-rc')}>
                   {runs?.recent.length === 0 ? <div className={p('muted')}>No receipts yet</div> : null}
@@ -604,7 +604,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
           onClose={() => setMenu(null)}
           rows={[
             { label: 'Give It a File…', run: () => void giveFile() },
-            { label: 'Show Receipts', run: () => actions.setView({ kind: 'receipts' }) },
+            { label: 'Show Receipts', run: () => actions.setView({ kind: 'receipts', botId: bot.id }) },
             { label: 'Edit…', run: () => setSheet('edit') },
             { label: 'Save a Copy to Share…', run: () => void saveCopy(actions, bot) },
             null,
