@@ -7,6 +7,7 @@
  * unless the person was looking at what is there now, and then the old one is
  * kept (fileVersions.ts). Nothing here goes anywhere but this computer.
  */
+import { plainOf } from './mail/message.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -302,7 +303,7 @@ export const fileWorkHandlers: { [M in Methods]: Handler<M> } = {
       const who = (a: { name?: string; address?: string } | undefined): string => [a?.name, a?.address ? (a.name ? `<${a.address}>` : a.address) : ''].filter(Boolean).join(' ');
       const at = m.date ? new Date(m.date) : null;
       /* An email with only a page has the words of the page: nothing in it runs or loads. */
-      const text = m.text ?? (m.html ?? '').replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '').replace(/<(br|\/p|\/div|\/tr|\/h\d|\/li)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+      const text = m.text ?? plainOf((m.html ?? '').slice(0, 2_000_000));
       return {
         from: who(m.from),
         to: (m.to ?? []).map(who).join(', '),

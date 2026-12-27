@@ -48,7 +48,7 @@ export const VIDEO = 'M3.500 7h11v10h-11zM14.500 10.500l6-3v9l-6-3';
 /** A room of its own on Jitsi Meet, which anyone can open in a browser. The end of its name can't be guessed. */
 export const videoLink = (title: string): string => {
   const name = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'meeting';
-  const secret = [...crypto.getRandomValues(new Uint8Array(9))].map((b) => (b % 36).toString(36)).join('');
+  const secret = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => (b % 32).toString(32)).join('');
   return `meet.jit.si/${name}-${secret}`;
 };
 const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
