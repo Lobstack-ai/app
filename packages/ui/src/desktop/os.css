@@ -411,14 +411,6 @@
   --folder: var(--blue);
 }
 
-  min-height: 0;
-  background: var(--win);
-}
-
-  color: var(--t1);
-  font: inherit;
-}
-
 /* ── A small window ── */
 
 @container win (max-width: 880px) {
