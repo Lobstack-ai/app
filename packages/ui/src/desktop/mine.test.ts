@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Approval, CalendarEvent, MailMessage, MailRow } from '@harness/core';
 import { dueBetween, nextOf, whenWords } from './agenda.js';
 import { fitOf, together, type Planned } from './os/CalendarApp.js';
-import { addDays, blocksOf, lanesOf, monthGrid, readSaid, spanOf, wallText, weekOf } from './os/calendarTime.js';
-import { aboutRow, answerTo, apart, linked, mailPage, reSubject, typed, whenShort } from './os/mailWords.js';
+import { addDays, blocksOf, freeTimes, lanesOf, monthGrid, proposalIn, readSaid, spanOf, wallText, weekOf, whoIn } from './os/calendarTime.js';
+import { inSpace } from './os/mailSpace.js';
+import { aboutRow, answerTo, apart, chipsFor, linked, mailPage, onlyTo, reSubject, typed, whenShort } from './os/mailWords.js';
+import { holdsOnly } from './lob/asks.js';
 
 const SAT = new Date(2026, 11, 26, 9, 50);
 const at = (d: number, h: number): Date => new Date(2026, 11, d, Math.floor(h), Math.round((h % 1) * 60));
@@ -115,5 +117,54 @@ describe('showing an email', () => {
     const a = (detailJson: string): Approval => ({ intention: 'Reply', detailJson }) as Approval;
     expect(aboutRow(a('{"to":"P@a.example","subject":"Re: Thursday’s call"}'), row)).toBe(true);
     expect(aboutRow(a('{"to":"p@a.example","subject":"Invoice"}'), row)).toBe(false);
+  });
+});
+
+describe('times and proposals', () => {
+  const monday = new Date(2027, 2, 8);
+  const at = (d: number, h: number): Date => new Date(2027, 2, 8 + d, h);
+  it('offers two times a day at most, never a taken one, a weekend, a day off or one gone by', () => {
+    const got = freeTimes(monday, 1, [{ from: at(0, 9), to: at(0, 16) }], [{ from: at(1, 0), to: at(2, 0) }], at(0, 8));
+    expect(got.map((f) => [f.day.getDate(), f.h])).toEqual([[8, 16], [10, 9], [10, 11]]);
+    expect(freeTimes(new Date(2027, 2, 13), 1, [], [], at(0, 8))[0]!.day.getDay()).toBe(1);
+    expect(freeTimes(monday, 1, [], [], at(0, 12))[0]!.h).toBe(12);
+  });
+  it('reads an agent’s event however its app spells it, and nothing where there is no time', () => {
+    const event = { summary: 'Kickoff', start: { dateTime: '2027-03-08T10:00:00Z' }, attendees: [{ email: 'a@x.example' }, 'b@x.example'] };
+    expect(proposalIn({ event })).toMatchObject({ title: 'Kickoff', guests: ['a@x.example', 'b@x.example'], to: new Date('2027-03-08T10:30:00Z') });
+    expect(proposalIn({ start_time: '2027-03-08T10:00:00Z', end_time: '2027-03-08T11:00:00Z' })?.to).toEqual(new Date('2027-03-08T11:00:00Z'));
+    expect(proposalIn({ summary: 'No time' })).toBeNull();
+  });
+  it('names people the way a person would', () => {
+    expect([whoIn([{ name: 'Priya Nair' }, { name: 'tom@x.example' }]), whoIn([{ name: 'A B' }, { name: 'C' }, { name: 'D' }])]).toEqual(['Priya and tom', 'A and 2 others']);
+  });
+});
+
+describe('what a reply card may leave out', () => {
+  const asks = (args: object): Approval => ({ detailJson: JSON.stringify({ args }) }) as Approval;
+  it('shortens who it goes to only when it is that one address and nobody else’s', () => {
+    expect(onlyTo(asks({ to: 'Priya <priya@x.example>' }), 'Priya@x.example')).toBe(true);
+    expect(onlyTo(asks({ to: 'Priya <priya@x.example>', bcc: 'other@y.example' }), 'priya@x.example')).toBe(false);
+    expect(onlyTo(asks({ to: ['priya@x.example', 'c@y.example'] }), 'priya@x.example')).toBe(false);
+    expect(onlyTo(asks({ to: 'Priya priya@evil.example' }), 'priya@x.example')).toBe(false);
+  });
+  it('drops the details only when the page shows everything in the call', () => {
+    expect(holdsOnly(asks({ to: 'a', body: 'b' }), /^(to|body)$/)).toBe(true);
+    expect(holdsOnly(asks({ to: 'a', attachments: [] }), /^(to|body)$/)).toBe(false);
+    expect(holdsOnly({ detailJson: null } as Approval, /^to$/)).toBe(false);
+  });
+});
+
+describe('small things in Mail', () => {
+  const m = (text: string, more = {}): MailMessage => ({ mine: false, draft: false, from: { name: '', address: 'a@x.example' }, text, attachments: [], ...more }) as unknown as MailMessage;
+  it('offers a yes only to a yes or no question, and nothing to a robot', () => {
+    expect(chipsFor(m('Is it still the 15th?'))[0]).toBe('Yes, that works');
+    expect(chipsFor(m('When is it?'))).toEqual(['I’ll find out and tell you']);
+    expect(chipsFor(m('Free?', { from: { name: '', address: 'no-reply@x.example' } }))).toEqual([]);
+  });
+  it('puts an email in the workspace it names, unless the person said otherwise', () => {
+    const row = { thread: 't', from: { name: 'Priya', address: 'priya@acme.example' }, subject: 'Hi', preview: '' } as MailRow;
+    const acme = { id: 's', name: 'Acme Pilot' };
+    expect([inSpace(row, acme, {}), inSpace(row, acme, { t: 'main' }), inSpace(row, { id: 'q', name: 'Month End' }, {})]).toEqual([true, false, false]);
   });
 });

@@ -176,7 +176,6 @@ function Sheet({ now, bots }: { now: Exclude<ShowNow, { k: 'watch' }>; bots: rea
               <Btn onClick={close}>Cancel</Btn>
               <Btn
                 kind="white"
-                autoFocus
                 onClick={() => {
                   watch(actions, now.botId);
                   goApp('mail');

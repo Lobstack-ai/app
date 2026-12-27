@@ -146,7 +146,22 @@ const PAINT =
   );
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Pictures don't change while they are on the screen, and drawing one again takes most of the time a recording has for a frame. */
+const DRAWN = new Map<string, string>();
+const FETCHED = new Map<string, Promise<string>>();
+function keep<T>(all: Map<string, T>, key: string, made: T): T {
+  if (all.size > 200) all.delete(all.keys().next().value!);
+  all.set(key, made);
+  return made;
+}
 function still(el: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement, w: number, h: number, fit: string): string {
+  const key = el instanceof HTMLImageElement && el.complete ? `${el.currentSrc} ${Math.round(w)} ${Math.round(h)} ${fit}` : null;
+  const had = key ? DRAWN.get(key) : undefined;
+  if (had) return had;
+  const made = drawn(el, w, h, fit);
+  return key && made ? keep(DRAWN, key, made) : made;
+}
+function drawn(el: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement, w: number, h: number, fit: string): string {
   try {
     const nw = el instanceof HTMLImageElement ? el.naturalWidth : el instanceof HTMLVideoElement ? el.videoWidth : el.width;
     const nh = el instanceof HTMLImageElement ? el.naturalHeight : el instanceof HTMLVideoElement ? el.videoHeight : el.height;
@@ -164,6 +179,9 @@ function still(el: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement, w: n
   }
 }
 function fetched(url: string): Promise<string> {
+  return FETCHED.get(url) ?? keep(FETCHED, url, encoded(url));
+}
+function encoded(url: string): Promise<string> {
   return new Promise((ok) => {
     const i = new Image();
     i.onload = () => {
@@ -185,6 +203,14 @@ function fetched(url: string): Promise<string> {
 
 /** A PNG of the box, or null when this window can't make one. `skip` is what isn't really on the screen. */
 export async function pictureOf(root: HTMLElement, box: Box, words: readonly Word[], skip: Element | null, k = 2): Promise<Blob | null> {
+  const canvas = await paint(root, box, words, skip, k);
+  try {
+    return canvas && (await new Promise((ok) => canvas.toBlob(ok, 'image/png')));
+  } catch {
+    return null;
+  }
+}
+export async function paint(root: HTMLElement, box: Box, words: readonly Word[], skip: Element | null, k: number): Promise<HTMLCanvasElement | null> {
   const W = Math.round(box.w);
   const H = Math.round(box.h);
   const out: string[] = [];
@@ -206,7 +232,9 @@ export async function pictureOf(root: HTMLElement, box: Box, words: readonly Wor
     if (hit && cs.visibility !== 'hidden') {
       let st = '';
       let inner = '';
+      const inWords = cs.webkitBackgroundClip === 'text';
       for (const prop of PAINT) {
+        if (inWords && prop.startsWith('background')) continue;
         const v = cs.getPropertyValue(prop);
         if (!v || v === 'none' || (prop === 'background-color' && /, 0\)$/.test(v)) || (/^border-(top|right|bottom|left)$/.test(prop) && /^0px/.test(v)) || (/radius/.test(prop) && v === '0px')) continue;
         st += `${prop}:${v.replace(/"/g, "'")};`;
@@ -224,8 +252,8 @@ export async function pictureOf(root: HTMLElement, box: Box, words: readonly Wor
         const d = still(el, b.width, b.height, cs.objectFit);
         if (d) inner = `<img src="${d}" style="display:block;width:100%;height:100%"/>`;
       } else if (el instanceof HTMLInputElement && /checkbox|radio/.test(el.type)) st = `border-radius:${el.type === 'radio' ? '50%' : '4px'};background:${el.checked ? cs.accentColor === 'auto' ? cs.color : cs.accentColor : 'transparent'};box-shadow:inset 0 0 0 1.5px ${el.checked ? 'transparent' : 'gray'};`;
-      const url = /url\(['"]?(?!data:)([^'")]+)['"]?\)/.exec(cs.backgroundImage)?.[1];
-      if (url) {
+      /* Backgrounds, and the masks one-color marks are cut with. */
+      for (const url of new Set([...st.matchAll(/url\(['"]?(?!data:)([^'")]+)['"]?\)/g)].map((m) => m[1]!))) {
         st = st.split(url).join(`@@${jobs.length}@@`);
         jobs.push(fetched(url));
       }
@@ -276,11 +304,7 @@ export async function pictureOf(root: HTMLElement, box: Box, words: readonly Wor
     g.drawImage(image, 0, 0, canvas.width, canvas.height);
   }
   for (const w of words) write(g, w, box, root, k);
-  try {
-    return await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
-  } catch {
-    return null;
-  }
+  return canvas;
 }
 
 function write(g: CanvasRenderingContext2D, w: Word, box: Box, root: Element, k: number): void {
@@ -291,7 +315,8 @@ function write(g: CanvasRenderingContext2D, w: Word, box: Box, root: Element, k:
   g.globalAlpha = alpha;
   g.font = `${c.fontStyle} ${c.fontWeight} ${parseFloat(c.fontSize) * k}px ${c.fontFamily}`;
   if ('letterSpacing' in g) g.letterSpacing = c.letterSpacing === 'normal' ? '0px' : `${parseFloat(c.letterSpacing) * k}px`;
-  g.fillStyle = c.color;
+  /* Words filled with a gradient: its first color. */
+  g.fillStyle = (c.webkitBackgroundClip === 'text' && /rgba?\([^)]+\)/.exec(c.backgroundImage)?.[0]) || c.color;
   g.textBaseline = 'alphabetic';
   const m = g.measureText('Hg');
   const up = m.fontBoundingBoxAscent / k;

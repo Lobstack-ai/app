@@ -44,6 +44,12 @@
   margin-top: 12px;
 }
 
+/* The design's own round button; its rule came after the rest were copied. */
+.lobos .p-vw-ctl .p-btn.p-round {
+  height: 36px;
+  border-radius: 50%;
+}
+
 /* Small pages beside the big ones. The design shrinks its own drawings; these are real ones. */
 .fv-thp {
   display: grid;
