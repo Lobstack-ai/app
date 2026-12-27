@@ -147,7 +147,7 @@ export function MailAccountSheet({ had, kind: asked, onDone, onClose }: { /** On
               {problem}
             </small>
           ) : null}
-          <small className={p('muted cxe-n')}>Your password is kept in the vault on this computer. Your mail stays with your provider, and agents can’t see this account</small>
+          <small className={p('muted cxe-n')}>Your password is kept in the vault on this computer. Your mail stays with your provider, and an agent sees only what one of your rules gives it</small>
         </div>
         <div className={p('cxe-f')}>
           <span className={p('grow')} />

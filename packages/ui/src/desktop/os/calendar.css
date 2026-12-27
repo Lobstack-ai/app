@@ -1,5 +1,10 @@
 /* The Calendar window: only what the design's own rules can't say. */
 
+/* The hour at the top stays there when an all-day row comes in over it. */
+.lobos #win-cal .p-cal-body {
+  overflow-anchor: none;
+}
+
 /* Calendar: a calendar's row, with its menu there when it is wanted. */
 .os-cal-li {
   display: flex;
