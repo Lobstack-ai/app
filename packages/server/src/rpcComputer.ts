@@ -28,7 +28,7 @@ import { jpegSize, Scans } from './scans.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = Extract<MethodName, `machine.${string}` | `lock.${string}` | `agents.${string}` | `backup.${string}`>;
+type Methods = Exclude<Extract<MethodName, `machine.${string}` | `lock.${string}` | `agents.${string}` | `backup.${string}`>, 'lock.forgot' | 'machine.switchPerson' | 'machine.screenOff'>;
 
 const no = (code: (typeof ErrorCodes)[keyof typeof ErrorCodes], message: string): ProtocolError => new ProtocolError(code, message);
 

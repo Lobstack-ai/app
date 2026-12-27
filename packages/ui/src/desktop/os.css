@@ -858,11 +858,6 @@ button.p-prv-row {
   white-space: nowrap;
 }
 
-/* Setup moves the keyboard to each new step; the step itself is not a control. */
-#oobe .p-ob-main:focus {
-  outline: none;
-}
-
 /* A box over a short window scrolls inside itself, with its buttons always in reach. */
 .lobos .p-st-sheet.p-wl-sh {
   max-height: calc(100% - 100px);

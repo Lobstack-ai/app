@@ -1,5 +1,7 @@
 import { type EventPayloads, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
+import { WORDS } from './settings.js';
+
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
  * that moves nothing, a wallet with nothing real in it. Every name is the
@@ -92,6 +94,8 @@ export interface ComputerWorld {
   agents: ReadonlyArray<{ id: string; name: string; address: `0x${string}` | null }>;
 }
 
+/** Whether that is the sample's PIN. Without one, anything is. */
+export const samplePin = (typed: unknown): boolean => pin === null || typed === pin;
 const lockState = (w: ComputerWorld): LockState => ({ hasPin: pin !== null, locked, waitMs: 0, deviceCheck: 'Windows Hello', approvals: w.approvals, working: w.working });
 const money = (): MyMoneyView => ({
   address: mine.address,
@@ -195,6 +199,11 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'lock.setPin':
       if (pin !== null && p['current'] !== pin) return refuse('That PIN isn’t right. 4 tries left before a short wait');
       pin = (p['pin'] as string | null) ?? null;
+      return lockState(w);
+    case 'lock.forgot':
+      if (String(p['words']).trim().split(/\s+/).length !== 24) return refuse('A recovery key is 24 words');
+      if (p['words'] !== WORDS.join(' ')) return refuse('Those are recovery words, but not this computer’s. In sample mode they are on the recovery step of setup');
+      if (typeof p['pin'] === 'string') pin = p['pin'];
       return lockState(w);
     case 'money.get':
       return money();

@@ -39,7 +39,7 @@ import type {
   SharedVersion,
   SharingView,
 } from '@harness/core';
-import { PROTOCOL_VERSION } from '@harness/core';
+import { composeReport, PROTOCOL_VERSION } from '@harness/core';
 import { reportLaunch } from '../lib/launchMarks.js';
 import { shouldSuggestSkill } from '@harness/core';
 import { teamTemplate, type FirstAnswerView, type PerfSnapshot } from '@harness/core';
@@ -58,6 +58,7 @@ import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
 import { markWelcomed, resolveUiMode, setUiMode } from '../lib/uiMode.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
+import { setupKept } from '../desktop/setup/kept.js';
 import { seedRuns } from '../lib/liveRuns.js';
 import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
@@ -220,10 +221,20 @@ export class Actions {
     const crash = b.previousCrash;
     if (!crash || this.#crashOffered === crash.at) return;
     this.#crashOffered = crash.at;
+    if (setupKept.get().crash) return void this.#sendCrash();
     this.store.toast('warn', 'Lobstack stopped unexpectedly last time, and started again.', {
       label: 'Send report',
       run: () => this.openCrashReport(),
     });
+  }
+
+  /** The person turned on "Send crash reports": what stopped and when, without the log, and a line that says it went. */
+  async #sendCrash(): Promise<void> {
+    const crash = this.store.getSnapshot().previousCrash;
+    const got = await this.prepareReport({ kind: 'daemon', what: 'Lobstack stopped unexpectedly', message: crash?.message ?? '', stack: crash?.stack ?? null });
+    if (!got?.canSend) return;
+    const sent = await this.sendReport(composeReport({ ...got.base, log: [], logNote: 'Sent by itself, so the log was left out.' }));
+    if (sent.ok) this.store.toast('info', 'LobstackOS stopped last time. What happened was sent, as you chose in setup');
   }
 
   openCrashReport(): void {
@@ -252,7 +263,7 @@ export class Actions {
     }
   }
 
-  /** The one call that sends. Only the dialog's Send button reaches it. */
+  /** The one call that sends. Only the dialog's Send button reaches it, and `#sendCrash` for someone who asked for that. */
   async sendReport(payload: ReportPayload): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
     /*
      * Not while reconnecting. The connection holds requests through a short

@@ -176,6 +176,7 @@ import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
+import { setupHandlers } from './rpcSetup.js';
 import { mailHandlers } from './rpcMail.js';
 import { shownHandlers } from './rpcShown.js';
 import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
@@ -334,6 +335,10 @@ export interface RpcDeps {
   /** What money is worth today (rates.ts). */
   rates?: import('./rates.js').Rates;
   agentPause?: import('./pause.js').AgentPause;
+  /** First setup, a model for this computer, and moving things in from another one (rpcSetup.ts). */
+  setup?: import('./rpcSetup.js').SetupFile;
+  models?: import('./llama/models.js').ModelGetter;
+  moveIn?: import('./moveIn.js').MoveIn;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
   /** Mail rules and what agents write into the box (mail/desk.ts). */
@@ -792,6 +797,7 @@ export const handlers: HandlerMap = {
   ...moneyHandlers,
   /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
   ...reportHandlers,
+  ...setupHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
   ...shownHandlers,

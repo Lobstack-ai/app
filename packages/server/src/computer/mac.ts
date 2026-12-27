@@ -129,6 +129,10 @@ export function macComputer(run: Run = realRun): ComputerDriver {
     async openSettings(page) {
       await run('open', [PAGES[page]]);
     },
+    screenOff: async () => void (await run('pmset', ['displaysleepnow'])),
+    async switchPerson() {
+      throw new CantDo('Choose Lock Screen in the Apple menu, then pick who logs in.');
+    },
     async checkPerson() {
       throw new CantDo('This computer has no check LobstackOS can ask for.');
     },

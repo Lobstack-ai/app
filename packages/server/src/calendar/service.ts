@@ -28,7 +28,7 @@ import {
 import { log } from '../logger.js';
 import { rememberExactSecretForRedaction, writeFileAtomic, type SecretVault } from '../vault.js';
 import { realDav, type DavAccount, type DavLogin } from './dav.js';
-import { answerIn, changedEvent, eventsBetween, invitation, newEvent, preparedWith, readCalendar, toldAll, withAnswer, withoutSlot, type Host, type ReadCalendar } from './ics.js';
+import { answerIn, changedEvent, eachEvent, eventsBetween, invitation, newEvent, preparedWith, readCalendar, toldAll, withAnswer, withoutSlot, type Host, type ReadCalendar } from './ics.js';
 
 interface SavedCalendar {
   id: string;
@@ -717,6 +717,22 @@ export class CalendarStore {
       out[p.address] = theirs.length ? this.between(a, b, theirs).filter((e) => !e.allDay).map(({ start, end }) => ({ start, end })) : null;
     }
     return out;
+  }
+
+  /** Events from an .ics file, into a calendar on this computer. One that is there already is left alone. */
+  bring(text: string): number {
+    const mine = this.calendars.filter((x) => x.kind === 'here');
+    const c = mine.find((x) => x.name === 'Personal') ?? mine[0];
+    if (!c) throw conflict('Add a calendar on this computer first');
+    const h = this.holding(c.id);
+    const had = new Set([...h.items.values()].flatMap((x) => [...readCalendar(x.ics).lines.keys()]));
+    const came = eachEvent(text).filter((x) => !had.has(x.uid));
+    for (const x of came) h.items.set(randomUUID(), { ics: x.ics, etag: null });
+    if (came.length > 0) {
+      this.keep(c.id);
+      this.tell();
+    }
+    return came.length;
   }
 
   async deleteEvent(id: string, scope: 'this' | 'all', tell = false): Promise<{ undo: string; told: number }> {

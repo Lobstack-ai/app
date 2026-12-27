@@ -69,6 +69,7 @@ export * from './capabilities.js';
 export * from './terminal.js';
 export * from './files.js';
 export * from './thisComputer.js';
+export * from './setup.js';
 export * from './trash.js';
 export * from './money.js';
 export * from './plans.js';

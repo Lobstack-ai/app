@@ -1696,6 +1696,16 @@ export class WebBrowser {
     this.marks.push({ id: randomUUID().slice(0, 8), name: name.trim().slice(0, 120) || hostOf(url), url, icon });
     this.changed(true);
   }
+  /** Many at once, from another browser. The ones that are here already stay as they are. */
+  addMarks(list: ReadonlyArray<{ name: string; url: string }>): void {
+    const had = new Set(this.marks.map((m) => m.url));
+    for (const { name, url } of list) {
+      if (!isWeb(url) || had.has(url)) continue;
+      had.add(url);
+      this.marks.push({ id: randomUUID().slice(0, 8), name: name.trim().slice(0, 120) || hostOf(url), url, icon: null });
+    }
+    this.changed(true);
+  }
   editMark(id: string, change: { name?: string; to?: number; remove?: boolean }): void {
     const m = this.marks.find((x) => x.id === id);
     if (!m) throw gone('That bookmark is not there');

@@ -49,6 +49,8 @@ const plans: PlanView[] = (['claude', 'openai', 'googlegemini', 'githubcopilot',
 const state = { default: 'auto', order: ['plans', 'local', 'gateway'] as PayWay[], agents: {} as Record<string, string>, runOn: 'auto', at: ago(0.4) };
 const plan = (id: PlanId): PlanView => plans.find((x) => x.id === id)!;
 let seeded = false;
+/** A computer nobody has logged in on. */
+export const noPlans = (): void => plans.forEach((x) => Object.assign(x, blank(x.id)));
 
 function pays(maker: string): ModelChoice['pays'] {
   if (maker === 'lobstack') return { way: 'auto', plan: null, label: 'Your plans first, then local' };

@@ -44,11 +44,14 @@ import { RightMenu, rightMenu, whereAsked } from './shell/Right.js';
 import { Switcher } from './shell/Switcher.js';
 import { useCommands } from './shell/useCommands.js';
 import { useDeskKeys } from './shell/useDeskKeys.js';
+import { BringThings } from './shell/BringThings.js';
+import { SetupAgain } from './setup/Setup.js';
 import { SearchPanel } from './shell/SearchPanel.js';
 import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
-import { Btn, WindowScope, type WindowDoes } from './parts.js';
+import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
+import { useAskedApp } from './askApp.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { spacesNow } from './spaces.js';
@@ -197,6 +200,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && folder.seq > 0 && folder.path) open('files');
   }, [ready, folder, open]);
+  const asked = useAskedApp();
+  useEffect(() => {
+    if (ready && asked.seq > 0 && asked.app) open(asked.app);
+  }, [ready, asked, open]);
   const day = useCalendarAt();
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
@@ -530,6 +537,8 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
         <MeetingNotesHost />
         {making ? <NewAgent key={making.seq} from={making} /> : null}
+        <BringThings />
+        <SetupAgain />
         <Ease />
         <Cursors />
         <Saver actions={actions} />

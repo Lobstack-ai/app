@@ -40,6 +40,16 @@ describe('the person’s calendars', () => {
     expect(await week()).toEqual([]);
   });
 
+  it('take the events of a file, zones and repeats and all, once', async () => {
+    const zone = 'BEGIN:VTIMEZONE\r\nTZID:America/Chicago\r\nBEGIN:STANDARD\r\nDTSTART:20261101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:20270314T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE';
+    const file = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Old//EN\r\nMETHOD:PUBLISH\r\n${zone}\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=America/Chicago:20270311T090000\r\nDTEND;TZID=America/Chicago:20270311T100000\r\nRRULE:FREQ=DAILY;COUNT=2\r\nSUMMARY:Gym\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART:20270315T150000Z\r\nDTEND:20270315T160000Z\r\nSUMMARY:Call\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    expect(store.bring(file)).toBe(2);
+    expect(await starts()).toEqual(['03-11T15:00', '03-12T15:00', '03-15T15:00']);
+    expect(store.bring(file)).toBe(0);
+    expect((await week()).length).toBe(3);
+    expect(() => store.bring('hello')).toThrow();
+  });
+
   it('keep nine o’clock at nine o’clock when the clocks change', async () => {
     await store.saveEvent(event({ repeat: 'weekdays' }));
     // Central time went from UTC-6 to UTC-5 on Sunday the 14th.

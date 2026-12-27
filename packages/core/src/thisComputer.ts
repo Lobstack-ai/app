@@ -238,13 +238,9 @@ export interface LockState {
 /** A PIN is six digits. */
 export const PIN_RE = /^\d{6}$/;
 
-/** Easy to guess: one digit repeated, or a run up or down. */
+/** Easy to guess: a digit, a pair or three digits repeated, or a run up or down. */
 export function weakPin(pin: string): boolean {
-  if (/^(\d)\1+$/.test(pin)) return true;
-  const step = pin.charCodeAt(1) - pin.charCodeAt(0);
-  if (step !== 1 && step !== -1) return false;
-  for (let i = 1; i < pin.length; i += 1) if (pin.charCodeAt(i) - pin.charCodeAt(i - 1) !== step) return false;
-  return true;
+  return /^(\d)\1+$/.test(pin) || /^(\d\d)\1+$/.test(pin) || /^(\d{3})\1$/.test(pin) || '01234567890'.includes(pin) || '09876543210'.includes(pin);
 }
 
 /** What is running on the computer, and what it uses. `null`: this system gives no way to know. */

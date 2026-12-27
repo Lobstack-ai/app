@@ -29,6 +29,9 @@ export function sayAloud(text: string): void {
     /* No voice on this computer: the captions still show it. */
   }
 }
+/** The shortcuts box, from the lock screen's button. Ctrl Alt A does the same. */
+let quickly: (() => void) | null = null;
+export const quickEase = (): void => quickly?.();
 let flash: (() => void) | null = null;
 export const flashNow = (): void => flash?.();
 
@@ -121,7 +124,9 @@ export function Ease(): JSX.Element {
 
   useEffect(() => {
     flash = () => setFlashing((n) => n + 1);
+    quickly = () => setQuick((q) => !q);
     return () => {
+      quickly = null;
       flash = null;
     };
   }, []);

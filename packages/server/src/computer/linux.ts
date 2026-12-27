@@ -89,6 +89,15 @@ export function linuxComputer(run: Run = realRun): ComputerDriver {
       /* Left running by itself: `run` ends what it starts. */
       if ((await quietly(run('sh', ['-c', 'command -v gnome-control-center >/dev/null || exit 1; setsid gnome-control-center "$0" >/dev/null 2>&1 &', names[page]]))) === null) throw new CantDo('Open your system’s own settings to change this.');
     },
+    async screenOff() {
+      /* GNOME on Wayland has its own way; the rest take X's. */
+      const gnome = ['--session', '--dest', 'org.gnome.ScreenSaver', '--object-path', '/org/gnome/ScreenSaver', '--method', 'org.gnome.ScreenSaver.SetActive', 'true'];
+      if ((await quietly(run('xset', ['dpms', 'force', 'off']))) === null && (await quietly(run('gdbus', ['call', ...gnome]))) === null) throw new CantDo('This computer doesn’t let LobstackOS turn its screen off.');
+    },
+    async switchPerson() {
+      for (const [file, ...args] of [['gdmflexiserver'], ['dm-tool', 'switch-to-greeter'], ['loginctl', 'lock-session']] as const) if ((await quietly(run(file, args))) !== null) return;
+      throw new CantDo('Log out of this computer to let somebody else log in.');
+    },
     async checkPerson() {
       throw new CantDo('This computer has no check LobstackOS can ask for.');
     },

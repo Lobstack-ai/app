@@ -92,6 +92,7 @@ import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
   LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
 } from './thisComputer.js';
+import type { LocalOffer, MovedFile, MoveFrom, MoveState, SetupState } from './setup.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
@@ -1448,12 +1449,28 @@ export interface MethodParams {
   'agents.paused': Record<string, never>;
   /** Owner only. Paused: no agent begins a step until it is off again. What each was doing waits where it is. */
   'agents.pause': { on: boolean };
+  /* Setting up (rpcSetup.ts). The owner's alone. */
+  'setup.state': Record<string, never>;
+  'setup.done': { name: string; hasWords: boolean };
+  /** To this computer's own login screen, where somebody else can log in. This person's agents keep working. */
+  'machine.switchPerson': Record<string, never>;
+  'machine.screenOff': Record<string, never>;
+  /** Move things in from another computer: start listening for it on this network. */
+  'move.start': { from: MoveFrom };
+  'move.state': Record<string, never>;
+  /** The person saw the same code on both. */
+  'move.agree': Record<string, never>;
+  'move.stop': Record<string, never>;
+  /** Passwords (.csv), bookmarks (.html) or a calendar (.ics) that another browser or calendar saved. */
+  'move.file': { name: string; text: string };
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
   'lock.unlock': { pin?: string; device?: boolean };
   /** Make, change or (`null`) remove the PIN. Changing and removing need the one in use. */
   'lock.setPin': { pin: string | null; current?: string };
+  /** A new PIN, for the person who has the recovery words. The screen stays locked until it is typed. */
+  'lock.forgot': { words: string; pin?: string };
 
   /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */
   'money.get': Record<string, never>;
@@ -2019,6 +2036,12 @@ export interface MethodParams {
   'local.pullStop': { model: string };
   /** Take a model Ollama keeps off this computer. */
   'local.remove': { model: string };
+  /** The model that fits this computer, and whether it is here. */
+  'local.offer': Record<string, never>;
+  /** Download it in the background, from where it stopped if it did, and use it once it is here. */
+  'local.get': Record<string, never>;
+  /** Stop, and delete what came. A model that is already whole stays. */
+  'local.drop': Record<string, never>;
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -2520,10 +2543,21 @@ export interface MethodResults {
   'backup.adopt': BackupState;
   'agents.paused': { on: boolean };
   'agents.pause': { on: boolean };
+  'setup.state': SetupState;
+  'setup.done': SetupState;
+  'machine.switchPerson': { ok: true };
+  'machine.screenOff': { ok: true };
+  'move.start': MoveState;
+  'move.state': MoveState;
+  'move.agree': MoveState;
+  'move.stop': MoveState;
+  'move.file': MovedFile;
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;
   'lock.setPin': LockState;
+  /** With no PIN given: whether the words are right. */
+  'lock.forgot': LockState;
   'money.get': MyMoneyView;
   'money.create': MyMoneyView;
   'money.freeze': { frozen: boolean };
@@ -2756,6 +2790,9 @@ export interface MethodResults {
   'local.pull': LocalPullsView;
   'local.pullStop': LocalPullsView;
   'local.remove': LocalPullsView;
+  'local.offer': LocalOffer;
+  'local.get': LocalOffer;
+  'local.drop': LocalOffer;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
@@ -3434,6 +3471,8 @@ export interface EventPayloads {
   'plan.step': PlanProgress;
 
   /** Local models changed: a download moved on, the server started, loaded, crashed or stopped. */
+  'local.offered': LocalOffer;
+  'move.changed': MoveState;
   'local.changed': LocalModelsView;
 
   /**
