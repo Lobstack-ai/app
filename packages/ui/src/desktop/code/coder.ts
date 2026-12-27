@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
-import type { Bot } from '@harness/core';
+import type { Bot, ModelsView } from '@harness/core';
 import { useAppState, type Actions } from '../../state/app.js';
 import type { AppState } from '../../state/store.js';
 import { CODING_AGENTS, type CodingAgent } from '../ModelPicker.js';
+import { modelFor, modelOf, useModels } from '../models.js';
 import type { CodeSession } from './session.js';
 
 /**
@@ -30,7 +31,22 @@ export interface Coder {
   bot: Bot | null;
   /** An agent of the person's own instead, from a conversation that is open. */
   pick: (id: string) => void;
+  /** The model it works with, by id. Null until the list of models has answered. */
+  model: string | null;
+  modelName: string;
+  /** Picked before the agent is in the workspace: set on it once it is. */
+  want: string | null;
+  setWant: (id: string | null) => void;
 }
+
+/** A coding agent runs only its makers' models. Anything else set on it means its own choice stands. */
+export function modelShown(v: ModelsView, agent: Pick<CodingAgent, 'id' | 'makers'>, set: string): string {
+  if (agent.makers.includes(modelOf(v, set).maker)) return set;
+  const able = v.models.filter((m) => agent.makers.includes(m.maker));
+  const first = [...able.filter((m) => m.pays), ...able];
+  return (first.find((m) => STARTS[agent.id]?.test(m.name)) ?? first[0])?.id ?? set;
+}
+
 export function useCoder(session: CodeSession): Coder {
   const state = useAppState();
   const [kept, setKept] = useState<string | null>(() => {
@@ -49,7 +65,11 @@ export function useCoder(session: CodeSession): Coder {
     }
   }, []);
   const agent = CODING_AGENTS.find((a) => a.id === kept) ?? CODING_AGENTS[0]!;
-  return { agent, bot: coderBot(state, agent.id, session.place?.repoId), pick };
+  const models = useModels();
+  const [want, setWant] = useState<string | null>(null);
+  const bot = coderBot(state, agent.id, session.place?.repoId);
+  const model = models ? modelShown(models, agent, want ?? (bot ? modelFor(models, bot.id) : models.default)) : null;
+  return { agent, bot, pick, model, modelName: models && model ? modelOf(models, model).name : '', want, setWant };
 }
 
 /** The agent, made if it isn't there yet, and working in this project. */

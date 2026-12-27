@@ -72,9 +72,14 @@
   text-align: left;
 }
 
-.lobos .os-vsh .p-vsa,
+.os-vsh:hover > .p-vsa,
+.os-vsh > .p-vsa:focus-visible,
 .lobos .os-findrow .p-vsa {
-  opacity: 0.75;
+  opacity: 1;
+}
+
+.lobos .p-vsc .p-itree {
+  --folder: var(--blue);
 }
 
 .lobos .p-vsc .p-itr[data-ignored] {
@@ -255,7 +260,9 @@
 }
 
 .lobos .p-ibb > .p-iterm {
+  position: relative;
   height: 100%;
+  overflow: auto;
 }
 
 .os-picture {
@@ -294,4 +301,44 @@
     width: min(320px, calc(100% - 48px));
     box-shadow: var(--shadow-md);
   }
+}
+
+/* A shell in the project takes the panel; the way back is in its corner. */
+.lobos .p-iterm > .os-itback {
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  z-index: 3;
+}
+
+/* What comes next, in gray after the words being typed. */
+.os-itin {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.os-itin > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  line-height: 20px;
+  white-space: pre;
+  color: var(--t3);
+  pointer-events: none;
+}
+
+.os-itin > span > span {
+  visibility: hidden;
+}
+
+/* Terminal: a shell fills the page under the tabs. */
+.lobos .p-term .os-term {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 8px 8px 18px;
+}
+
+.lobos .p-term .p-ttab > button {
+  max-width: 220px;
 }

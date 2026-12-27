@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AstacReceipt, TerminalInfo } from '@harness/core';
 import { useActions } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { G, p } from '../p.js';
 import { Btn, Pick } from '../parts.js';
 import { Shell } from '../term/Shell.js';
+import { useLine } from '../term/LobstackShell.js';
+import { words } from '../term/run.js';
+import { sayInShell } from '../term/shellAt.js';
+import { useShell } from '../term/useShell.js';
+import { plain, type Reply } from '../term/words.js';
 import { BAD, CARE, DOWN } from './parts.js';
 import { isAstac, type CodeSession } from './session.js';
 
@@ -12,6 +17,7 @@ import { isAstac, type CodeSession } from './session.js';
 
 export type Pane = 'problems' | 'output' | 'terminal' | 'receipts';
 
+const STATUS: Record<string, string> = { 'You approved': p('goldt'), Blocked: p('errt') };
 export function Receipts({ list }: { list: readonly AstacReceipt[] }): JSX.Element {
   return (
     <table className={p('ltab')}>
@@ -25,7 +31,7 @@ export function Receipts({ list }: { list: readonly AstacReceipt[] }): JSX.Eleme
             <td className={p('clip')} title={r.detail}>
               {r.detail}
             </td>
-            <td className={p(r.status === 'You approved' ? 'goldt' : r.status === 'Blocked' ? 'errt' : 'muted')}>{r.status}</td>
+            <td className={STATUS[r.status] ?? p('muted')}>{r.status}</td>
           </tr>
         ))}
       </tbody>
@@ -212,7 +218,7 @@ export function Bottom({ session: s, pane, setPane, path, max, onMax, onClose }:
         {tabs.map(([k, label, n]) => (
           <button key={k} type="button" role="tab" aria-selected={pane === k} className={p(pane === k && 'on')} onClick={() => setPane(k)}>
             {label}
-            {n ? <span className={p('ibadge', k === 'receipts' && 'g')}>{n}</span> : null}
+            {n ? <span className={k === 'receipts' ? p('ibadge g') : p('ibadge')}>{n}</span> : null}
           </button>
         ))}
         <span className={p('grow')} />
@@ -247,47 +253,125 @@ export function Bottom({ session: s, pane, setPane, path, max, onMax, onClose }:
   );
 }
 
-/** A shell in the project's folder: one of the Terminal's own, so it is there too. */
+/** The words Lobstack Shell keeps for itself here. Anything else is for this computer's own shell. */
+const MINE = new Set(['help', 'astac', 'lob', 'ask', 'agents', 'receipts', 'waiting', 'approve', 'decline', 'pause', 'resume', 'rules', 'models', 'use', 'pay', 'theme', 'store', 'watch', 'phone']);
+const HERE = `astac check <file> · astac run <file> --yes|--no · astac test <file> · astac ls
+git status · git log · git push
+agents · receipts today · waiting · approve 1 · ask "job" · clear
+Anything else runs in this computer’s own shell, in this project’s folder`;
+
+/**
+ * Lobstack Shell in this project. A word it doesn't know (git, npm, python)
+ * goes to a real shell in the project's folder, which then has the panel
+ * until it ends: one of the Terminal's own, so it is there too.
+ */
 function ProjectShell({ session: s, on }: { session: CodeSession; on: boolean }): JSX.Element | null {
   const actions = useActions();
   const [info, setInfo] = useState<(TerminalInfo & { scrollback?: string }) | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [again, setAgain] = useState(0);
-  const asked = useRef(-1);
+  const [real, setReal] = useState(false);
+  const opening = useRef(false);
   const at = s.root?.root;
+  const say = useRef<(line: string, reply: Reply) => void>(() => undefined);
+  const other = useCallback(
+    (line: string): boolean => {
+      const [word = ''] = line.split(/\s+/);
+      if (word === 'help') return say.current(line, { pre: HERE }), true;
+      if (word === 'watch') return sayInShell('watch'), true;
+      if (MINE.has(word)) return false;
+      if (!at || opening.current) return true;
+      opening.current = true;
+      void (async () => {
+        try {
+          const { terminals } = await actions.transport.request('terminal.list', {});
+          const had = terminals.find((t) => t.cwd === at && !t.exited);
+          const it = info && !info.exited ? info : (had ?? (await actions.transport.request('terminal.open', { ...s.place!, cols: 100, rows: 12 })));
+          setInfo(it);
+          setReal(true);
+          await actions.transport.request('terminal.input', { terminalId: it.terminalId, data: `${line}\r` });
+        } catch (err) {
+          say.current(line, { text: err instanceof Error ? err.message : String(err), tone: 'err' });
+        } finally {
+          opening.current = false;
+        }
+      })();
+      return true;
+    },
+    [actions, at, info, s],
+  );
+  const sh = useShell(`code:${s.place?.repoId ?? ''}`, { place: s.place, watch: () => sayInShell('watch'), other });
+  say.current = sh.answer;
+  const { ghost, text, box, props, submit } = useLine(sh);
+  const end = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (!on || !at || asked.current === again) return;
-    asked.current = again;
-    void (async () => {
-      try {
-        const list = await actions.transport.request('terminal.list', {});
-        const had = list.terminals.find((t) => t.cwd === at && !t.exited);
-        setInfo(had ?? (await actions.transport.request('terminal.open', { ...s.place!, cols: 100, rows: 12 })));
-        setProblem(null);
-      } catch (err) {
-        setProblem(err instanceof Error ? err.message : String(err));
-      }
-    })();
-  }, [on, at, again, actions, s]);
+    if (on && sh.said.length) end.current?.scrollIntoView({ block: 'nearest' });
+  }, [on, sh.said]);
+  /* It ends with `exit`, or when its tab is closed in Terminal. */
   useEffect(() => {
     if (!info) return undefined;
+    const gone = ({ terminalId }: { terminalId: string }): void => {
+      if (terminalId !== info.terminalId) return;
+      setInfo(null);
+      setReal(false);
+    };
     const offs = [
-      actions.listen('terminal.closed', ({ terminalId }) => terminalId === info.terminalId && setInfo(null)),
-      actions.listen('terminal.exit', ({ terminalId }) => terminalId === info.terminalId && setInfo({ ...info, exited: true })),
+      actions.listen('terminal.closed', gone),
+      actions.listen('terminal.exit', (e) => {
+        gone(e);
+        if (e.terminalId === info.terminalId) void actions.transport.request('terminal.close', { terminalId: e.terminalId }).catch(() => undefined);
+      }),
     ];
     return () => offs.forEach((off) => off());
   }, [info, actions]);
-  if (!at) return on ? <div className={p('muted iempty')}>Open a project, and a shell starts in its folder</div> : null;
-  if (problem) return on ? <div className={p('muted iempty')}>{problem}</div> : null;
-  const ended = !info || info.exited;
+  if (!at) return on ? <div className={p('muted iempty')}>Open a project, and Lobstack Shell starts in its folder</div> : null;
   return (
-    <div className={p('iterm')} hidden={!on}>
-      {info ? <Shell key={info.terminalId} info={info} on={on} focus={false} /> : null}
-      {on && ended && asked.current === again ? (
-        <Btn kind="sm" onClick={() => (setInfo(null), setAgain((n) => n + 1))}>
-          New Terminal
-        </Btn>
+    <>
+      <div className={p('iterm')} hidden={!on || real} onClick={() => !globalThis.getSelection()?.toString() && box.current?.focus({ preventScroll: true })}>
+        {sh.said.length ? null : <div className={p('muted')}>Lobstack Shell in this project · type help</div>}
+        {sh.said.map((x) => (
+          <div key={x.id}>
+            {x.line === null ? null : (
+              <div className={p('itl')}>
+                <span className={p('ipr')}>{x.prompt}</span> {x.line}
+              </div>
+            )}
+            {x.reply ? <Said r={x.reply} /> : <pre>…</pre>}
+          </div>
+        ))}
+        <form ref={end} id="ide-term" className={p('itf')} onSubmit={submit}>
+          <span className={p('ipr')}>{sh.prompt}</span>
+          <span className="os-itin">
+            <input ref={box} id="ide-tin" aria-label="Terminal" {...props} />
+            {ghost ? (
+              <span aria-hidden="true">
+                <span>{text}</span>
+                {ghost}
+              </span>
+            ) : null}
+          </span>
+        </form>
+      </div>
+      {info ? (
+        <div className={p('iterm')} hidden={!on || !real}>
+          <button type="button" className={`${p('btn ghost sm')} os-itback`} title="This shell keeps running. It’s in Terminal too" onClick={() => setReal(false)}>
+            Lobstack Shell
+          </button>
+          <Shell key={info.terminalId} info={info} on={on && real} />
+        </div>
       ) : null}
-    </div>
+    </>
   );
+}
+
+/** What it answered, as this panel writes it: lines of letters, columns lined up. */
+function Said({ r }: { r: Reply }): JSX.Element | null {
+  if ('rows' in r) {
+    if (!r.rows.length) return <pre>Nothing matches.</pre>;
+    const cols = r.cols ?? Object.keys(r.rows[0]!);
+    const wide = cols.map((c) => Math.max(c.length, ...r.rows.map((x) => plain(x[c]).length)));
+    const line = (cells: string[]): string => cells.map((x, i) => x.padEnd(wide[i]!)).join('  ').trimEnd();
+    return <pre>{[line(cols), ...r.rows.map((x) => line(cols.map((c) => plain(x[c]))))].join('\n')}</pre>;
+  }
+  const text = words(r);
+  const bad = 'tone' in r && r.tone === 'err';
+  return text ? <pre className={p(bad && 'errt')}>{text}</pre> : null;
 }

@@ -238,11 +238,15 @@
 :where(.lobos) .p-tout { flex: 1 1 0%; overflow: auto; padding: 12px 18px 0px; white-space: normal; user-select: text; }
 :where(.lobos) .p-sl { white-space: pre-wrap; color: rgb(229, 229, 234); margin: 0px; font: inherit; }
 :where(.lobos) .p-pr { color: rgb(139, 211, 160); }
+:where(.lobos) .p-kw { color: rgb(158, 193, 255); }
 :where(.lobos) .p-dim { color: rgba(235, 235, 245, 0.5); }
 :where(.lobos) .p-err { color: rgb(229, 119, 107); }
 :where(.lobos) .p-ok { color: rgb(139, 211, 160); }
 :where(.lobos) .p-gold { color: rgb(217, 183, 121); }
 :where(.lobos) .p-tout b { color: rgb(255, 255, 255); font-weight: 600; }
+:where(.lobos) table.p-st { border-collapse: collapse; margin: 4px 0px 6px; font: inherit; color: rgb(229, 229, 234); }
+:where(.lobos) table.p-st th { text-align: left; font-weight: 400; color: rgba(235, 235, 245, 0.5); padding: 2px 20px 4px 0px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+:where(.lobos) table.p-st td { padding: 2px 20px 2px 0px; vertical-align: top; }
 :where(.lobos) .p-tout .p-card { max-width: 560px; margin: 6px 0px; font: 13px / 18px "Familjen Grotesk", sans-serif; background: rgba(255, 255, 255, 0.06); box-shadow: rgba(255, 255, 255, 0.12) 0px 0px 0px 1px inset; color: rgb(245, 245, 247); }
 :where(.lobos) .p-tout .p-card .p-apr-b { background: rgb(14, 14, 16); }
 :where(.lobos) .p-tout .p-card .p-muted, :where(.lobos) .p-tout .p-card .p-frow .p-muted { color: rgba(235, 235, 245, 0.6); }
@@ -491,6 +495,17 @@
 :where(.lobos) .p-lside .p-lsec { font-size: 11px; color: var(--t3); padding: 12px 8px 4px; }
 :where(.lobos) .p-lmain { flex: 1 1 0%; min-width: 0px; display: flex; flex-direction: column; background: var(--win); }
 :where(.lobos) .p-lline { position: relative; min-height: 20px; }
+:where(.lobos) .p-lk { color: rgb(198, 156, 242); }
+:where(.lobos) .p-lt { color: rgb(127, 200, 217); }
+:where(.lobos) .p-ls { color: rgb(156, 203, 140); }
+:where(.lobos) .p-li { color: rgb(230, 193, 122); }
+:where(.lobos) .p-lm { color: rgb(230, 193, 122); }
+:where(.lobos) .p-ln2 { color: rgb(230, 193, 122); }
+:where(.lobos) .p-lc { color: var(--t3); }
+[data-theme="light"] :where(.lobos) .p-lk { color: rgb(130, 64, 196); }
+[data-theme="light"] :where(.lobos) .p-lt { color: rgb(28, 116, 137); }
+[data-theme="light"] :where(.lobos) .p-ls { color: rgb(59, 122, 42); }
+[data-theme="light"] :where(.lobos) .p-li, [data-theme="light"] :where(.lobos) .p-lm, [data-theme="light"] :where(.lobos) .p-ln2 { color: rgb(151, 101, 15); }
 :where(.lobos) .p-lbang { color: var(--amber); font-weight: 500; }
 :where(.lobos) .p-lcap { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line2); }
 :where(.lobos) .p-lcap .p-frow { padding: 8px 0px 0px; }
@@ -571,6 +586,10 @@
 :where(.lobos) .p-wthumb .p-wd, :where(.lobos) .p-wthumb .p-wl { position: absolute; inset: 0px; }
 :where(.lobos) .p-wthumb svg { position: absolute; inset: 0px; width: 100% !important; height: 100% !important; }
 :where(.lobos) .p-tout { scrollbar-gutter: stable; overscroll-behavior: contain; }
+:where(.lobos) .p-tout .p-tcmd { position: relative; padding-right: 64px; }
+:where(.lobos) .p-tcopy { position: absolute; right: 4px; top: 2px; height: 20px; padding: 0px 8px; border-radius: 6px; font: 11px / 20px "Familjen Grotesk", sans-serif; color: rgba(235, 235, 245, 0.6); background: rgba(255, 255, 255, 0.08); opacity: 0; transition: opacity 0.12s; }
+:where(.lobos) .p-tout .p-tcmd:hover .p-tcopy, :where(.lobos) .p-tcopy:focus-visible { opacity: 1; }
+:where(.lobos) .p-tcopy:hover { color: rgb(255, 255, 255); background: rgba(255, 255, 255, 0.14); }
 :where(.lobos) .p-tout pre.p-sl { overflow-x: auto; white-space: pre; }
 :where(.lobos) .p-tout ::selection { background: rgba(158, 193, 255, 0.35); }
 :where(.lobos) .p-tline .p-tin input { caret-color: rgb(139, 211, 160); }
@@ -988,6 +1007,7 @@
 :where(.lobos) .p-iterm { padding: 8px 14px; font: 12px / 18px "JetBrains Mono", ui-monospace, monospace; }
 :where(.lobos) .p-iterm pre { margin: 0px 0px 6px; white-space: pre-wrap; color: var(--t2); font: inherit; }
 :where(.lobos) .p-ipr { color: rgb(127, 184, 148); }
+:where(.lobos) .p-itl { color: var(--t1); }
 :where(.lobos) .p-itf { display: flex; gap: 8px; align-items: center; }
 :where(.lobos) .p-itf input { flex: 1 1 0%; min-width: 0px; height: 20px; color: var(--t1); font: inherit; caret-color: var(--t1); }
 :where(.lobos) .p-iprob { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 14px; text-align: left; font-size: 13px; }

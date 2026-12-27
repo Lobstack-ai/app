@@ -11,11 +11,11 @@ import { startRecording } from '../../lib/record.js';
 import { stepLabel } from '../../lib/toolNames.js';
 import { transcribe } from '../../lib/transcribe.js';
 import { CodingAgentButton, CodingLogo, CODING_AGENTS, ModelButton } from '../ModelPicker.js';
-import { changeModels, modelFor, modelOf, useModels } from '../models.js';
+import { changeModels } from '../models.js';
 import { G, p } from '../p.js';
 import { startedIn } from '../spaces.js';
 import { Btn, Pick, Pop } from '../parts.js';
-import { coderId, readyCoder, STARTS, type Coder } from './coder.js';
+import { coderId, readyCoder, type Coder } from './coder.js';
 import { diffLines, near, places } from './diff.js';
 import { FileMark, spotOf } from './parts.js';
 import { baseName, isAstac, type CodeSession } from './session.js';
@@ -65,7 +65,6 @@ interface Settled {
 export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose }: { session: CodeSession; coder: Coder; mode: Mode; setMode: (m: Mode) => void; /** What is picked in the editor. */ about: () => Attached | null; /** Asked for from a menu: these words, or just the box. */ ask: { words?: string; seq: number }; onClose: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const models = useModels();
   const { agent } = coder;
   const [thread, setThread] = useState<Thread | null>(null);
   const bot = (thread ? state.bots.find((b) => b.id === thread.botId) : null) ?? coder.bot;
@@ -79,7 +78,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const [text, setText] = useState('');
   const [added, setAdded] = useState<Attached[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [want, setWant] = useState<string | null>(null);
+  const { want, setWant } = coder;
   const box = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const repoId = s.place?.repoId;
@@ -248,14 +247,6 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const waiting = at ? state.pendingApprovals.filter((a) => a.threadId === at) : [];
   const has = thread !== null && messages.length > 0;
   const tips = open ? (isAstac(open) ? ['Explain what this agent does', 'Write a test for it'] : ['Explain this file', 'Look for mistakes in this file']) : [];
-  const v = models;
-  const model = v ? (want ?? (bot ? modelFor(v, bot.id) : v.default)) : null;
-  /* A coding agent runs only its makers' models. Anything else on it means its own choice stands. */
-  const fits = v && model ? agent.makers.includes(modelOf(v, model).maker) : false;
-  const able = v ? v.models.filter((m) => agent.makers.includes(m.maker)) : [];
-  const first = [...able.filter((m) => m.pays), ...able];
-  const shownModel = v && !fits ? (first.find((m) => STARTS[agent.id]?.test(m.name)) ?? first[0])?.id : model;
-
   const last = messages.at(-1)?.id;
   const cards = (after: string): Settled[] => settled.filter((x) => x.after === after);
   return (
@@ -287,14 +278,14 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
           >
             {messages.map((m) => (
               <div key={m.id} style={{ display: 'contents' }}>
-                <Said m={m} bot={bot} coder={coder} model={v && shownModel ? modelOf(v, shownModel).name : ''} live={busy && m.id === last ? (run?.act ?? null) : null} onStop={() => run?.id && void actions.interrupt(run.id)} />
+                <Said m={m} bot={bot} coder={coder} model={coder.modelName} live={busy && m.id === last ? (run?.act ?? null) : null} onStop={() => run?.id && void actions.interrupt(run.id)} />
                 {cards(m.id).map((x) => (
-                  <Change key={x.proposal.path + x.proposal.id} x={x.proposal} bot={bot} coder={coder} model={v && shownModel ? modelOf(v, shownModel).name : ''} said={x.yes ? 'yes' : 'no'} />
+                  <Change key={x.proposal.path + x.proposal.id} x={x.proposal} bot={bot} coder={coder} model={coder.modelName} said={x.yes ? 'yes' : 'no'} />
                 ))}
               </div>
             ))}
             {proposals.map((x) => (
-              <Change key={x.path + x.id} x={x} bot={bot} coder={coder} model={v && shownModel ? modelOf(v, shownModel).name : ''} busy={busy} onYes={() => void settle(x, true)} onNo={() => void settle(x, false)} />
+              <Change key={x.path + x.id} x={x} bot={bot} coder={coder} model={coder.modelName} busy={busy} onYes={() => void settle(x, true)} onNo={() => void settle(x, false)} />
             ))}
             {waiting.map((a) => (
               <div key={a.id} className={p('vc-ag')}>
@@ -431,9 +422,9 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
         />
         <div className={p('vc-row')}>
           <Pick kind="vc-sel" label="Mode" value={mode} options={[['Agent', 'Agent'], ['Ask', 'Ask'], ['Plan', 'Plan']]} onPick={setMode} />
-          {shownModel ? (
+          {coder.model ? (
             <ModelButton
-              value={shownModel}
+              value={coder.model}
               who={agent.name}
               kind="sm"
               allow={agent.makers}
@@ -555,7 +546,7 @@ function Change({ x, bot, coder, model, said, busy, onYes, onNo }: { x: CodeProp
         </div>
       </div>
       {said ? (
-        <small className={p(said === 'yes' ? 'goldt' : 'muted')}>{said === 'yes' ? `You approved · applied to ${baseName(x.path)}` : 'Declined · nothing changed'}</small>
+        <small className={said === 'yes' ? p('goldt') : p('muted')}>{said === 'yes' ? `You approved · applied to ${baseName(x.path)}` : 'Declined · nothing changed'}</small>
       ) : (
         <div className={p('row g8')}>
           <Btn kind="gold sm grow" disabled={busy} onClick={onYes}>

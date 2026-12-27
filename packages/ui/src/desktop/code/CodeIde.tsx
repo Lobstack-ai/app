@@ -6,7 +6,7 @@ import { runMenuCommand } from '../../lib/menuCommands.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { useShown } from '../web/useWeb.js';
 import { CodingLogo } from '../ModelPicker.js';
-import { modelFor, modelOf, planWords, useModels } from '../models.js';
+import { planWords, useModels } from '../models.js';
 import { G, p } from '../p.js';
 import { Btn, Pop, WindowKeys, stage, type MenuRow } from '../parts.js';
 import { lettersOf } from '../shell/Launch.js';
@@ -697,7 +697,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     el.addEventListener('pointerup', up);
   };
   const sash = (which: 'sideW' | 'chatW' | 'panelH', data: string, label: string): JSX.Element => (
-    <div className={p('vsash', which === 'panelH' ? 'h' : 'v')} data-vsash={data} role="separator" aria-label={label} aria-orientation={which === 'panelH' ? 'horizontal' : 'vertical'} onPointerDown={drag(which)} onDoubleClick={() => setLook({ [which]: WIDTHS[which] })} />
+    <div className={which === 'panelH' ? p('vsash h') : p('vsash v')} data-vsash={data} role="separator" aria-label={label} aria-orientation={which === 'panelH' ? 'horizontal' : 'vertical'} onPointerDown={drag(which)} onDoubleClick={() => setLook({ [which]: WIDTHS[which] })} />
   );
 
   /* The right-click menu in the editor, in the design's own menu. */
@@ -783,13 +783,14 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
       <G d={d} s={15} />
     </button>
   );
-  const agentModel = models && coder.bot ? modelOf(models, modelFor(models, coder.bot.id)).name : null;
   const wrong = s.problem ?? trouble;
   const away = state.status !== 'open' && s.root !== null;
 
+  const sideRight = look.sidePos === 'right';
+  const chatLeft = look.agentPos === 'left';
   return (
     <div
-      className={p('wfull lobapp ide vsc', THEMES[look.theme], look.sidePos === 'right' && 'cz-side-right', look.act === 'hidden' && 'cz-act-hidden', zen && 'cz-zen', look.mini && 'cz-mini', !look.crumbs && 'cz-nocrumbs', look.agentPos === 'left' && 'cz-agent-left')}
+      className={p('wfull lobapp ide vsc', THEMES[look.theme], sideRight && 'cz-side-right', look.act === 'hidden' && 'cz-act-hidden', zen && 'cz-zen', !look.crumbs && 'cz-nocrumbs', chatLeft && 'cz-agent-left')}
       ref={root}
       style={{ '--ide-fs': `${look.fs}px`, '--ide-lh': `${lineHeight(look)}px`, '--vside': `${look.sideW}px`, '--vchat': `${look.chatW}px`, '--vpanel': `${look.panelH}px` } as React.CSSProperties}
     >
@@ -1108,7 +1109,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
         <button type="button" className={p('ist-b')} title="Chat" onClick={() => showChat(!chat)}>
           <CodingLogo agent={coder.agent} size={12} />
           {coder.agent.name}
-          {agentModel ? ` · ${agentModel.replace('Claude ', '')}` : ''}
+          {coder.modelName ? ` · ${coder.modelName.replace('Claude ', '')}` : ''}
         </button>
         <button type="button" className={p('ist-b')} title="Notifications" aria-label="Notifications" aria-haspopup="menu" onClick={drop('bell', bellRows)}>
           <G d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4" s={12} />

@@ -178,6 +178,12 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     // `open` changes with the screen's size, which is not somewhere to go.
   }, [ready, state.view, storeApps]);
 
+  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  const wanted = useGoApp();
+  useEffect(() => {
+    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
+  }, [ready, wanted, open]);
+
   /* The Store opened over a page is the Store's window here. */
   useEffect(() => {
     const { view, apps } = actions.store.getSnapshot();
@@ -811,7 +817,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
     case 'viewer4':
       return <ViewerApp win={app} front={front} />;
     case 'terminal':
-      return <TerminalApp />;
+      return <TerminalApp front={front} />;
     case 'review':
       return <ReviewApp front={front} />;
   }
