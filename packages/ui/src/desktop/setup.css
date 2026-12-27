@@ -66,7 +66,7 @@
 /* The bar follows the start itself, not a clock. */
 .os-bt i {
   animation: none;
-  transition: transform 0.6s var(--ease);
+  transition: transform var(--dur-slow) var(--ease);
 }
 
 .os-said {

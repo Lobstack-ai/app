@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { pickTeam, type StartJob } from '../components/Welcome.js';
+import { pickTeam, type StartJob } from '../lib/firstPick.js';
 import { topJobs } from '../lib/starterJobs.js';
 import { Btn } from './parts.js';
 import { Ic, m } from './m.js';

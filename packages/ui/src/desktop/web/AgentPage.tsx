@@ -171,7 +171,7 @@ export function AgentPage({ web, bot, bar, site, onSite, onTitle, onStop, menuAt
         back={mine}
         forward={mine}
         reload={mine}
-        onStep={(how) => live.send({ kind: 'history', action: how })}
+        onStep={(how) => how !== 'stop' && live.send({ kind: 'history', action: how })}
         address={
           <Address
             url={live.url}

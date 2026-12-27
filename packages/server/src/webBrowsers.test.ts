@@ -123,6 +123,27 @@ describe('addresses', () => {
   });
 });
 
+describe('bookmarks from another browser', () => {
+  it('go into a profile nobody has opened yet, once each, and stay there', async () => {
+    const dir = temp();
+    const webs = new WebBrowsers({ dataDir: dir });
+    webs.addMarks([
+      { name: 'Lily bulbs', url: 'https://lily.example/' },
+      { name: '', url: 'https://shop.example/a' },
+      { name: 'Again', url: 'https://lily.example/' },
+      { name: 'Bad', url: 'javascript:alert(1)' },
+    ]);
+    const marks = webs.of().state().marks;
+    expect(marks.map((m) => [m.name, m.url])).toEqual([['Lily bulbs', 'https://lily.example/'], ['shop.example', 'https://shop.example/a']]);
+    await webs.close();
+    const again = new WebBrowsers({ dataDir: dir });
+    expect(again.of().state().marks).toEqual(marks);
+    again.use('Personal');
+    expect(again.of().state().marks).toEqual([]);
+    await again.close();
+  });
+});
+
 const HAS = launchTargets().some((t) => t.kind === 'executable');
 describe.skipIf(!HAS)('the person’s browsers', { timeout: 120_000 }, () => {
   it('offers a login on its own form, types it, and offers to save a new one only once it worked', async () => {
@@ -214,6 +235,11 @@ describe.skipIf(!HAS)('the person’s browsers', { timeout: 120_000 }, () => {
       await until(w, (x) => front(x).results?.state === 'ok', 'goes back to the list');
       await w.go(id, 'nothing at all');
       await until(w, (x) => front(x).results?.state === 'none', 'finds nothing');
+
+      await w.go(id, `${base}/home`);
+      await until(w, (x) => front(x).title === 'Welcome' && !front(x).loading, 'opens a page to print');
+      const paper = await webs.paper(id);
+      expect([paper.name, paper.pdf.subarray(0, 5).toString()]).toEqual(['Welcome', '%PDF-']);
 
       await w.go(id, `${base}/tracked`);
       await until(w, (x) => x.stopped > 0, 'stops a tracker');

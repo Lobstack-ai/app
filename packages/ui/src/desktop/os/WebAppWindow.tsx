@@ -5,6 +5,7 @@ import { isMacPlatform } from '../../lib/shortcuts.js';
 import { G, p } from '../p.js';
 import { Btn, Grow, Nothing, Pop, stage, Sure, WindowKeys, type MenuRow } from '../parts.js';
 import { browserKey, desktopKey, type WebDo } from '../web/keys.js';
+import { usePrints } from '../printOf.js';
 import { OwnPage, pageDoes } from '../web/OwnPage.js';
 import { FindBar } from '../web/Past.js';
 import { SiteTile } from '../web/sites.js';
@@ -55,6 +56,7 @@ function Running({ app, front }: { app: WebApp; front: boolean }): JSX.Element {
   const s = web.state;
   const tab = s?.tabs.find((t) => t.id === s.active);
   const mac = isMacPlatform();
+  usePrints('ext', () => (tab?.url && !tab.error ? { name: tab.title || app.name, tab: tab.id } : null));
 
   const run = (what: WebDo): void => {
     if (!tab) return;
