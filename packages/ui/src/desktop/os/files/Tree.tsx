@@ -63,7 +63,7 @@ export function Branch({ place, depth, does, bare = false }: { place: Place; dep
           {none ? null : <G i={open ? 'chevd2' : 'chevr'} s={12} />}
         </button>
         <button type="button" className={p('ftn')} {...(path ? { title: path } : {})} aria-current={on ? 'page' : undefined} onClick={() => does.go(place)} onContextMenu={(e) => does.menu(place, e)} {...does.drop(place)} {...does.hold(place, name)}>
-          {bot ? null : <G i={place === AGENTS ? 'folder' : (icon ?? 'folder')} s={16} {...(icon && place !== AGENTS ? { c: 'var(--t2)' } : {})} />}
+          {bot ? null : <G i={place === AGENTS ? 'folder' : (icon ?? 'folder')} s={16} {...(icon || place === AGENTS ? { c: 'var(--t2)' } : {})} />}
           <span className={p('clip grow')}>{name}</span>
           {bot ? <BotSigil id={bot} name={name} size={16} /> : system ? <G i="lock" s={11} c="var(--t3)" /> : drive?.free != null ? <small className={p('muted')}>{sizeWord(drive.free)}</small> : null}
         </button>

@@ -211,8 +211,8 @@ export function Details({ row, place, world: w, grants, locked, over, does }: { 
   const type = folder ? 'Folder' : row.app ? 'App' : row.table ? 'Table' : k?.artifact.kind === 'app' ? 'Small app' : typeWord(row.name);
   return (
     <aside className={p('fprev', over && 'over')} aria-label={row.name}>
-      {!folder && (e || k) && k?.artifact.kind !== 'app' ? (
-        <Preview file={e ? { path: e.path, name: e.name, size: e.size, modifiedAt: e.modifiedAt } : (shownOf(k!.artifact) as never)} />
+      {!folder && (e || k || row.trash) && k?.artifact.kind !== 'app' ? (
+        <Preview file={row.trash ? { path: row.trash.from, name: row.name, size: row.trash.size, modifiedAt: row.trash.at, trash: row.trash.id } : e ? { path: e.path, name: e.name, size: e.size, modifiedAt: e.modifiedAt } : (shownOf(k!.artifact) as never)} />
       ) : (
         <div className={p('fthumb')}>{row.bot ? <BotSigil id={row.bot} name={row.name} size={64} /> : <G i={row.own ?? row.i} s={64} w={1.2} {...(row.folder && !row.own ? {} : { c: 'var(--t2)' })} />}</div>
       )}

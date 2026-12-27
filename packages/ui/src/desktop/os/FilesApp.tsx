@@ -493,7 +493,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
           </>
         ) : null}
         <div style={{ marginTop: 'auto' }}>
-          <Nav i="trash" on={trash} end={n > 0 ? <b className={p('num')} style={{ fontWeight: 400, color: 'var(--t3)' }}>{n}</b> : null} onClick={() => go(TRASH)} {...drops(TRASH)} data-over={over === TRASH || undefined}>
+          <Nav i="trash" on={trash} end={n > 0 ? <b className={p('num')} style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--t3)' }}>{n}</b> : null} onClick={() => go(TRASH)} {...drops(TRASH)} data-over={over === TRASH || undefined}>
             <span>Trash</span>
           </Nav>
         </div>

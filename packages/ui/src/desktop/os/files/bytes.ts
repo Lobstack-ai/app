@@ -37,7 +37,8 @@ export async function readFile(actions: Actions, file: DiskFile | KeptFile, o: {
   if (!isDisk(file)) return { bytes: await attachmentBytes(file.sha256), modifiedAt: null };
   const known = file.modifiedAt && !o.fresh ? kept.get(`${file.path}\0${file.modifiedAt}`) : undefined;
   if (known) return known;
-  let first = await actions.transport.request('files.read', { path: file.path });
+  const ask = { path: file.path, ...(file.trash ? { trash: file.trash } : {}) };
+  let first = await actions.transport.request('files.read', ask);
   if (first.size > (o.most ?? MOST)) throw new TooBig();
   let bytes = new Uint8Array(first.size);
   let at = 0;
@@ -45,7 +46,7 @@ export async function readFile(actions: Actions, file: DiskFile | KeptFile, o: {
     const piece = pieceOf(part.base64);
     if (part.modifiedAt !== first.modifiedAt || at + piece.length > bytes.length) {
       /* It changed while it was being read: from the start. */
-      first = part = await actions.transport.request('files.read', { path: file.path });
+      first = part = await actions.transport.request('files.read', ask);
       bytes = new Uint8Array(first.size);
       at = 0;
       continue;
@@ -54,7 +55,7 @@ export async function readFile(actions: Actions, file: DiskFile | KeptFile, o: {
     at += piece.length;
     if (part.next === null || o.live?.() === false) break;
     o.onPart?.(at / first.size);
-    part = await actions.transport.request('files.read', { path: file.path, offset: part.next });
+    part = await actions.transport.request('files.read', { ...ask, offset: part.next });
   }
   const got = { bytes, modifiedAt: first.modifiedAt };
   remember(`${file.path}\0${first.modifiedAt}`, got);
