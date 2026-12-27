@@ -19,7 +19,7 @@ import {
   type PresenceState,
   type SpendSummary,
 } from '@harness/core';
-import { applyPragmas, ensureMemoryColumns, migrate, MEMORY_DDL } from './schema.js';
+import { applyPragmas, ensureMemoryColumns, copyBefore, migrate, MEMORY_DDL } from './schema.js';
 import { makeApprovalRepo } from './repos/approvals.js';
 import { makeArtifactRepo } from './repos/artifacts.js';
 import { makeTableRepo } from './repos/tables.js';
@@ -176,6 +176,7 @@ export function accountSyncStore(store: Store): AccountSyncStoreHandle {
 export function openStore(opts: OpenStoreOptions): Store {
   const db = new Database(opts.file);
   applyPragmas(db);
+  copyBefore(db, opts.file);
   const applied = migrate(db);
 
   const workspaceId = ensureWorkspace(db, opts.workspaceName ?? 'Workspace');

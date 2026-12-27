@@ -7,6 +7,8 @@
  * ships a bad migration fixes it with another migration, not a rollback.
  */
 
+import { chmodSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DEFAULT_SHELL_NETWORK_ALLOW, normalizeBotRuntime, UNTRUSTED_LOCAL_TOOLS, type ModelPolicy } from '@harness/core';
 import type { Database } from 'better-sqlite3';
 import { backfillMemory } from './repos/memory.js';
@@ -2357,6 +2359,36 @@ export function currentVersion(db: Database): number {
     | { v: number | null }
     | undefined;
   return row?.v ?? 0;
+}
+
+/** How long the copy made before an upgrade is kept. Short: what a person deletes should not live on in it. */
+const COPY_DAYS = 7;
+
+/**
+ * Before an upgrade changes a file that has something in it, a copy goes
+ * beside it (`harness.db.before-66`). The upgrade is one transaction, so this
+ * is not for a failed one: it is the way back to the version before. A disk
+ * too full for a copy does not stop the app from opening.
+ */
+export function copyBefore(db: Database, file: string, migrations: Migration[] = MIGRATIONS, now = Date.now()): string | null {
+  if (file === ':memory:' || file === '') return null;
+  const name = `${basename(file)}.before-`;
+  for (const old of readdirSync(dirname(file)).filter((x) => x.startsWith(name) && /^\d+$/.test(x.slice(name.length)))) {
+    const at = join(dirname(file), old);
+    if (now - statSync(at).mtimeMs > COPY_DAYS * 86_400_000) rmSync(at, { force: true });
+  }
+  const from = currentVersion(db);
+  const to = Math.max(...migrations.map((m) => m.version));
+  if (from === 0 || from >= to) return null;
+  const copy = `${file}.before-${to}`;
+  if (existsSync(copy)) return copy;
+  try {
+    db.prepare('VACUUM INTO ?').run(copy);
+    chmodSync(copy, 0o600);
+    return copy;
+  } catch {
+    return null;
+  }
 }
 
 /**
