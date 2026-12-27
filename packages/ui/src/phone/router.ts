@@ -1,87 +1,90 @@
 /**
- * Where the phone is, in the address's hash: `#/home`, `#/thread/th_1`.
+ * Where the paired phone is, in the address's hash: `#/today`, `#/thread/th_1`.
  *
- * The hash rather than the store's `view`, because the desktop's views are a
- * desktop's (a rail, a drawer, a canvas) and the phone's are a stack of
- * screens with tabs. The hash also makes every screen reachable by address,
- * which is how the screenshots are taken and how a notification will open
- * one later (N3).
+ * The hash rather than the store's `view`, because the phone's screens are a
+ * stack under four tabs. It also makes every screen reachable by address,
+ * which is how the pictures are taken and how a notification will open one
+ * later (N3). The names the phone used before the approved design still land:
+ * `#/home`, `#/approvals` and `#/devices` are Today, Today and Computers.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { queueComposerFill } from '../lib/composerFill.js';
+import type { At, Nav, Over } from '../mobile/nav.js';
+import { useActions } from '../state/app.js';
 
-export type Route =
-  | { name: 'login' }
-  | { name: 'home' }
-  | { name: 'thread'; id: string; sheet?: 'who' }
-  | { name: 'approvals' }
-  | { name: 'approval'; id: string }
-  | { name: 'receipt'; id: string }
-  | { name: 'lock' }
-  | { name: 'agents' }
-  | { name: 'library' }
-  | { name: 'devices' };
+export type Route = Exclude<At, { name: 'older' }> | Over | { name: 'login' } | { name: 'lock' };
 
-/** The four screens with a tab. The rest are pushed on top of one. */
-export const TABS = ['home', 'approvals', 'agents', 'library'] as const;
-export type TabName = (typeof TABS)[number];
-
-const SIMPLE = new Set<Route['name']>(['login', 'home', 'approvals', 'lock', 'agents', 'library', 'devices']);
+const PLAIN = new Set(['today', 'agents', 'receipts', 'computers', 'store', 'wallet', 'new', 'login', 'lock']);
+const OLD: Record<string, Route> = { home: { name: 'today' }, approvals: { name: 'today' }, library: { name: 'today' }, devices: { name: 'computers' } };
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const [name, id, sheet] = parts;
-  if (name === 'thread' && id) return sheet === 'who' ? { name, id, sheet } : { name, id };
-  if ((name === 'approval' || name === 'receipt') && id) return { name, id };
-  if (name && SIMPLE.has(name as Route['name'])) return { name } as Route;
-  return { name: 'login' };
+  const [name, id] = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  if (name && id) {
+    if (name === 'thread') return { name: 'chat', id };
+    if (name === 'agent' || name === 'approval' || name === 'receipt') return { name, id };
+  }
+  if (name && PLAIN.has(name)) return { name } as Route;
+  return (name && OLD[name]) || { name: 'login' };
 }
 
 export function href(route: Route): string {
-  if (!('id' in route)) return `#/${route.name}`;
-  const sheet = route.name === 'thread' && route.sheet ? `/${route.sheet}` : '';
-  return `#/${route.name}/${encodeURIComponent(route.id)}${sheet}`;
+  const name = route.name === 'chat' ? 'thread' : route.name;
+  return 'id' in route ? `#/${name}/${encodeURIComponent(route.id)}` : `#/${name}`;
 }
 
 export function go(route: Route): void {
   globalThis.location.hash = href(route);
 }
 
-/** Back: the browser's history when there is some, else the tab the screen sits on. */
-export function back(fallback: Route): void {
-  if (globalThis.history.length > 1) globalThis.history.back();
-  else go(fallback);
-}
-
-/** The tab a screen belongs to, for the tab bar's highlight. Null hides the bar. */
-export function tabOf(route: Route): TabName | null {
-  switch (route.name) {
-    case 'home':
-      return 'home';
-    case 'approvals':
-      return 'approvals';
-    case 'agents':
-      return 'agents';
-    case 'library':
-      return 'library';
-    default:
-      return null;
-  }
-}
+const isOver = (r: Route): r is Over => r.name === 'approval' || r.name === 'receipt' || r.name === 'new';
+/** The screen a sheet lies over when it was opened by its address. */
+const UNDER: Record<Over['name'], At> = { approval: { name: 'today' }, receipt: { name: 'receipts' }, new: { name: 'agents' } };
+const TAB = new Set(['today', 'agents', 'receipts', 'computers']);
+const PARENT = (at: At): At => (at.name === 'chat' || at.name === 'agent' ? { name: 'agents' } : at.name === 'wallet' ? { name: 'today' } : { name: 'computers' });
 
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseRoute(globalThis.location?.hash ?? ''));
   useEffect(() => {
-    let last = parseRoute(globalThis.location.hash);
-    const on = (): void => {
-      const next = parseRoute(globalThis.location.hash);
-      /* A sheet opening or closing over a conversation keeps the conversation where it was. */
-      const sameScreen = next.name === last.name && 'id' in next && 'id' in last && next.id === last.id;
-      last = next;
-      setRoute(next);
-      if (!sameScreen) globalThis.scrollTo?.(0, 0);
-    };
+    const on = (): void => setRoute(parseRoute(globalThis.location.hash));
     globalThis.addEventListener('hashchange', on);
     return () => globalThis.removeEventListener('hashchange', on);
   }, []);
   return route;
+}
+
+/** The phone's own way of moving between its screens (mobile/nav.tsx), kept in the address. */
+export function useHashNav(route: Route): Nav {
+  const actions = useActions();
+  /* The screens behind this one, nearest last. A tab starts again. */
+  const trail = useRef<At[]>([]);
+  const last = useRef<At | null>(null);
+  const over = isOver(route) ? route : null;
+  const at: At = isOver(route) ? (last.current ?? UNDER[route.name]) : route.name === 'login' || route.name === 'lock' ? { name: 'today' } : route;
+  if (!last.current || href(last.current as Route) !== href(at as Route)) {
+    if (trail.current.length > 0 && href(trail.current.at(-1)! as Route) === href(at as Route)) trail.current.pop();
+    else if (last.current) trail.current.push(last.current);
+    if (TAB.has(at.name)) trail.current = [];
+    last.current = at;
+  }
+  const from = trail.current.at(-1) ?? PARENT(at);
+  const to = useCallback((next: At): void => (next.name === 'older' ? undefined : go(next)), []);
+  return useMemo<Nav>(
+    () => ({
+      at,
+      over,
+      from,
+      go: to,
+      open: (o) => go(o),
+      close: () => to(at),
+      back: () => to(from),
+      talk: async (botId, words) => {
+        if (words) queueComposerFill(words);
+        await actions.openBot(botId);
+        const thread = actions.store.getSnapshot().thread;
+        if (thread) go({ name: 'chat', id: thread.id });
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [actions, href(at as Route), over && href(over), from, to],
+  );
 }

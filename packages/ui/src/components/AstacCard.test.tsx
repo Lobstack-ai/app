@@ -5,14 +5,15 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ApprovalInbox } from '../views/ApprovalInbox.js';
-import { ApprovalBody } from '../phone/screens/Approval.js';
+import { ApproveSheet, AskCard } from '../mobile/Approve.js';
+import { MobileProvider, type Nav } from '../mobile/nav.js';
 import { needsFullCard } from './ApprovalCard.js';
 
 const ABOUT = 'Install a new agent, Chaser, built by Ops?\nIt can: read mail; send mail.\nIt asks you first, every time, to: send mail.';
 const PAST = 'Tried on its last 6 runs: 4 would go the same way, 2 would go better.\nOps never saw the newest 2: 1 better, 0 worse, 1 the same, 0 different, 0 can’t be told.\nRun 2 back, better:\n- Wouldn’t ask';
 const ask = (a: Approval, past: string | null): Approval => ({ ...a, id: 'apr_astac', kind: 'setup', intention: 'Change Chaser', target: 'install_astac_program:Chaser', detail: astacCardText([ABOUT], past, 'agent Chaser { }'), detailJson: null });
 
-async function shown(past: string | null): Promise<{ inbox: string; phone: string; approval: Approval }> {
+async function shown(past: string | null): Promise<{ inbox: string; phone: string; chat: string; approval: Approval }> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
@@ -20,7 +21,10 @@ async function shown(past: string | null): Promise<{ inbox: string; phone: strin
   const approval = ask(store.getSnapshot().pendingApprovals[0]!, past);
   store.set({ view: { kind: 'approvals' }, pendingApprovals: [approval] });
   const draw = (el: JSX.Element): string => renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{el}</RuntimeProvider>);
-  return { inbox: draw(<ApprovalInbox />), phone: draw(<ApprovalBody approval={approval} />), approval };
+  const none = (): void => undefined;
+  const nav: Nav = { at: { name: 'today' }, over: null, from: { name: 'agents' }, go: none, open: none, close: none, back: none, talk: async () => undefined };
+  const onPhone = (el: JSX.Element): string => draw(<MobileProvider nav={nav} extras={{ phone: true }}>{el}</MobileProvider>);
+  return { inbox: draw(<ApprovalInbox />), phone: onPhone(<ApproveSheet approvalId={approval.id} />), chat: onPhone(<AskCard approval={approval} />), approval };
 }
 
 describe('a request to install an Astac agent', () => {
@@ -35,6 +39,13 @@ describe('a request to install an Astac agent', () => {
       expect(html).not.toContain('install_astac_program');
       expect(html).not.toContain('On past runs');
     }
+  });
+
+  it('opens the whole of it from a conversation on the phone, and takes no yes there', async () => {
+    const { chat, phone } = await shown(null);
+    expect(chat).toContain('See All of It');
+    expect(chat).not.toMatch(/>Approve</);
+    expect(phone).toMatch(/>Approve</);
   });
 
   it('shows how it would have done, the runs its author never saw, and a way to what would change', async () => {

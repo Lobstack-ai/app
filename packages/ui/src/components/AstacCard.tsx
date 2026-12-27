@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { readAstacCard } from '@harness/core';
 import { ChevronRight } from './Icon.js';
+import './approval.css';
 
 /**
  * A request to install an Astac agent, or a new version of one: what it can do

@@ -9,7 +9,7 @@ import { finishedBy } from './os/HomePage.js';
 import { byDay } from './os/ReceiptsPage.js';
 import { sorted, whenChanged } from './os/FilesApp.js';
 import { usdOf } from './os/WalletApp.js';
-import { wantsDesktop } from './useDesktop.js';
+import { layoutFor, wantsDesktop } from './useDesktop.js';
 
 const run = (botId: string, title: string, status = 'done'): RunSummary => ({ run: { id: `${botId}-${title}`, botId, prompt: '', status }, threadTitle: title }) as unknown as RunSummary;
 
@@ -40,6 +40,14 @@ describe('one home for each job', () => {
     expect(next.work.view).toBe(spend);
     expect(next.lobstack).toBe(FIRST_PLACES.lobstack);
     expect(movePlace(next, { view: spend, apps: null })).toBe(next);
+  });
+
+  it('shows the phone’s screens when there is no room for windows, and one page only when asked', () => {
+    expect(layoutFor(1440, '')).toBe('windows');
+    expect(layoutFor(390, '')).toBe('phone');
+    expect(layoutFor(899, '?fixtures=1')).toBe('phone');
+    expect(layoutFor(390, '?layout=page')).toBe('page');
+    expect(layoutFor(1440, '?layout=page')).toBe('page');
   });
 
   it('is a desktop from 900 wide, and one page when asked', () => {

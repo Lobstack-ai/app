@@ -19,6 +19,9 @@ import type { Glyph } from '../glyphs.js';
 import { AppIcon, G, p } from '../p.js';
 import { Btn, Link, Older, Side, Toggle, Two } from '../parts.js';
 import { lettersOf } from '../shell/Launch.js';
+import { useMachine } from '../machine.js';
+import { Locking, Network, SoundAndDisplay } from './settings/Computer.js';
+import { PrivacyReport } from './settings/PrivacyReport.js';
 import { useOnline } from '../shell/Bar.js';
 import { setWall, useWall, WALLS } from '../wall.js';
 
@@ -45,7 +48,7 @@ const BODY = 'M12 4.5a1.5 1.5 0 1 1 0-.01M5 8.5l7 1.5 7-1.5M12 10v4.5M9 21l3-6.5
 const PARTS: readonly Part[] = [
   { id: 'home', name: 'Home', d: HOME, words: '' },
   { id: 'system', name: 'System', i: 'desk', words: 'notifications sound badge conversations history past runs export advanced labs data where it runs company name' },
-  { id: 'devices', name: 'Bluetooth and Devices', i: 'bt', words: 'phone computer pair telegram approvals' },
+  { id: 'devices', name: 'Bluetooth and Devices', i: 'bt', words: 'phone computer pair telegram approvals console agent activity' },
   { id: 'network', name: 'Network and Internet', i: 'wifi', words: 'connection online offline' },
   { id: 'personalization', name: 'Personalization', d: PALETTE, words: 'theme light dark wallpaper color' },
   { id: 'accounts', name: 'Accounts', i: 'user', words: 'log in log out profile people team sharing' },
@@ -58,7 +61,7 @@ const PARTS: readonly Part[] = [
 ];
 
 /** A page inside a part, for the parts that are lists. */
-type Page = 'notifications' | 'conversations' | 'company' | 'advanced' | 'permissions' | 'memory' | 'vault' | 'team';
+type Page = 'notifications' | 'conversations' | 'company' | 'advanced' | 'permissions' | 'memory' | 'vault' | 'team' | 'report' | 'screen';
 const PAGE_OF: Record<Page, { part: PartId; name: string }> = {
   notifications: { part: 'system', name: 'Notifications' },
   conversations: { part: 'system', name: 'Conversations' },
@@ -68,6 +71,8 @@ const PAGE_OF: Record<Page, { part: PartId; name: string }> = {
   memory: { part: 'privacy', name: 'What Agents Remember' },
   vault: { part: 'privacy', name: 'Passwords and Cards' },
   team: { part: 'accounts', name: 'People and Sharing' },
+  report: { part: 'privacy', name: 'Privacy Report' },
+  screen: { part: 'system', name: 'Sound and Display' },
 };
 
 /** Where an older link to Settings lands. Every section has one place. */
@@ -81,6 +86,14 @@ export const PLACE_OF: Record<SettingsSection, { part: PartId; page?: Page }> = 
   sharing: { part: 'accounts', page: 'team' },
   advanced: { part: 'system', page: 'advanced' },
   about: { part: 'update' },
+};
+
+/** Places inside General that have a page of their own here. */
+const GENERAL: Record<string, { part: PartId; page?: Page } | undefined> = {
+  account: { part: 'accounts' },
+  notifications: { part: 'system', page: 'notifications' },
+  network: { part: 'network' },
+  report: { part: 'privacy', page: 'report' },
 };
 
 const Section = ({ id }: { id: SettingsSection }): JSX.Element => (
@@ -99,7 +112,7 @@ export function SettingsApp({ front: _front }: { front: boolean }): JSX.Element 
   const name = account?.name || account?.email || state.workspace?.name?.trim() || 'This Computer';
 
   useEffect(() => {
-    if (open) setAt(open.section === 'general' && open.anchor === 'account' ? { part: 'accounts' } : open.section === 'general' && open.anchor === 'notifications' ? { part: 'system', page: 'notifications' } : PLACE_OF[open.section]);
+    if (open) setAt((open.section === 'general' && open.anchor ? GENERAL[open.anchor] : undefined) ?? PLACE_OF[open.section]);
   }, [open]);
   useLayoutEffect(() => {
     const target = open?.anchor ? main.current?.querySelector(`#sx-${CSS.escape(open.anchor)}`) : null;
@@ -194,6 +207,10 @@ function PageView({ page }: { page: Page }): JSX.Element {
       );
     case 'team':
       return <Section id="sharing" />;
+    case 'report':
+      return <PrivacyReport />;
+    case 'screen':
+      return <SoundAndDisplay />;
     default:
       return <Section id={page} />;
   }
@@ -232,12 +249,14 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
   const state = useAppState();
   const actions = useActions();
   const prefs = useNotifyPrefs();
+  const machine = useMachine();
   switch (part) {
     case 'home':
       return <SettingsHome goPart={goPart} />;
     case 'system':
       return (
         <div className={p('sc-list')}>
+          {machine?.sound || machine?.brightness ? <Row i="monitor" name="Sound and Display" note="How loud, and how bright" onClick={go('screen')} /> : null}
           <Row i="desk" name="This Company" note="Its name, and what it is" end={state.workspace?.name} onClick={go('company')} />
           <Row d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" name="Notifications" note="How agents get your attention" end={prefs.on ? 'On' : 'Off'} onClick={go('notifications')} />
           <Row i="chat" name="Conversations" note="How long they and past runs are kept, and taking them with you" onClick={go('conversations')} />
@@ -259,6 +278,7 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
               <LobstackSignIn variant="row" />
             </Group>
           </Older>
+          <Locking />
           <div className={p('sh3')}>Other People</div>
           <div className={p('sc-list')}>
             <Row i="users" name="People and Sharing" note="Your team, and agents to and from a file" onClick={go('team')} />
@@ -301,6 +321,7 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
     case 'privacy':
       return (
         <div className={p('sc-list')}>
+          <Row i="eye" name="Privacy Report" note="What agents saw today, and what left this computer" onClick={go('report')} />
           <Row i="shield" name="What Agents Can Do" note="What always asks first, folders, and using this computer" onClick={go('permissions')} />
           <Row i="mem" name="What Agents Remember" note="About you, your business and each agent" onClick={go('memory')} />
           <Row i="key" name="Passwords and Cards" note="Agents use them without seeing them" onClick={go('vault')} />
@@ -462,34 +483,6 @@ function Personalization(): JSX.Element {
       <div className={p('scard')} style={{ padding: 16 }}>
         <Walls now={wall} />
       </div>
-    </>
-  );
-}
-
-function Network(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const online = useOnline();
-  return (
-    <>
-      <div className={p('scard')}>
-        <div className={p('crow')}>
-          <G i={online ? 'wifi' : 'wifioff'} s={20} />
-          <Two grow note={online ? 'Through this computer’s own connection' : 'Agents that use a model on this computer can still work'}>
-            {online ? 'Connected to the internet' : 'Not connected to the internet'}
-          </Two>
-        </div>
-        <div className={p('crow')}>
-          <G i="desk" s={20} />
-          <Two grow note="The part of LobstackOS your agents run in">
-            {state.status === 'open' ? 'Lobstack is running' : state.status === 'failed' ? 'Lobstack isn’t answering' : 'Reconnecting…'}
-          </Two>
-          {state.status === 'open' ? null : <Btn onClick={() => actions.transport.retry()}>Try Again</Btn>}
-        </div>
-      </div>
-      <p className={p('muted s-lead')} style={{ marginTop: 10 }}>
-        Wi-Fi, VPN and other networks are chosen in this computer’s own settings
-      </p>
     </>
   );
 }

@@ -18,9 +18,9 @@ export function p(...names: Array<string | false | null | undefined>): string {
 }
 
 /** One of the design's line icons. */
-export function G({ i, d, s = 16, w = 1.6 }: { i?: Glyph; /** A one-off path, where the design draws its own. */ d?: string; s?: number; w?: number }): JSX.Element {
+export function G({ i, d, s = 16, w = 1.6, c }: { i?: Glyph; /** A one-off path, where the design draws its own. */ d?: string; s?: number; w?: number; /** Its own colour, when it isn't the words'. */ c?: string }): JSX.Element {
   return (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={i === 'folder' ? 'var(--folder, currentColor)' : 'currentColor'} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg width={s} height={s} {...(c ? { style: { color: c } } : {})} viewBox="0 0 24 24" fill="none" stroke={i === 'folder' ? 'var(--folder, currentColor)' : 'currentColor'} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d={i ? GLYPHS[i] : (d ?? '')} />
     </svg>
   );

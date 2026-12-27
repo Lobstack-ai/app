@@ -1,4 +1,4 @@
-import type { FileEntry, FilePlace, FilePreview, FolderListing } from '@harness/core';
+import type { FileEntry, FilePlace, FilePreview, FolderListing, TrashItem } from '@harness/core';
 
 /** A small computer for the demo (`?fixtures=1`): made-up folders that behave like the real service (server rpcFiles.ts). */
 
@@ -62,6 +62,9 @@ function moveTo(from: string, to: string): { path: string } {
   return { path: to };
 }
 
+let seq = 0;
+const bin: { item: TrashItem; held: (readonly [string, NonNullable<ReturnType<typeof disk.get>>])[] }[] = [];
+
 export function demoFiles(method: string, p: Record<string, string>): unknown {
   const path = p['path'] ?? '';
   switch (method) {
@@ -87,6 +90,32 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
       if (disk.has(made)) throw new Error(`There is already something called ${p['name']} there.`);
       folder(made, 0);
       return { path: made };
+    }
+    case 'files.trash': {
+      const id = `t${(seq += 1)}`;
+      const t = disk.get(path);
+      if (!t) throw new Error('That is not there any more.');
+      const held = [...disk.keys()].filter((k) => k === path || k.startsWith(`${path}\\`)).map((k) => [k, disk.get(k)!] as const);
+      for (const [k] of held) disk.delete(k);
+      bin.unshift({ item: { id, name: nameOf(path), from: path, kind: t.size === null ? 'folder' : 'file', size: held.reduce((n, [, x]) => n + (x.size ?? 0), 0), at: new Date().toISOString() }, held });
+      return { id };
+    }
+    case 'trash.list':
+      return { items: bin.map((b) => b.item) };
+    case 'trash.restore': {
+      const ids = p['ids'] as unknown as string[];
+      const back = bin.filter((b) => ids.includes(b.item.id));
+      for (const b of back) {
+        for (const [k, t] of b.held) disk.set(k, t);
+        bin.splice(bin.indexOf(b), 1);
+      }
+      return { restored: back.map((b) => ({ id: b.item.id, path: b.item.from })), failed: [] };
+    }
+    case 'trash.empty': {
+      const ids = p['ids'] as unknown as string[] | undefined;
+      const gone = bin.filter((b) => !ids || ids.includes(b.item.id));
+      for (const b of gone) bin.splice(bin.indexOf(b), 1);
+      return { removed: gone.length };
     }
     case 'files.rename':
       return moveTo(path, join(parentOf(path)!, p['name']!));

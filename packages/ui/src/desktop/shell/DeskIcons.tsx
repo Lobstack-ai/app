@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FileEntry } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { deskApp } from '../apps.js';
-import { useFilesChanged } from '../filesAt.js';
+import { filesAt, useFilesChanged } from '../filesAt.js';
+import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
 import type { AppId } from '../windows.js';
 
@@ -34,6 +35,7 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
   const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
+  const trash = useTrash();
 
   useEffect(() => {
     let live = true;
@@ -74,6 +76,10 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
   const icons: Icon[] = [
     app('computer', state.workspace?.name?.trim() || 'This Computer', '/desktop/computer.webp', () => (root ? onFolder(root) : onApp('files'))),
     ...(home ? [app('home', 'Home', '/desktop/home.webp', () => onFolder(home))] : []),
+    ...(trash ? [app('trash', 'Trash', '/desktop/trash.webp', () => {
+      filesAt.trash();
+      onApp('files');
+    })] : []),
     ...(['code', 'store'] as const).map((id) => app(id, deskApp(id).name, deskApp(id).icon, () => onApp(id))),
     ...(desktop?.entries ?? []).map((e) => ({
       id: e.path,
@@ -120,6 +126,10 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
         setPicked(new Set([to.id]));
         box.current?.querySelectorAll<HTMLButtonElement>('button')[icons.indexOf(to)]?.focus();
       }
+    } else if (e.key === 'Delete') {
+      /* Only files. This computer, Home, Trash and the apps stay. */
+      const files = (desktop?.entries ?? []).filter((x) => picked.has(x.path));
+      if (files.length > 0) void putInTrash(actions, files);
     } else if (e.key === 'Escape') setPicked(new Set());
   };
 

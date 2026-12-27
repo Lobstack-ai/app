@@ -11,7 +11,8 @@
  * owner too, which is how 0.11.3 shipped a terminal nobody could open.
  */
 
-import { ErrorCodes, ProtocolError, type Id, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
+import { ErrorCodes, ProtocolError, type Id, type MethodName, type MethodParams, type MethodResults, type Repo } from '@harness/core';
+import { existsSync } from 'node:fs';
 import type { RpcDeps } from './rpc.js';
 import type { TerminalHub } from './terminal.js';
 import { ensureScratch } from './scratch.js';
@@ -55,11 +56,19 @@ async function workingCopy(deps: RpcDeps, botId: Id, threadId: Id | undefined): 
   return { cwd: ensureScratch(deps.config.workDir, bot.id, threadId), title: bot.name };
 }
 
+/** A project's own folder, or an agent's copy of it from one conversation (Lobstack Code). */
+function projectFolder(deps: RpcDeps, repo: Repo, threadId: Id | undefined): { cwd: string; title: string } {
+  const cwd = threadId ? deps.repos.worktreePath(repo.id, threadId) : deps.repos.gitDirFor(repo.id);
+  return { cwd: existsSync(cwd) ? cwd : '', title: repo.name };
+}
+
 export const terminalHandlers: { [M in Methods]: Handler<M> } = {
   'terminal.open': async (p, deps) => {
     const h = hub(deps);
     if (p.threadId && !deps.store.threads.get(p.threadId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That conversation is not there.');
-    const where = p.botId ? await workingCopy(deps, p.botId, p.threadId) : { cwd: '', title: '' };
+    const repo = p.repoId === undefined ? undefined : deps.store.repos.get(p.repoId);
+    if (p.repoId !== undefined && !repo) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That project is not there.');
+    const where = repo ? projectFolder(deps, repo, p.threadId) : p.botId ? await workingCopy(deps, p.botId, p.threadId) : { cwd: '', title: '' };
     try {
       return h.open({
         cwd: where.cwd || null,

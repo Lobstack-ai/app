@@ -43,7 +43,17 @@ export function makeUsageRepo(db: Database): UsageRepo {
     'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM model_call WHERE bot_id = ? AND source = ? AND created_at >= ?',
   );
 
+  const elsewhere = db.prepare(
+    `SELECT bot_id, run_id, model, COUNT(*) AS requests, SUM(tokens_in) AS tokens_in, MAX(created_at) AS at
+       FROM model_call WHERE created_at >= ? AND cost_basis <> 'local'
+      GROUP BY bot_id, run_id, model ORDER BY at DESC`,
+  );
+
   return {
+    elsewhereSince(sinceIso) {
+      const rows = elsewhere.all(sinceIso) as { bot_id: string | null; run_id: string | null; model: string; requests: number; tokens_in: number; at: string }[];
+      return rows.map((r) => ({ botId: r.bot_id, runId: r.run_id, model: r.model, requests: r.requests, tokensIn: r.tokens_in, at: r.at }));
+    },
     sideCostSince(botId, source, sinceIso) {
       if (typeof source === 'string') return (sideCostStmt.get(botId, source, sinceIso) as { usd: number }).usd;
       if (source.length === 0) return 0;

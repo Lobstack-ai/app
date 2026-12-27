@@ -86,6 +86,16 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
+import type { TrashItem } from './trash.js';
+import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
+import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
+import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
+import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
+import type {
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+} from './workspaceCode.js';
+import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -187,7 +197,8 @@ import type {
  * `local.start`, `local.stop`): the llama-server the local engine runs on.
  *
  * 22: LobstackOS's Files (`files.places`, `files.list`, `files.preview`,
- * `files.newFolder`, `files.rename`, `files.move`). See core files.ts.
+ * `files.newFolder`, `files.rename`, `files.move`). See core files.ts. And its
+ * Mail and Calendar: `mail.*` (core mail.ts) and `calendar.*` (core calendar.ts).
  *
  * 23: runs of Astac agents that are kept (`pastRuns.list`, `pastRuns.clear`).
  *
@@ -1250,7 +1261,7 @@ export interface MethodParams {
 
   /* The integrated terminal (terminal.ts). Owner only: a caller from a shared workspace is refused. */
   /** A shell in the working copy `botId` uses in `threadId`, or at home with neither. */
-  'terminal.open': { botId?: Id; threadId?: Id; cols?: number; rows?: number };
+  'terminal.open': { botId?: Id; threadId?: Id; /** In a project's own folder instead (Lobstack Code). */ repoId?: Id; cols?: number; rows?: number };
   'terminal.input': { terminalId: string; data: string };
   'terminal.resize': { terminalId: string; cols: number; rows: number };
   'terminal.close': { terminalId: string };
@@ -1268,6 +1279,165 @@ export interface MethodParams {
   'files.rename': { path: string; name: string };
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
+  /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  'files.trash': { path: string };
+  'trash.list': Record<string, never>;
+  /** Back where it was, under another name if that one was taken since. */
+  'trash.restore': { ids: string[] };
+  /** Gone for good. `ids` absent: everything in it. */
+  'trash.empty': { ids?: string[] };
+
+  /* This computer's own controls, and the lock screen. Owner only (server/src/rpcComputer.ts). */
+  'machine.state': Record<string, never>;
+  /** Looks around for Wi-Fi: a few seconds. */
+  'machine.networks': Record<string, never>;
+  'machine.join': { ssid: string; password?: string };
+  'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
+  'machine.power': { action: PowerAction };
+  'machine.openSettings': { page: SystemSettingsPage };
+  'lock.state': Record<string, never>;
+  'lock.lock': Record<string, never>;
+  /** With the PIN, or by the computer's own check (Windows Hello). */
+  'lock.unlock': { pin?: string; device?: boolean };
+  /** Make, change or (`null`) remove the PIN. Changing and removing need the one in use. */
+  'lock.setPin': { pin: string | null; current?: string };
+
+  /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */
+  'money.get': Record<string, never>;
+  'money.create': Record<string, never>;
+  /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
+  'money.freeze': { on: boolean; pin?: string };
+  /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
+  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
+  /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
+  'money.send': { id: Id; pin?: string };
+
+  /** What agents saw today and what left this computer, from the receipts (server/src/privacy.ts). */
+  'privacy.report': Record<string, never>;
+  /** Only models on this computer, or any. Owner only. */
+  'privacy.set': { modelsStayHere: boolean };
+
+  /* The Store (server/src/rpcPrivacy.ts). */
+  'store.ratings': Record<string, never>;
+  /** My own stars for one listing. */
+  'store.myRating': { listing: string };
+  /** `null` takes it back. */
+  'store.rate': { listing: string; stars: number | null };
+  /** Library skills whose words this version changed. */
+  'skill.updates': Record<string, never>;
+  /** The library's words, as a new version. The words it had stay in its versions. */
+  'skill.updateFromLibrary': { skillId: Id };
+
+  /* The person's own email, owner only. See server rpcMail.ts. */
+  'mail.accounts': Record<string, never>;
+  /** Log in without keeping anything, to say what is wrong before it is saved. */
+  'mail.test': { account: MailAccountInput };
+  'mail.add': { account: MailAccountInput };
+  /** A new password for an account whose old one stopped working. */
+  'mail.password': { accountId: string; password: string };
+  /** Forget the account and its password here. The mail itself is untouched. */
+  'mail.remove': { accountId: string };
+  'mail.folders': { accountId: string };
+  /** `box` is a MailBoxId, or one of the person's own folders as `folder:<path>`. `query` looks in every box. */
+  'mail.list': { accountId: string; box: string; unread?: boolean; query?: string; before?: string };
+  /** `images`: load pictures from the internet too. */
+  'mail.thread': { accountId: string; id: string; images?: boolean };
+  'mail.read': { accountId: string; ids: string[]; read: boolean };
+  'mail.flag': { accountId: string; ids: string[]; flagged: boolean };
+  /** Never deletes: Trash is a place to move to. `ids` come back as they are after the move, for Undo. */
+  'mail.move': { accountId: string; ids: string[]; to: 'inbox' | 'archive' | 'trash' };
+  'mail.send': { accountId: string; message: MailOutgoing };
+  'mail.draft': { accountId: string; message: MailOutgoing };
+  /** Into the person's Downloads folder, under a name that is safe there. */
+  'mail.saveAttachment': { accountId: string; id: string; part: string };
+
+  /* The person's own calendars, owner only. See server rpcCalendar.ts. */
+  'calendar.list': Record<string, never>;
+  'calendar.events': { from: string; to: string };
+  'calendar.save': { event: CalendarEventInput };
+  'calendar.delete': { id: string; scope: 'this' | 'all' };
+  /** Put back what the last save or delete changed. */
+  'calendar.undo': { token: string };
+  'calendar.add': { name: string; color?: string };
+  'calendar.change': { id: string; name?: string; color?: string; hidden?: boolean };
+  /** One made here goes with its events. A linked one, or an account's, is only forgotten here. */
+  'calendar.remove': { id: string };
+  'calendar.addAccount': { account: CalendarAccountInput };
+  'calendar.removeAccount': { accountId: string };
+  /** A calendar's address (ICS), read only. */
+  'calendar.addLink': { url: string; name?: string };
+  'calendar.refresh': Record<string, never>;
+
+  /* The person's own browser (server/src/webBrowser.ts). Owner only, and never an agent's. */
+  /**
+   * The next thing to draw: answered as soon as there is a newer state than
+   * `rev` or a newer picture than `frame`, or empty after twenty seconds.
+   * `pictures: false` while the window is not on the screen.
+   */
+  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  /** How big the page area is, in the window's pixels, and the screen's scale. */
+  'web.view': WebView;
+  'web.open': { url?: string; behind?: boolean };
+  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': Record<string, never>;
+  /** An address, or words to search for. */
+  'web.go': { id: string; to: string };
+  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': { id: string; zoom: number };
+  'web.input': { id: string; event: WebInput };
+  /** A right-click: the page gets it, and this says what is there. */
+  'web.point': { id: string; x: number; y: number };
+  'web.copy': { id: string; cut?: boolean };
+  /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
+  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': { id: string; url?: string; as?: 'pdf' };
+  'web.download': { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': { q?: string; limit?: number };
+  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  /** A window a page tried to open: open it after all, or leave it closed. */
+  'web.held': { open: boolean };
+  'web.retry': Record<string, never>;
+  /** Which agents have a browser open right now. */
+  'web.agents': Record<string, never>;
+
+  /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
+  'code.open': CodePlace;
+  /** One folder of the project. No path is the top. */
+  'code.list': CodePlace & { path?: string };
+  /** Every file git knows or would, for Go to File. */
+  'code.files': CodePlace;
+  'code.read': CodePlace & { path: string };
+  /** `hash` is what was read, or null for a file that is new. Refused when the file on disk is not that any more, unless `over` says so. */
+  'code.save': CodePlace & { path: string; text: string; hash: string | null; bom?: boolean; over?: boolean };
+  /** Which of these are not what they were, or not there. */
+  'code.stale': CodePlace & { files: CodeStamp[] };
+  'code.make': CodePlace & { path: string; kind: 'file' | 'folder' };
+  'code.move': CodePlace & { path: string; to: string };
+  'code.search': CodePlace & { query: CodeQuery };
+  /** In these files, everywhere the words are. Files open with unsaved work are left out by the window. */
+  'code.replace': CodePlace & { query: CodeQuery; with: string; paths: string[] };
+  'code.status': CodePlace;
+  'code.stage': CodePlace & { paths: string[]; on: boolean };
+  /** Back to the last commit. A file git has never seen is left alone and named. */
+  'code.discard': CodePlace & { paths: string[] };
+  /** The file as it was in the last commit. */
+  'code.before': CodePlace & { path: string };
+  /** What is staged, or with `all` everything that changed. */
+  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
+  'code.uncommit': CodePlace;
+  'code.log': CodePlace & { limit?: number };
+  'code.branches': CodePlace;
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  'code.fetch': CodePlace;
+  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  'code.stopMerge': CodePlace;
+  /** Never forced. */
+  'code.push': CodePlace;
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -1975,6 +2145,106 @@ export interface MethodResults {
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.trash': { id: string };
+  'trash.list': { items: TrashItem[] };
+  'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
+  'trash.empty': { removed: number };
+  'machine.state': ComputerState;
+  'machine.networks': { networks: WifiNetwork[] };
+  'machine.join': { ok: true };
+  'machine.set': { ok: true };
+  'machine.power': { ok: true };
+  'machine.openSettings': { ok: true };
+  'lock.state': LockState;
+  'lock.lock': LockState;
+  'lock.unlock': LockState;
+  'lock.setPin': LockState;
+  'money.get': MyMoneyView;
+  'money.create': MyMoneyView;
+  'money.freeze': { frozen: boolean };
+  'money.plan': MoneyMove;
+  'money.send': MoneyMove;
+  'privacy.report': PrivacyReport;
+  'privacy.set': PrivacyReport;
+  /** `on` false: lobstack.ai has no ratings to give, or can't be reached. */
+  'store.ratings': { on: boolean; ratings: Record<string, StarCounts> };
+  'store.myRating': { stars: number | null };
+  'store.rate': { stars: number | null };
+  'skill.updates': { updates: SkillUpdate[] };
+  'skill.updateFromLibrary': { skill: Skill };
+
+  'mail.accounts': { accounts: MailAccount[] };
+  'mail.test': { ok: true };
+  'mail.add': { account: MailAccount };
+  'mail.password': { account: MailAccount };
+  'mail.remove': { ok: true };
+  'mail.folders': MailFolders;
+  'mail.list': MailPage;
+  'mail.thread': MailThread;
+  'mail.read': { ok: true };
+  'mail.flag': { ok: true };
+  'mail.move': { ids: string[] };
+  'mail.send': { ok: true };
+  'mail.draft': { id: string | null };
+  'mail.saveAttachment': { path: string; name: string };
+
+  'calendar.list': CalendarList;
+  'calendar.events': { events: CalendarEvent[] };
+  'calendar.save': { undo: string };
+  'calendar.delete': { undo: string };
+  'calendar.undo': { ok: true };
+  'calendar.add': CalendarList;
+  'calendar.change': CalendarList;
+  'calendar.remove': CalendarList;
+  'calendar.addAccount': CalendarList;
+  'calendar.removeAccount': CalendarList;
+  'calendar.addLink': CalendarList;
+  'calendar.refresh': CalendarList;
+  'web.next': { state: WebState | null; frame: WebFrame | null };
+  'web.view': { ok: true };
+  'web.open': { id: string };
+  'web.tab': { ok: true };
+  'web.reopen': { ok: true };
+  'web.go': { ok: true };
+  'web.step': { ok: true };
+  'web.zoom': { ok: true };
+  'web.input': { cursor: string | null };
+  'web.point': WebUnder;
+  'web.copy': { text: string };
+  'web.find': { at: number; of: number };
+  'web.answer': { ok: true };
+  'web.save': { path: string | null };
+  'web.download': { ok: true };
+  'web.mark': { ok: true };
+  'web.history': { visits: WebVisit[] };
+  'web.forget': { ok: true };
+  'web.set': { ok: true };
+  'web.held': { ok: true };
+  'web.retry': { ok: true };
+  'web.agents': { open: Id[] };
+  'code.open': CodeRoot;
+  'code.list': { entries: CodeEntry[]; truncated: boolean };
+  'code.files': { files: string[]; truncated: boolean };
+  'code.read': CodeText;
+  'code.save': CodeSaved;
+  'code.stale': { stale: Array<{ path: string; gone: boolean }> };
+  'code.make': { path: string };
+  'code.move': { path: string };
+  'code.search': CodeFound;
+  'code.replace': { files: number; places: number; skipped: string[] };
+  'code.status': CodeStatus;
+  'code.stage': CodeStatus;
+  'code.discard': { status: CodeStatus; left: string[] };
+  'code.before': { text: string | null };
+  'code.commit': CodeStatus;
+  'code.uncommit': { status: CodeStatus; message: string };
+  'code.log': { commits: CodeCommit[] };
+  'code.branches': { branches: CodeBranch[] };
+  'code.switch': CodeStatus;
+  'code.fetch': CodeStatus;
+  'code.pull': { status: CodeStatus; result: CodePulled };
+  'code.stopMerge': CodeStatus;
+  'code.push': CodeStatus;
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -2580,6 +2850,8 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+  /** The lock screen went up or came down, in any window. */
+  'lock.changed': { locked: boolean };
 
   /**
    * The list of workspaces, or what one of them is waiting on, changed.
@@ -2669,6 +2941,12 @@ export interface EventPayloads {
   'credentials.changed': Record<string, never>;
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
+  /**
+   * The person's mail or calendars changed. Nothing in them: every window
+   * hears this, and only the person at this computer may ask what it was.
+   */
+  'mail.changed': { accountId: string };
+  'calendar.changed': Record<string, never>;
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
@@ -2752,6 +3030,8 @@ export const ErrorCodes = {
   FORBIDDEN: 'forbidden',
   /** Git is not installed on the machine the daemon runs on. The message says how to fix it. */
   GIT_MISSING: 'git_missing',
+  /** The lock screen is up. Only its own calls are answered. */
+  LOCKED: 'locked',
   INTERNAL: 'internal',
 } as const;
 

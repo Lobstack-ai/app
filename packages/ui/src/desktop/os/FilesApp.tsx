@@ -6,6 +6,8 @@ import { BotSigil } from '../../components/Sigil.js';
 import { copyText } from '../../lib/clipboard.js';
 import { formatBytes } from '../../lib/format.js';
 import { filesChanged, useFilesAt } from '../filesAt.js';
+import { putInTrash, useTrash } from '../trash.js';
+import { TrashView } from './TrashView.js';
 import type { Glyph } from '../glyphs.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Head, Nav, Nothing, Older, Pop, Side } from '../parts.js';
@@ -13,8 +15,8 @@ import { Body, Btn, Cap, Head, Nav, Nothing, Older, Pop, Side } from '../parts.j
 /**
  * Files: this computer's own folders, and what agents have made.
  *
- * It lists, shows, makes folders, renames and moves. It has no Delete until
- * there is a Trash to put things in: nothing here can lose a file.
+ * It lists, shows, makes folders, renames, moves, and puts things in the
+ * Trash. Only emptying the Trash is for good, and that asks.
  */
 
 const PLACE_ICON: Record<FilePlace['id'], Glyph> = { home: 'home', desktop: 'desk', documents: 'doc', downloads: 'dl', pictures: 'image', computer: 'desk' };
@@ -53,6 +55,8 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
   const asked = useFilesAt();
   const [places, setPlaces] = useState<FilePlace[] | null>(null);
   const [made, setMade] = useState(false);
+  const [trash, setTrash] = useState(false);
+  const trashed = useTrash();
   const [trail, setTrail] = useState<{ list: string[]; at: number }>({ list: [], at: -1 });
   const [folder, setFolder] = useState<FolderListing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -68,6 +72,7 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
 
   const go = useCallback((to: string): void => {
     setMade(false);
+    setTrash(false);
     setPicked(null);
     setQuery('');
     setNaming(null);
@@ -92,7 +97,11 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
   /* Asked from the desktop, or by a link to something an agent made. */
   useEffect(() => {
     if (asked.seq === 0) return;
-    if (asked.made) setMade(true);
+    if (asked.trash) setTrash(true);
+    else if (asked.made) {
+      setTrash(false);
+      setMade(true);
+    }
     else if (asked.path) go(asked.path);
   }, [asked, go]);
   const view = state.view;
@@ -138,6 +147,12 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
   const move = (from: string, to: string): void => {
     if (from !== to) void act(() => actions.transport.request('files.move', { path: from, to }));
   };
+  const bin = async (e: Pick<FileEntry, 'path' | 'name'>): Promise<void> => {
+    if (await putInTrash(actions, [e])) {
+      setPicked(null);
+      await load();
+    }
+  };
   const dropInto = (to: string): Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDrop'> => ({
     onDragOver: (e) => {
       if (e.dataTransfer.types.includes(DRAG)) e.preventDefault();
@@ -177,6 +192,9 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
     } else if (e.key === 'F2' && one) {
       e.preventDefault();
       setNaming({ path: one.path });
+    } else if (e.key === 'Delete' && one) {
+      e.preventDefault();
+      void bin(one);
     } else if (e.key === 'Backspace' && folder?.parent) {
       e.preventDefault();
       go(folder.parent);
@@ -191,18 +209,48 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
       {(places ?? [])
         .filter((x) => x.id !== 'computer')
         .map((x) => (
-          <Nav key={x.id} i={PLACE_ICON[x.id]} on={!made && path === x.path} onClick={() => go(x.path)} {...dropInto(x.path)}>
+          <Nav key={x.id} i={PLACE_ICON[x.id]} on={!made && !trash && path === x.path} onClick={() => go(x.path)} {...dropInto(x.path)}>
             {x.name}
           </Nav>
         ))}
-      <Nav d="M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z" on={made} onClick={() => setMade(true)}>
+      <Nav d="M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z" on={made && !trash} onClick={() => {
+        setTrash(false);
+        setMade(true);
+      }}>
         Made by Agents
       </Nav>
       <Cap>This Computer</Cap>
-      {root ? <Branch path={root.path} name={state.workspace?.name?.trim() || root.name} icon="desk" depth={0} at={made ? null : path} trail={(folder?.trail ?? []).map((t) => t.path)} onGo={go} drop={dropInto} first /> : null}
+      {root ? <Branch path={root.path} name={state.workspace?.name?.trim() || root.name} icon="desk" depth={0} at={made || trash ? null : path} trail={(folder?.trail ?? []).map((t) => t.path)} onGo={go} drop={dropInto} first /> : null}
+      <div style={{ marginTop: 'auto' }}>
+        <Nav
+          i="trash"
+          on={trash}
+          end={trashed && trashed.length > 0 ? <small className={p('muted num')}>{trashed.length}</small> : null}
+          onClick={() => setTrash(true)}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes(DRAG)) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const from = e.dataTransfer.getData(DRAG);
+            if (!from) return;
+            e.preventDefault();
+            void bin({ path: from, name: from.split(/[\\/]/).pop() ?? from });
+          }}
+        >
+          <span className={p('grow')}>Trash</span>
+        </Nav>
+      </div>
     </Side>
   );
 
+  if (trash) {
+    return (
+      <>
+        {side}
+        <TrashView front={front} items={trashed} />
+      </>
+    );
+  }
   if (made) {
     return (
       <>
@@ -363,7 +411,7 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
             ) : null}
             {folder?.truncated ? <p className={p('muted sm pad20')}>This folder has more than can be listed here</p> : null}
           </Body>
-          {one && about ? <Details entry={one} trail={folder?.trail.map((t) => t.name) ?? []} agents={canSee(one.path)} onOpen={() => open(one)} onRename={() => setNaming({ path: one.path })} /> : null}
+          {one && about ? <Details entry={one} trail={folder?.trail.map((t) => t.name) ?? []} agents={canSee(one.path)} onOpen={() => open(one)} onRename={() => setNaming({ path: one.path })} onTrash={() => void bin(one)} /> : null}
         </div>
         <div className={p('fstatus')}>
           <span>
@@ -466,7 +514,7 @@ function NameBox({ start, onDone, onStop }: { start: string; onDone: (name: stri
   );
 }
 
-function Details({ entry, trail, agents, onOpen, onRename }: { entry: FileEntry; trail: readonly string[]; agents: readonly FolderGrant[]; onOpen: () => void; onRename: () => void }): JSX.Element {
+function Details({ entry, trail, agents, onOpen, onRename, onTrash }: { entry: FileEntry; trail: readonly string[]; agents: readonly FolderGrant[]; onOpen: () => void; onRename: () => void; onTrash: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [preview, setPreview] = useState<FilePreview | null>(null);
@@ -508,6 +556,9 @@ function Details({ entry, trail, agents, onOpen, onRename }: { entry: FileEntry;
           </Btn>
         ) : null}
         <Btn onClick={onRename}>Rename</Btn>
+        <Btn kind="icon" aria-label="Move to Trash" title="Move to Trash" onClick={onTrash}>
+          <G i="trash" s={15} />
+        </Btn>
       </div>
       <div className={p('fmeta')}>
         <div className={p('frow')}>

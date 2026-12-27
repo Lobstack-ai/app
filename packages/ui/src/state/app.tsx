@@ -53,6 +53,7 @@ import type {
   InboundAttachment,
 } from '@harness/core';
 import type { Transport } from '../client/transport.js';
+import { RequestError } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
 import { markWelcomed, resolveUiMode, setUiMode } from '../lib/uiMode.js';
@@ -79,8 +80,8 @@ function bootstrapParams(): { timeZone?: string } {
   }
 }
 
-
-const EVENTS: EventName[] = [
+/** What the store hears. Everything its `handle` knows belongs here (store.test.ts). */
+export const EVENTS: readonly EventName[] = [
   'message.created',
   'message.delta',
   'message.updated',
@@ -109,6 +110,10 @@ const EVENTS: EventName[] = [
   'account.changed',
   'notice',
   'share.updated',
+  'lock.changed',
+  'repo.updated',
+  'skill.updated',
+  'skill.removed',
 ];
 
 /* The theme choice and the skin: kept on this device (skins/appearance.ts). */
@@ -192,6 +197,8 @@ export class Actions {
   ) {}
 
   #fail(err: unknown): void {
+    /* Locked while it was asking. The lock screen says so; `boot` asks again when it opens. */
+    if (err instanceof RequestError && err.code === 'locked') return this.store.set({ locked: true });
     const message = err instanceof Error ? err.message : String(err);
     this.store.toast('error', message);
   }
@@ -343,6 +350,7 @@ export class Actions {
     try {
       const was = this.store.getSnapshot().activeWorkspaceId;
       const b = await this.transport.request('system.bootstrap', bootstrapParams());
+      if (this.store.getSnapshot().locked) this.store.set({ locked: false });
 
       /*
        * Is this window talking to a daemon it understands?
@@ -433,6 +441,7 @@ export class Actions {
        * has anything to say, and a toast that disappears after six seconds is
        * not where you put the only explanation there is.
        */
+      if (err instanceof RequestError && err.code === 'locked') return this.store.set({ locked: true, bootError: null });
       this.store.set({ bootError: err instanceof Error ? err.message : String(err) });
       this.#fail(err);
     }

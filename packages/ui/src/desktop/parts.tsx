@@ -202,11 +202,19 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
   useEffect(() => {
     const el = box.current!;
     // Kept on the screen: moved in from the edge it would cross.
-    const r = el.getBoundingClientRect();
+    let r = el.getBoundingClientRect();
     const s = stage().getBoundingClientRect();
+    // A long list (the times of a day) scrolls, and opens at what is chosen.
+    if (r.height > 360) {
+      el.style.maxHeight = '360px';
+      el.style.overflowY = 'auto';
+      r = el.getBoundingClientRect();
+    }
     if (r.right > s.right - 8) el.style.left = `${Math.max(8, s.width - r.width - 8)}px`;
     if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, at.y - r.height)}px`;
-    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const first = el.querySelector<HTMLButtonElement>('button[data-on]:not(:disabled)') ?? el.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    first?.focus();
+    first?.scrollIntoView({ block: 'nearest' });
     const away = (e: PointerEvent): void => {
       if (!el.contains(e.target as Node)) onClose();
     };
@@ -242,6 +250,7 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
             type="button"
             role="menuitem"
             className={p('mitem2')}
+            data-on={r.on || undefined}
             disabled={r.disabled}
             onClick={() => {
               onClose();
@@ -291,6 +300,37 @@ export function Nothing({ i, title, children, action }: { i?: Glyph; title: stri
       <b>{title}</b>
       {children ? <span className={p('muted')}>{children}</span> : null}
       {action}
+    </div>
+  );
+}
+
+/** One question before something that can't be put back, inside its window. */
+export function Sure({ title, yes, onYes, onClose, children }: { title: string; yes: string; onYes: () => void; onClose: () => void; children?: ReactNode }): JSX.Element {
+  return (
+    <div className={p('mr-w')}>
+      <div className={p('st-scrim')} onClick={onClose} />
+      <div
+        className={p('st-sheet')}
+        role="alertdialog"
+        aria-label={title}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          onClose();
+        }}
+      >
+        <b className={p('cx-t')}>{title}</b>
+        {children ? <p className={p('muted')}>{children}</p> : null}
+        <div className={p('row g8')}>
+          <span className={p('grow')} />
+          <Btn onClick={onClose} autoFocus>
+            Cancel
+          </Btn>
+          <Btn kind="white" onClick={onYes}>
+            {yes}
+          </Btn>
+        </div>
+      </div>
     </div>
   );
 }
