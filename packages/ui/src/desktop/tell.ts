@@ -37,7 +37,7 @@ let prefs: TellPrefs = ((): TellPrefs => {
   }
 })();
 export const tellPrefs = (): TellPrefs => prefs;
-export const useTellPrefs = (): TellPrefs => useSyncExternalStore(hear, tellPrefs);
+export const useTellPrefs = (): TellPrefs => useSyncExternalStore(hear, tellPrefs, tellPrefs);
 export function setTellPrefs(change: Partial<TellPrefs>): void {
   prefs = { ...prefs, ...change };
   try {
