@@ -25,7 +25,8 @@ const nets: WifiNetwork[] = [
   { ssid: 'Harbor Street', bars: 2, secure: true, known: false, joined: false },
   { ssid: 'CoffeeLab', bars: 1, secure: false, known: false, joined: false },
 ];
-let pin: string | null = null;
+/* `?pin=273946` starts the sample with one, to see the lock screen as most people do. */
+let pin: string | null = new URLSearchParams(globalThis.location?.search ?? '').get('pin');
 let locked = false;
 let wrong = 0;
 

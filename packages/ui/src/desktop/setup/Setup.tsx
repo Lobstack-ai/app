@@ -7,7 +7,7 @@ import { openUrl } from '../../lib/openUrl.js';
 import { FROM, fromSaid, localDo, moveDo, useLocalOffer, useMove } from '../bring.js';
 import { openSystemSettings, readLock, readMachine, setLock, useLock, useMachine } from '../machine.js';
 import { changeModels, PLANS, planOf, startPlan, useConnecting, useModels } from '../models.js';
-import { Face, paint } from '../os/settings/me.js';
+import { Face, paint, useMe } from '../os/settings/me.js';
 import { PlanSheet } from '../os/settings/PlanSheet.js';
 import { errorText } from '../os/settings/rows.js';
 import { G, p } from '../p.js';
@@ -98,6 +98,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
   const region = regionPrefs.use();
   const told = setupKept.use();
   const me = mePrefs.use();
+  const user = useMe();
   const view = useModels();
   const connecting = useConnecting();
   const offer = useLocalOffer();
@@ -154,7 +155,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
   const online = !offline && (machine?.wifi ? machine.wifi.ssid !== null || globalThis.navigator?.onLine !== false : globalThis.navigator?.onLine !== false);
   const [lang, setLang] = useState(told.speak);
   const place = region.region || ownRegion();
-  const facts = { online, who: told.who, way, asked, found: found.length };
+  const facts = { online, who: told.who, way, asked: asked || !loggedIn, found: found.length };
   const steps = stepsFor(mode, facts);
   const i = Math.min(at, steps.length - 1);
   const step = steps[i]!;
@@ -355,6 +356,9 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
     ...(share ? [['Receipts, without names or amounts', 'Once a week'] as const] : []),
   ];
   const connected = view ? PLANS.filter((w) => planOf(view, w.id)?.by != null) : [];
+  /* A login name is often written small. */
+  const login = here?.user ? here.user[0]!.toUpperCase() + here.user.slice(1) : '';
+  const hi = first(mode === 'forgot' ? user.name : name);
   const localName = offer?.model && (offer.have || offer.getting) ? offer.model.name : null;
 
   const picture = (size: number): ReactNode =>
@@ -952,13 +956,13 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
           {mode === 'person' ? (
             <div className={p('ob-hello')}>
               <Letters name={here?.user ?? '?'} color={1} size={72} />
-              <div className={p('ob-hi still')}>Hi, {here?.user ?? 'there'}</div>
+              <div className={p('ob-hi still')}>Hi{login ? `, ${login}` : ''}</div>
               <p>{here?.before ?? 'Somebody'} set up this computer. Making your login takes about two minutes</p>
               <button type="button" className={p('ob-go')} onClick={() => by(1)}>
                 Get Started
               </button>
               <button type="button" className={p('ob-link')} onClick={() => void actions.transport.request('machine.switchPerson', {}).catch((err: unknown) => actions.store.toast('warn', errorText(err)))}>
-                Not {here?.user ?? 'you'}? Go Back
+                Not {login || 'you'}? Go Back
               </button>
             </div>
           ) : (
@@ -1000,7 +1004,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
           <div className={p('ob-hello')}>
             {mode === 'forgot' ? <Face size={72} /> : picture(72)}
             <div className={p('ob-hi still')} role="heading" aria-level={1}>
-              You’re all set, {first(mode === 'forgot' ? me.name || '' : name) || 'there'}
+              You’re all set{hi ? `, ${hi}` : ''}
             </div>
             <ul className={p('ob-sum2')}>
               {said.map(([t, icon]) => (

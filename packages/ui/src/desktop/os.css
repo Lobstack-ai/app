@@ -1180,15 +1180,6 @@ pre.os-look {
   background: var(--bg);
 }
 
-.os-locked .os-lk-av {
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
-  font-size: 2rem;
-  background: var(--you);
-}
-
 .os-bare {
   display: grid;
   place-items: center;
@@ -1270,7 +1261,7 @@ button.p-prv-row {
 .lobos .p-st-sheet.p-wl-sh > * {
   flex-shrink: 0;
 }
-.lobos .p-st-sheet.p-wl-sh > .p-wl-ft {
+.lobos .p-st-sheet.p-wl-sh:not(.p-ws-sh) > .p-wl-ft {
   position: sticky;
   bottom: -24px;
   margin-bottom: -24px;

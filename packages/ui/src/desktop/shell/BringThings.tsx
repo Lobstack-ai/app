@@ -67,7 +67,11 @@ function Sheet(): JSX.Element {
     globalThis.addEventListener('keydown', esc, true);
     return () => globalThis.removeEventListener('keydown', esc, true);
   }, []);
+  const began = useRef(false);
   useEffect(() => {
+    if (s.step !== 'idle') began.current = true;
+    else if (!began.current) return;
+    else began.current = false;
     if (page === 'run' && s.step === 'done') setPage('done');
     /* The other computer's page was closed for good, or this one lost its network. */
     if ((page === 'code' || page === 'pick' || page === 'run') && s.step === 'idle' && !s.problem) setPage('from');
@@ -102,7 +106,7 @@ function Sheet(): JSX.Element {
         'Move Your Things Here',
         'Nothing is removed from the other computer',
         <div className={p('gl')}>
-          {([['win', 'desk'], ['mac', 'monitor'], ['los', 'box'], ['file', 'doc']] as const).map(([k, i]) => (
+          {([['win', { i: 'desk' }], ['mac', { d: 'M5 5h14v10H5zM3 19h18' }], ['los', { i: 'box' }], ['file', { i: 'doc' }]] as const).map(([k, icon]) => (
             <button
               key={k}
               type="button"
@@ -114,7 +118,7 @@ function Sheet(): JSX.Element {
                 void moveDo(actions, k);
               }}
             >
-              <G i={i} s={20} />
+              <G {...icon} s={20} />
               <span className={p('two grow')}>
                 <span>{k === 'file' ? 'Files You Saved' : FROM[k][0]}</span>
                 <small className={p('muted')}>{k === 'file' ? 'Passwords, bookmarks or a calendar from any browser' : FROM[k][1]}</small>

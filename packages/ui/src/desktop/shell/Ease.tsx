@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { applyTheme, useActions, useAppState } from '../../state/app.js';
 import { readTheme } from '../../skins/appearance.js';
 import { useNotifyPrefs } from '../../lib/notify.js';
@@ -197,7 +198,8 @@ export function Ease(): JSX.Element {
         </div>
       ) : null}
       {flashing ? <div id="axflash" key={flashing} /> : null}
-      {quick ? <Quick onClose={() => setQuick(false)} /> : null}
+      {/* On the stage, so that the lock screen has it too. */}
+      {quick ? createPortal(<Quick onClose={() => setQuick(false)} />, stage()) : null}
     </>
   );
 }

@@ -56,10 +56,10 @@ export function Starting({ open, ready, slow }: { open: boolean; ready: boolean;
         <DrawnLogo size={132} how="loop" />
         <div className={p('bt-f')}>
           <span key={words}>{words}</span>
+          {slow ? <small title={slow}>This is taking longer than usual</small> : null}
           <i className={`${p('bt-b')} os-bt`}>
             <i style={{ transform: `scaleX(${share})` }} />
           </i>
-          {slow ? <small title={slow}>This is taking longer than usual</small> : null}
         </div>
       </div>
     </div>
@@ -77,7 +77,7 @@ export interface WayOut {
 /** Something didn't start: what happened on the left, what you can do on the right. */
 export function Recovery({ title, line, said = null, safe, ways, foot, corner, children }: { title: string; line: string; /** In its own words, when it said something. */ said?: string | null; safe: ReadonlyArray<readonly [Glyph, string]>; ways: readonly WayOut[]; foot: ReactNode; corner?: ReactNode; children?: ReactNode }): JSX.Element {
   return (
-    <div className="lobos">
+    <div className="lobos os-recov">
       <div className={p('stage')}>
         <div id="recov" role="alertdialog" aria-label={title}>
           <div className={p('rc-l')}>
@@ -114,8 +114,8 @@ export function Recovery({ title, line, said = null, safe, ways, foot, corner, c
             <div className={p('rc-f')}>{foot}</div>
           </div>
         </div>
-        {children}
       </div>
+      {children}
     </div>
   );
 }

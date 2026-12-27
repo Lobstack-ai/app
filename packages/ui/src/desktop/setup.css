@@ -74,8 +74,21 @@
   overflow-wrap: anywhere;
 }
 
-.p-rc-r > .tbar__corner {
-  align-self: flex-end;
+/* The whole window, below the report that can open over it. */
+.os-recov {
+  position: fixed;
+  inset: 0;
+  font-family: var(--font);
+}
+
+.os-recov > .p-stage {
+  isolation: isolate;
+}
+
+.os-recov .tbar__corner {
+  position: absolute;
+  top: 12px;
+  right: 16px;
 }
 
 .os-mvwords {
@@ -92,4 +105,9 @@
 
 .os-limitpin {
   padding: 0 0 12px;
+}
+
+/* Over the lock too, which is where some people need it to get in. */
+.os-locked #axq {
+  z-index: 9995;
 }
