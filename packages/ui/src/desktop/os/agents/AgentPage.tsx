@@ -19,6 +19,7 @@ import { Body, Btn, Link, Pick, Pop, Two } from '../../parts.js';
 import { walletAt } from '../wallet/walletAt.js';
 import { accessOf, APP_LEVEL, appLevel, LEVEL, LevelMenu, PLACE, placeRows, PLACES, setAccess, setApp, type AppLevel } from './access.js';
 import { AutoForm, AutoList, useAutos } from './Autos.js';
+import { openTool } from '../../tools.js';
 import { inAstac } from './code.js';
 import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
@@ -508,7 +509,10 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
               <section>
                 <h3 className={p('gl-h')}>
                   Automations
-                  <Link onClick={() => (setEditAuto(null), setMaking(!making))}>Add One</Link>
+                  <span className={p('row g12')}>
+                    <Link onClick={() => openTool('showonce', { botId: bot.id })}>Show It Once</Link>
+                    <Link onClick={() => (setEditAuto(null), setMaking(!making))}>Add One</Link>
+                  </span>
                 </h3>
                 {making ? (
                   <div className={p('gl au-ed')}>

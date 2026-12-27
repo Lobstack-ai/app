@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { guessName, shownFits, shownName, shownTitle, shownWords, type ShownAsk } from '@harness/core';
+import { cleanAccess, guessName, shownFits, shownName, shownTitle, shownWords, type ShownAsk } from '@harness/core';
 import { createMockRuntime } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
@@ -59,6 +59,7 @@ beforeEach(async () => {
   orchestrator = new Orchestrator(store, runtime, bus, new ConnectorManager(store, memoryVault()), { workDir: dir, attachmentDir: dir });
   seedIfEmpty(store, bus);
   bot = store.bots.findByName('Ops')!;
+  store.bots.update(bot.id, { access: { ...cleanAccess({}), mail: 'save', files: 'save', send: 'ask' } });
   server = new FakeMail();
   server.box('Archive', '\\Archive');
   server.box('Trash', '\\Trash');
@@ -217,6 +218,16 @@ describe('from then on', () => {
 });
 
 describe('what it refuses', () => {
+  it('what this agent may not do, before and after it was turned on', async () => {
+    const allow = (mail: 'read' | 'save'): unknown => store.bots.update(bot.id, { access: { ...cleanAccess({}), mail, files: 'save' } });
+    allow('read');
+    await expect(shown.keep(job())).rejects.toThrow('Ops can’t file emails yet. Allow it first');
+    allow('save');
+    await shown.keep(job({ ask: 0 }));
+    allow('read');
+    await fresh(1);
+    expect(inArchive()).toBe(0);
+  });
   it('a folder of the computer, its own folder, and steps that don’t go together', async () => {
     const no = (x: ShownAsk): Promise<unknown> => shown.keep(x).then(() => 'saved', (e: Error) => e.message);
     expect(await no(job({ steps: [{ k: 'save', file: 'a.pdf', dir: '/etc', nm: 'own' }] }))).toMatch(/part of the computer/);

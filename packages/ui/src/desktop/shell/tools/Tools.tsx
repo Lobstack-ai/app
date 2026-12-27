@@ -17,6 +17,7 @@ import { useTool } from '../../tools.js';
 import { askWindow } from '../../windowAsk.js';
 import type { AppId } from '../../windows.js';
 import { PrintButton, PrintSheet } from './Print.js';
+import { ShowOnce } from './ShowOnce.js';
 
 /** Where the everyday tools live: whatever a menu, a key or a right-click opens by name. */
 export function Tools({ front }: { front: AppId | null }): JSX.Element {
@@ -48,6 +49,7 @@ export function Tools({ front }: { front: AppId | null }): JSX.Element {
   return (
     <>
       <PrintSheet />
+      <ShowOnce />
       {scan ? createPortal(<Scan from={scan} into={scan.folder} onClose={() => setScan(null)} />, stage()) : null}
     </>
   );

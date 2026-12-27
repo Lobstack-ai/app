@@ -12,6 +12,7 @@ import {
   type CatchUpPolicy,
   type Id,
   type Routine,
+  type ShownJob,
   type Trigger,
   type TriggerCondition,
   type TriggerFilter,
@@ -26,17 +27,21 @@ import { cronToEnglish, localTimeZone } from '../../../lib/cron.js';
 import { formatRelative } from '../../../lib/format.js';
 import { pickFolder } from '../../../lib/platform.js';
 import { G, p } from '../../p.js';
-import { ShowOnce } from './ShowOnce.js';
+import { autoToOpen, useShownJobs } from '../../showOnce.js';
+import { openTool } from '../../tools.js';
+import { ShownRow } from './ShownRow.js';
 import { Body, Btn, Head, Link, Pick, Toggle } from '../../parts.js';
 import { asksFirst, cronOf, DAYS, EVENTS, firstConfig, keyOf, low1, readCron, readWords, eventWords, routineTitle, soon, sourceOf, TIMES, up1, whenWords, type EventKey } from './autos.js';
 
 /** Automations: work that starts without anybody typing, on a clock or because something happened. */
 
-export type Auto = { kind: 'sch'; id: Id; routine: Routine } | { kind: 'ev'; id: Id; trigger: Trigger };
+export type Auto = { kind: 'sch'; id: Id; routine: Routine } | { kind: 'ev'; id: Id; trigger: Trigger } | { kind: 'shown'; id: Id; job: ShownJob };
+type Ran = Exclude<Auto, { kind: 'shown' }>;
 
 export function useAutos(botId?: Id): Auto[] {
   const state = useAppState();
   const actions = useActions();
+  const jobs = useShownJobs();
   useEffect(() => {
     void actions.refreshRoutines();
     void actions.refreshTriggers();
@@ -44,10 +49,11 @@ export function useAutos(botId?: Id): Auto[] {
   return useMemo(
     () =>
       [
+        ...jobs.map((job): Auto => ({ kind: 'shown', id: job.id, job })),
         ...state.routines.map((routine): Auto => ({ kind: 'sch', id: routine.id, routine })),
         ...state.triggers.map((trigger): Auto => ({ kind: 'ev', id: trigger.id, trigger })),
-      ].filter((a) => !botId || (a.kind === 'sch' ? a.routine.botId : a.trigger.botId) === botId),
-    [state.routines, state.triggers, botId],
+      ].filter((a) => !botId || (a.kind === 'shown' ? a.job.botId : a.kind === 'sch' ? a.routine.botId : a.trigger.botId) === botId),
+    [jobs, state.routines, state.triggers, botId],
   );
 }
 
@@ -82,7 +88,9 @@ export function AutoList({ autos, who, open, onOpen, editing, onEdit, empty }: {
     <div className={p('gl')}>
       {autos.length === 0 ? <div className={p('gl-r muted')}>{empty}</div> : null}
       {autos.map((a) =>
-        editing === a.id ? (
+        a.kind === 'shown' ? (
+          <ShownRow key={a.id} job={a.job} who={who} open={open === a.id} onOpen={() => onOpen(open === a.id ? null : a.id)} />
+        ) : editing === a.id ? (
           <div key={a.id} className={p('au-ed')}>
             <AutoForm auto={a} onClose={() => onEdit(null)} />
           </div>
@@ -94,7 +102,7 @@ export function AutoList({ autos, who, open, onOpen, editing, onEdit, empty }: {
   );
 }
 
-function useTitle(a: Auto): string {
+function useTitle(a: Ran): string {
   const state = useAppState();
   if (a.kind === 'sch') return routineTitle(a.routine);
   const t = a.trigger;
@@ -107,7 +115,7 @@ function useTitle(a: Auto): string {
   return /^when\b/i.test(t.name) ? t.name : `When ${when}: ${low1(t.name)}`;
 }
 
-function AutoRow({ auto, who, open, onOpen, onEdit }: { auto: Auto; who: boolean; open: boolean; onOpen: () => void; onEdit: () => void }): JSX.Element {
+function AutoRow({ auto, who, open, onOpen, onEdit }: { auto: Ran; who: boolean; open: boolean; onOpen: () => void; onEdit: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const title = useTitle(auto);
@@ -311,7 +319,7 @@ const CATCH_UP: ReadonlyArray<readonly [CatchUpPolicy, string]> = [
   ['skip', 'Skip It'],
 ];
 
-function start(auto: Auto | null, botId: Id): Draft {
+function start(auto: Ran | null, botId: Id): Draft {
   const base: Draft = { kind: 'sch', words: '', said: '', days: 'weekday', h: 8, cron: null, event: 'folder', config: firstConfig('folder'), botId, signing: '', repo: '', login: '', filter: { match: 'all', conditions: [] }, post: null, perDay: TRIGGER_CAPS.perDay, perMinute: TRIGGER_CAPS.perMinute, catchUp: 'ask' };
   if (!auto) return base;
   if (auto.kind === 'sch') {
@@ -323,7 +331,7 @@ function start(auto: Auto | null, botId: Id): Draft {
   return { ...base, kind: 'ev', words: t.instructionMd, event: keyOf(t), config: { ...t.config }, botId: t.botId, repo: t.repoFilter ?? '', login: t.actorLogin ?? '', filter: t.filter, post: t.postChannelId, perDay: t.maxPerDay, perMinute: t.maxPerMinute };
 }
 
-export function AutoForm({ auto = null, botId, onClose, onMade }: { auto?: Auto | null; botId?: Id | undefined; onClose: () => void; onMade?: (id: Id) => void }): JSX.Element {
+export function AutoForm({ auto = null, botId, onClose, onMade }: { auto?: Ran | null; botId?: Id | undefined; onClose: () => void; onMade?: (id: Id) => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bots = state.bots.filter((b) => !b.archived);
@@ -703,13 +711,17 @@ export function AutosPage({ front }: { front: boolean }): JSX.Element {
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState<Id | null>(null);
   const [editing, setEditing] = useState<Id | null>(null);
-  const [showing, setShowing] = useState(false);
+  const made = autoToOpen.use();
+  useEffect(() => {
+    if (!made) return;
+    setOpen(made);
+    autoToOpen.done();
+  }, [made]);
   return (
     <>
-      {showing ? <ShowOnce onClose={() => setShowing(false)} onMade={setOpen} /> : null}
       <Head title="Automations" sub="Work that runs on its own, inside your rules">
         <span style={{ marginLeft: 'auto' }} className={p('row g8')}>
-          <Btn onClick={() => setShowing(true)}>Show It Once</Btn>
+          <Btn onClick={() => openTool('showonce')}>Show It Once</Btn>
           <Btn
             kind="white"
             onClick={() => {

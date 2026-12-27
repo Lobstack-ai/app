@@ -1229,8 +1229,8 @@ export class Orchestrator {
     return this.propose({ ...input, target: 'send_email', irreversible: true, detail: JSON.stringify(args, null, 2), args, edit: editableWords('send_email', args) }, { send: input.send });
   }
   /** The same for a job the person showed once (shown.ts). The service does its steps after a yes, and they can be put back. */
-  proposeJob(input: { botId: Id; threadId: Id; said: string; intention: string; detail: string; yes: () => Promise<void>; no: () => void }): Approval {
-    return this.propose({ ...input, target: 'shown_job', irreversible: false, args: {}, edit: null }, { send: input.yes, no: input.no });
+  proposeJob(input: { /** Email, or files. */ mail: boolean; botId: Id; threadId: Id; said: string; intention: string; detail: string; yes: () => Promise<void>; no: () => void }): Approval {
+    return this.propose({ ...input, target: 'shown_job', irreversible: false, args: { mail: input.mail }, edit: null }, { send: input.yes, no: input.no });
   }
   /** Work the service did for an agent, on its record like any other. */
   noteJob(input: { botId: Id; threadId: Id; prompt: string; said: string; error: string | null }): void {

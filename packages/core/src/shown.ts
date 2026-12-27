@@ -1,3 +1,4 @@
+import { cleanAccess, type AccessLevel, type AccessPlace } from './agentAccess.js';
 import type { MailAddress } from './mail.js';
 
 /**
@@ -54,9 +55,32 @@ export interface ShownLine {
   /** Send it back to do it. */
   ref: string;
   from: string | null;
+  /** Their address: unticked, it goes in `not`. */
+  address: string | null;
   name: string;
   out: Array<{ k: ShownStep['k']; words: string; /** It is so already. */ idle: boolean }>;
   bad: string | null;
+}
+
+const RANK: Record<AccessLevel, number> = { none: 0, read: 1, ask: 2, save: 3 };
+export interface ShownNeed {
+  place: AccessPlace;
+  level: AccessLevel;
+  /** "Ledger can’t file emails yet" */
+  words: string;
+}
+/** What the agent may not do yet, and this job needs. The job stands still until it may (server shown.ts). */
+export function shownNeeds(j: Pick<ShownAsk, 'mail' | 'steps'>, access: unknown): ShownNeed[] {
+  const has = cleanAccess(access);
+  const out: ShownNeed[] = [];
+  const need = (place: AccessPlace, level: AccessLevel, words: string): void => {
+    if (RANK[has[place]] < RANK[level]) out.push({ place, level, words });
+  };
+  if (j.steps.some((s) => s.k === 'archive' || s.k === 'trash' || s.k === 'flag')) need('mail', 'save', 'file emails');
+  else if (j.mail) need('mail', 'read', 'read emails');
+  if (j.steps.some((s) => s.k === 'save' || s.k === 'move')) need('files', 'save', 'save files');
+  if (j.steps.some((s) => s.k === 'reply')) need('send', 'ask', 'write emails for you');
+  return out;
 }
 
 export const BILL_WORDS = /\b(invoice|receipt|bill|statement|payment)s?\b/i;
