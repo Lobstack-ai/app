@@ -19,7 +19,7 @@
 
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astacProgram, astacRuntime, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
+import { ASTAC_INSTALL, astacCardText, astacProgram, astacRuntime, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
@@ -72,6 +72,9 @@ function read(args: unknown): Asked {
   const accounts = Object.fromEntries(Object.entries(obj(a.accounts)).map(([n, v]) => [n.toLowerCase(), str(v)]));
   return { program, accounts, why: str(a.why).replace(/\s+/g, ' ').trim().slice(0, 300), settings };
 }
+
+/** The agent a program is, before it has been checked. */
+const named = (args: unknown): string | null => /^agent\s+([A-Z]\w*)/m.exec(str(obj(args).program))?.[1] ?? null;
 
 /** "stripe-hosted" is Stripe as a program names it. */
 const appName = (kind: string): string => kind.replace(/-hosted$/, '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
@@ -168,9 +171,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     if (r.agent.uses.includes('mail') && s.mailFrom) lines.push(`Its email goes out from ${s.mailFrom}.`);
     for (const [name, address] of Object.entries(s.payees ?? {})) lines.push(`"${name}" is the wallet ${address}.`);
     const past = await onPastRuns(asked, r);
-    if (past) lines.push(past);
-    lines.push(`The program:\n\n${asked.program}`);
-    return lines.join('\n\n');
+    return astacCardText(lines, past, asked.program);
   };
 
   return [
@@ -222,7 +223,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       },
     },
     {
-      name: 'install_astac_program',
+      name: ASTAC_INSTALL,
       kind: 'setup',
       readOnly: false,
       description:
@@ -247,8 +248,12 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
         },
         required: ['program', 'why'],
       },
-      targetFor: (args) => /^agent\s+([A-Z]\w*)/m.exec(str(obj(args).program))?.[1] ?? 'an Astac agent',
-      intentionFor: (args) => `Install ${/^agent\s+([A-Z]\w*)/m.exec(str(obj(args).program))?.[1] ?? 'an agent'}`,
+      targetFor: (args) => `${ASTAC_INSTALL}:${named(args) ?? 'an Astac agent'}`,
+      intentionFor: (args) => {
+        const name = named(args);
+        const there = name && ctx.store.bots.list().some((b) => !b.archived && astacProgram(b.runtime) === name);
+        return `${there ? 'Change' : 'Install'} ${name ?? 'an agent'}`;
+      },
       detailFor: (args) => card(read(args)),
       handler: async (args, shown) => {
         const asked = read(args);

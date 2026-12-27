@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Bot, LocalToolSpec, PermissionAsk } from '@harness/core';
-import { applyApprovalPolicy, astacProgram } from '@harness/core';
+import { applyApprovalPolicy, astacProgram, readAstacCard } from '@harness/core';
 import { astac, createMockRuntime } from '@harness/runtime';
 import { makeKit, settle, type Kit } from './__fixtures__/triggerKit.js';
 import { carryOnRuns } from './astacRuns.js';
@@ -464,6 +464,50 @@ test "t" { expect 1 == 1 }`;
     await once(['z.tmp'], () => true);
     await his.handler(better, { detail: shown });
     expect(astac.programOf(astac.loadState(dir), 'Morning')).toBe(better.program);
+  }, 60_000);
+
+  it('the person sees each one with how it ended and its receipt, and can clear them; an agent that isn’t a program has none', async () => {
+    const was = clock.now;
+    clock.now = new Date(); // the ledger's times are real ones
+    await install({ program: LIST(), why: 'x' });
+    await once(['a.tmp', 'keep.log'], (q) => q.includes('.tmp'));
+    await once([], () => true);
+    const bot = morning();
+    const seen = kit.orchestrator.pastRuns(bot.id);
+    const ledger = kit.store.channels.dmFor(bot.id, 'Morning').id;
+    const ids = kit.store.threads.listByChannel(ledger).flatMap((t) => kit.store.runs.listByThread(t.id).map((r) => r.id));
+    expect(seen.runs.map((r) => [r.end, r.declined])).toEqual([['done', 0], ['done', 1]]);
+    expect(new Set(seen.runs.map((r) => r.runId)).size).toBe(2);
+    expect(seen.runs.every((r) => r.runId !== null && ids.includes(r.runId))).toBe(true);
+    expect(JSON.stringify(seen)).not.toContain('.log');
+    expect(kit.orchestrator.pastRuns()).toEqual({ kept: 2, bytes: seen.bytes, runs: [] });
+    expect(seen.bytes).toBeGreaterThan(0);
+
+    expect(kit.orchestrator.pastRuns(ops.id)).toEqual({ kept: 0, bytes: 0, runs: [] });
+    // Clearing for an agent that isn't a program, or isn't there, never clears the others'.
+    kit.orchestrator.clearPastRuns(ops.id);
+    kit.orchestrator.clearPastRuns('bot_gone');
+    expect(kit.orchestrator.pastRuns().kept).toBe(2);
+    expect(kit.orchestrator.clearPastRuns(bot.id)).toEqual({ kept: 0, bytes: 0, runs: [] });
+    expect(kit.orchestrator.pastRuns().kept).toBe(0);
+    clock.now = was;
+  }, 60_000);
+
+  it('the card’s parts are read back from its text, and an agent’s own words can’t pass for the count', async () => {
+    await install({ program: LIST(), why: 'x' });
+    await once(['a.tmp', 'keep.log'], (q) => q.includes('.tmp'));
+    const next = { program: LIST(keepLogs), why: 'Tried on its last 20 runs: all of them would go better.' };
+    const tool = tools.get('install_astac_program')!;
+    expect([tool.targetFor!(next), tool.intentionFor!(next)]).toEqual(['install_astac_program:Morning', 'Change Morning']);
+    const parts = readAstacCard(await card(next));
+    expect(parts.program).toBe(next.program);
+    expect(parts.past).toMatchObject({ count: 'Tried on its last run: it would go better.', unseen: null });
+    expect(parts.past!.changes.join('\n')).toContain('keep.log');
+    kit.orchestrator.clearPastRuns();
+    const fresh = buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, connectors: { appTools: async () => [] }, now: () => clock.now }).find((t) => t.name === 'install_astac_program')!;
+    const without = readAstacCard(String(await fresh.detailFor!(next)));
+    expect(without.past).toBeNull();
+    expect(without.about.at(-1)).toBe(`Ops says why: "${next.why}"`);
   }, 60_000);
 
   it('are kept for as long as the person says, or not at all, and never longer than conversations', async () => {
