@@ -308,7 +308,7 @@ function Receipt({ runId }: { runId: string }): JSX.Element | null {
     ...(spacesNow().spaces.length > 1 ? ([['Workspace', spaceOf(t.threadId ?? null, t.botId).name]] as const) : []),
     ...(team ? ([['Team', displayChannelName(team.name)]] as const) : []),
     ['Agent', parts.length > 0 ? `${t.botName} with ${parts.map((x) => x.botName).join(', ')}` : t.botName],
-    ['Decided by', approvedByLine(you ? approvals : approvals.map((a) => (a.decidedBy === 'person' ? { ...a, decidedByName: null } : a)), you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
+    ['Decided by', saidOf(t) === 'no' ? 'You said no' : approvedByLine(you ? approvals : approvals.map((a) => (a.decidedBy === 'person' ? { ...a, decidedByName: null } : a)), you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
     ['Model', detail.run.route?.model ? `${state.models.find((m) => m.id === detail.run.route!.model)?.name ?? detail.run.route.model}` : model],
     ...(paid ? ([['Paid', paid]] as const) : []),
     ['Cost', cost],

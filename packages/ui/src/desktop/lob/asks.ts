@@ -1,4 +1,4 @@
-import { isCheckoutTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
+import { isAstacInstall, isCheckoutTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
@@ -194,6 +194,8 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     case 'memory':
       return { ...base, icon: 'book', head: `${bot} wants to change what it remembers`, words: a.detail || null };
     case 'setup':
+      /* What it can do is on the card itself, never cut short (AstacAsk.tsx). */
+      if (isAstacInstall(a)) return { ...base, icon: 'code', head: `${bot} wants to install an agent`, next: null };
       return { ...base, icon: 'gear', head: `${bot} wants to change how it’s set up`, words: a.detail || null };
     case 'read':
       return { ...base, icon: 'eye', head: `${bot} wants to read something`, words: a.detail || null };

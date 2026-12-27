@@ -6,6 +6,7 @@ import { openSystemSettings } from '../../machine.js';
 import { G, p } from '../../p.js';
 import { Btn, Link, Pick, stage } from '../../parts.js';
 import { Irow, Quiet, Scard, Sh3, Shl, Sico, Srow, Tog, Waiting, useAsk, useDo } from './rows.js';
+import { putPrinters, usedPrinter } from '../../printing.js';
 import { Scan } from './Scan.js';
 
 /** Bluetooth and Devices › Printers and Scanners. */
@@ -28,11 +29,11 @@ export function Printers(): JSX.Element {
   }, [busy, again]);
   if (!got) return <Waiting problem={problem} again={again} />;
   const { printers, scanners } = got;
-  const main = printers.find((x) => x.main);
-  const act = async (x: Printer, what: 'main' | 'test' | 'remove' | 'cancel', job?: string): Promise<void> => {
+  const act = async (x: Printer, what: 'main' | 'test' | 'remove' | 'cancel' | 'agents' | 'noAgents', job?: string): Promise<void> => {
     const now = await run('machine.printer', { id: x.id, what, ...(job ? { job } : {}) }, 'printers');
     if (!now) return;
     put(now);
+    putPrinters(now);
     if (what === 'test') actions.store.toast('info', `A test page is on its way to ${x.name}`);
     if (what === 'remove') {
       setRemoving(null);
@@ -54,7 +55,7 @@ export function Printers(): JSX.Element {
     setFound((l) => l?.filter((x) => x.uri !== f.uri) ?? null);
     setOpen(now.printers.find((x) => x.name === f.name)?.id ?? null);
   };
-  const noPrinting = (): void => actions.store.toast('info', 'Agents have no way to print yet. You can print what they make');
+  const { start, last } = usedPrinter.use();
   return (
     <>
       <Scard>
@@ -72,7 +73,7 @@ export function Printers(): JSX.Element {
                     {x.where} · {x.status}
                   </small>
                 </span>
-                {x.main ? <small className={p('muted')}>Default</small> : null}
+                {start === 'last' ? x.id === last ? <small className={p('muted')}>Used last</small> : null : x.id === start ? <small className={p('muted')}>Default</small> : null}
                 {on ? <G d="M6 15l6-6 6 6" s={16} /> : <G i="chevd2" s={16} />}
               </button>
               {on ? (
@@ -101,9 +102,9 @@ export function Printers(): JSX.Element {
                   <div className={p('ws-tg')}>
                     <span className={p('two grow')}>
                       <span>Agents can use it</span>
-                      <small className={p('muted')}>They have no way to print yet. When they do, they ask each time</small>
+                      <small className={p('muted')}>They ask each time, and you see the pages first</small>
                     </span>
-                    <Tog on={false} label={`Agents can use ${x.name}`} onChange={noPrinting} />
+                    <Tog on={x.agents === true} label={`Agents can use ${x.name}`} onChange={(on) => void act(x, on ? 'agents' : 'noAgents')} />
                   </div>
                   <div className={p('row g8')}>
                     {removing === x.id ? (
@@ -182,9 +183,11 @@ export function Printers(): JSX.Element {
               end={
                 <Pick
                   label="Start with"
-                  value={main?.id ?? ''}
-                  options={[...(main ? [] : [['', 'The One I Used Last'] as const]), ...printers.map((x) => [x.id, x.name] as const)]}
+                  value={printers.some((x) => x.id === start) ? start : 'last'}
+                  options={[['last', 'The One I Used Last'] as const, ...printers.map((x) => [x.id, x.name] as const)]}
                   onPick={(id) => {
+                    usedPrinter.set({ start: id });
+                    /* The computer's own default too, so other programs agree. */
                     const x = printers.find((q) => q.id === id);
                     if (x) void act(x, 'main');
                   }}
