@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { baseName, isEnvFileName } from '@harness/core';
 import { hideEnvValues } from './localFiles.js';
-import { rememberExactSecretForRedaction } from './vault.js';
+import { rememberExactSecretForRedaction, rememberSaidSecret } from './vault.js';
 
 /**
  * What a project's `.env` files hold, kept out of what a command prints.
@@ -129,8 +129,12 @@ export function envSecretsFor(cwd: string, command: string): EnvSecrets {
   /* A short or everyday password: only where the words around it say that it is one. */
   const plain = (v: string): void => {
     if (v.length < 3) return;
-    lines.set(`\0said\0${v}`, new RegExp(`(${BEFORE_A_SECRET})${escapeRe(v)}(?![A-Za-z0-9_])`, 'gi'));
-    lines.set(`\0url\0${v}`, new RegExp(`(:\\/\\/[^/@\\s:]*:)${escapeRe(v)}(?=@)`, 'g'));
+    const said = new RegExp(`(${BEFORE_A_SECRET})${escapeRe(v)}(?![A-Za-z0-9_])`, 'gi');
+    const inUrl = new RegExp(`(:\\/\\/[^/@\\s:]*:)${escapeRe(v)}(?=@)`, 'g');
+    lines.set(`\0said\0${v}`, said);
+    lines.set(`\0url\0${v}`, inUrl);
+    rememberSaidSecret(`said\0${v}`, said);
+    rememberSaidSecret(`url\0${v}`, inUrl);
   };
   for (const { name, raw, value } of entries) {
     if (secretName(name)) {

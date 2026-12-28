@@ -184,6 +184,16 @@ describe('an outside agent in a real run', () => {
     expect(store.messages.get(run.messageId!)!.bodyMd).toMatch(/won’t run in app without your yes.*Send your message again/);
   }, 60_000);
 
+  it('asks before the agent opens a settings file by itself, even on "Never ask", and says where the passwords go', async () => {
+    const { botId, threadId } = await bound();
+    store.bots.update(botId, { approvalPolicy: 'auto' });
+    const runId = await runAnswering(threadId, botId, 'run:cat .env\nrun:git status', 'approve_once');
+    const [card, other] = store.approvals.listByRun(runId);
+    expect(card).toMatchObject({ kind: 'shell', target: 'cat .env', state: 'granted', decidedBy: 'person' });
+    expect(card!.intention).toContain('go to this agent’s own model');
+    expect(other).toMatchObject({ target: 'git status', decidedBy: 'policy' });
+  }, 60_000);
+
   it('asks about the agent’s own MCP call as money, even on "Never ask", whatever its server is called (review round 2, R3)', async () => {
     const { botId, threadId } = await bound();
     store.bots.update(botId, { approvalPolicy: 'auto' });

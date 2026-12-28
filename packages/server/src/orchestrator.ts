@@ -165,7 +165,8 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import type { MaybePromise } from './serial.js';
-import { redact, redactKnown, redactValue } from './vault.js';
+import { touchesSettingsFile } from './secretShapes.js';
+import { redact, redactKnown, redactReply, redactValue } from './vault.js';
 import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
 import type { ModelsService } from './models/service.js';
 import type { Way } from './models/resolver.js';
@@ -3376,7 +3377,7 @@ export class Orchestrator {
     switch (event.type) {
       case 'text_delta': {
         this.closeThinking(active);
-        const text = redact(event.text);
+        const text = redactReply(event.text);
         this.store.messages.appendBody(active.messageId, text);
         this.bus.emit('message.delta', {
           messageId: active.messageId,
@@ -3389,7 +3390,7 @@ export class Orchestrator {
       case 'message': {
         // The runtime sends the completed text after the deltas. Setting it
         // rather than appending guards against a dropped delta.
-        const body = redact(event.text);
+        const body = redactReply(event.text);
         const message = this.store.messages.setBody(active.messageId, body);
         this.bus.emit('message.updated', { message });
 
@@ -3822,7 +3823,7 @@ export class Orchestrator {
       // A url-kind ask carries the full URL, query string included, as its
       // target; an intention is model text. Both are persisted, so both are
       // redacted.
-      intention: redact(ask.intention) + (ask.kind === 'mcp' && !ask.readOnly && redactKnown(ask.detail) !== ask.detail ? HOLDS_A_SECRET : ''),
+      intention: redact(ask.intention) + (ask.kind === 'mcp' && !ask.readOnly && redactKnown(ask.detail) !== ask.detail ? HOLDS_A_SECRET : '') + (showsItsModelSettings(ask) ? SHOWS_ITS_MODEL : ''),
       target: redact(ask.target),
       detail: redact(ask.detail),
       detailJson: JSON.stringify({
@@ -4081,6 +4082,8 @@ export class Orchestrator {
       const space = spaceFor(this.store, active.threadId, botId);
       if (space.keep && space.folder) return true;
     }
+    /* What an outside agent reads by itself goes to its own model as it is; the app can't hide anything in it first. */
+    if (showsItsModelSettings(ask)) return true;
     if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
     return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
   }
@@ -4662,6 +4665,13 @@ function parseDetail(json: string | null): { server: string | null; args: unknow
 
 /** On the card of a connector call: the detail shows [redacted], and the call would still pass the real value on. */
 const HOLDS_A_SECRET = ' (this passes on a password or key, hidden here)';
+
+/** On the card of an outside agent's command or read that names a settings file. */
+const SHOWS_ITS_MODEL = ' (this names a settings file: any passwords in it go to this agent’s own model)';
+
+/** An outside agent (Claude Code, Codex...) about to look at a `.env` file with its own tools. */
+const showsItsModelSettings = (ask: PermissionAsk): boolean =>
+  ask.origin === 'outside_agent' && (ask.kind === 'shell' || ask.kind === 'read') && touchesSettingsFile(`${ask.target} ${ask.detail}`);
 
 /**
  * `redact` over every string in a tool's result. Pictures for the model

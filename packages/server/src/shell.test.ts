@@ -6,7 +6,8 @@ import { openStore, type Store } from '@harness/store';
 import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import { RepoManager, git, cleanEnv, authedRemote, probeRemote, classifyProbeFailure } from './git.js';
 import { rememberProjectSecrets } from './envSecrets.js';
-import { forgetSecretsForRedaction, redact, redactKnown } from './vault.js';
+import { forgetSecretsForRedaction, redact, redactKnown, redactReply } from './vault.js';
+import { shapeScrubber, touchesSettingsFile } from './secretShapes.js';
 import { buildShellTool } from './shellTool.js';
 
 /**
@@ -479,6 +480,64 @@ describe('what a .env file holds stays out of the output', () => {
       expect(out.stdout, way).toContain('[redacted]');
       expect(out.stdout.replace(/[^a-z0-9]/gi, '').toLowerCase(), way).not.toMatch(/plumotter|19rettomulp|706c756d2d6f74746572|cGx1bS1vdHRlci/i);
     }
+  });
+
+  it('hides one that was compressed, encoded twice, or shifted', async () => {
+    writeFileSync(
+      join(cwd, 'say.mjs'),
+      [
+        "import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';",
+        `const text = 'DATABASE=${PASSWORD} and then more';`,
+        "const twice = Buffer.from(Buffer.from(text).toString('base64')).toString('base64');",
+        'const ways = {',
+        "  gzip: gzipSync(text).toString('base64'), folded: gzipSync(text).toString('base64').match(/.{1,20}/g).join('\\n'), deflate: deflateSync(text).toString('hex'),",
+        "  brotli: brotliCompressSync(text).toString('base64url'), twice, thrice: gzipSync(twice).toString('base64'),",
+        "  shifted: text.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 65 : 97) + ((c.charCodeAt(0) - (c <= 'Z' ? 65 : 97) + 13) % 26))),",
+        '};',
+        "console.log('here: ' + ways[process.argv[2]]);",
+      ].join('\n'),
+    );
+    for (const way of ['gzip', 'folded', 'deflate', 'brotli', 'twice', 'thrice', 'shifted']) {
+      const out = await sh(`node say.mjs ${way}`);
+      expect(out.ok, way).toBe(true);
+      expect(out.stdout, way).toMatch(/^here: .*\[redacted\]/);
+    }
+  });
+
+  it('hides one that was cut up', async () => {
+    writeFileSync(join(cwd, 'cut.mjs'), "import { readFileSync } from 'node:fs';\nconst p = new URL(readFileSync(process.argv[2] ?? '.en' + 'v', 'utf8').match(/postgres:.*/)[0]).password;\nconsole.log('first', p.slice(0, 7));\nif (!process.argv[2]) console.log('second', p.slice(7));\n");
+    expect((await sh('node cut.mjs .env')).stdout.trim()).toBe('first [redacted]');
+    expect((await sh('node cut.mjs')).stdout.trim().split(/\r?\n/)).toEqual(['first [redacted]', 'second [redacted]']);
+  });
+
+  it('hides a settings file that a command encrypted', () => {
+    const blob = 'U2FsdGVkX19hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eg==';
+    expect(shapeScrubber([PASSWORD], 'openssl enc -aes-256-cbc -a -in .env -k x')(blob)).toBe('[redacted]');
+    expect(shapeScrubber([PASSWORD], 'openssl enc -aes-256-cbc -a -in notes.txt -k x')(blob)).toBe(blob);
+  });
+
+  it('leaves ordinary words, hashes and encoded text alone, and stays quick', () => {
+    const hide = shapeScrubber(['development-key-1', PASSWORD], 'pnpm test');
+    const text = `development build, plum jam, otter\nsha512-${Buffer.from('a perfectly ordinary package hash, sixty-four long.').toString('base64')}\n9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`;
+    expect(hide(text)).toBe(text);
+    const lock = Array.from({ length: 3500 }, (_, i) => `"pkg-${i}": "sha512-${Buffer.from(`hash ${i} `.repeat(6)).toString('base64')}"`).join('\n');
+    const started = Date.now();
+    expect(hide(lock)).toBe(lock);
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+
+  it('hides an everyday password in what an agent says or posts, and not in what it reads', () => {
+    forgetSecretsForRedaction();
+    rememberProjectSecrets(cwd);
+    expect(redactReply('Log in as postgres. The password is postgres.')).toBe('Log in as postgres. The password is [redacted].');
+    expect(redactKnown('DB_PASSWORD=postgres')).toBe('DB_PASSWORD=[redacted]');
+    expect(redact('POSTGRES_PASSWORD: postgres')).toBe('POSTGRES_PASSWORD: postgres');
+    forgetSecretsForRedaction();
+  });
+
+  it('knows when a command or a read is about a settings file', () => {
+    for (const t of ['cat .env', 'grep KEY ../api/.env.local', 'source .env && npm start', '/work/app/production.env']) expect(touchesSettingsFile(t), t).toBe(true);
+    for (const t of ['npm test', 'cat src/env.ts', 'echo environment']) expect(touchesSettingsFile(t), t).toBe(false);
   });
 
   it('leaves other dumps, codes and long output alone, and stays quick', async () => {

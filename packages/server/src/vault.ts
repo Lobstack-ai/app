@@ -624,10 +624,25 @@ export function rememberExactSecretForRedaction(value: string, opts: { number?: 
   if (opts.number === true && /^[A-Za-z0-9]{6,34}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !LOOSE_SECRETS.has(v)) LOOSE_SECRETS.set(v, looseSecretPattern(v));
 }
 
+/**
+ * A short or everyday password ("postgres"), found only where the words around
+ * it say that it is one. For what people read -- replies and documents -- and
+ * never for a tool's result: an agent has to be able to read a compose file
+ * and write it back.
+ */
+const SAID_SECRETS = new Map<string, RegExp>();
+const MAX_SAID = 500;
+
+/** `pattern` keeps its first group and hides the rest. */
+export function rememberSaidSecret(key: string, pattern: RegExp): void {
+  if (SAID_SECRETS.size < MAX_SAID) SAID_SECRETS.set(key, pattern);
+}
+
 /** Only for tests: nothing in the daemon ever needs to forget one. */
 export function forgetSecretsForRedaction(): void {
   KNOWN_SECRETS.clear();
   LOOSE_SECRETS.clear();
+  SAID_SECRETS.clear();
 }
 
 /**
@@ -683,7 +698,13 @@ export function redact(text: string): string {
 export function redactKnown(text: string): string {
   let out = text;
   for (const secret of KNOWN_SECRETS) out = out.split(secret).join('[redacted]');
+  for (const re of SAID_SECRETS.values()) out = out.replace(re, '$1[redacted]');
   return out;
+}
+
+/** For an agent's own words to a person: everything `redact` hides, and everyday passwords said to be one. */
+export function redactReply(text: string): string {
+  return redactKnown(redact(text));
 }
 
 /** Redact inside an arbitrary JSON-serialisable value. */
