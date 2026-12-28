@@ -94,6 +94,8 @@ export interface LocalToolSpec {
    * own effect, so its name is never read for this).
    */
   irreversible?: boolean;
+  /** True when a call puts a question to the person: what the same message does next waits for the answer. */
+  asksPerson?: boolean;
   /**
    * What the approval card should call this, when "a tool ran" is not specific
    * enough to decide on.
@@ -372,8 +374,8 @@ export interface PermissionAsk {
 }
 
 export type PermissionDecision =
-  /** `edits`: arguments the person changed on the card, to put over the call's own. Only when the ask said `takesEdits`. */
-  | { decision: 'approve_once'; edits?: Record<string, string> }
+  /** `edits`: arguments the person changed on the card, to put over the call's own. Only when the ask said `takesEdits`. `by`: a person answered the card; absent, a rule did. */
+  | { decision: 'approve_once'; edits?: Record<string, string>; by?: 'person' }
   | { decision: 'approve_for_session' }
   /**
    * `by: 'person'`: a person answered the card, and `feedback` is what they
