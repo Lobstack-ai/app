@@ -443,7 +443,9 @@ function chunk(text: string, size = 24): string[] {
 }
 
 function defaultReply(prompt: string, notes: string[], turn: number): string {
-  const firstLine = (prompt.split('\n')[0] ?? prompt).trim().slice(0, 120);
+  /* What was said before comes first now, then the message under its heading (core prompt.ts `withBackground`). */
+  const asked = prompt.split('## The new message: answer this one\n\n').at(-1)!;
+  const firstLine = (asked.split('\n')[0] ?? asked).trim().slice(0, 120);
   const lines = [`Mock engine, turn ${turn}. You asked: "${firstLine}".`];
   for (const n of notes) lines.push(n);
   lines.push('No real model was called and nothing outside this process changed.');

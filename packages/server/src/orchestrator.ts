@@ -4412,6 +4412,19 @@ export class Orchestrator {
     return this.runs.get(live.currentRunId);
   }
 
+  /** An agent or a conversation is being deleted: everything of its stops now, and nothing holds its folders open. */
+  async stopFor(who: { botId?: Id | undefined; threadIds: readonly Id[] }): Promise<void> {
+    const threads = new Set(who.threadIds);
+    for (const run of [...this.runs.values()]) if (run.botId === who.botId || threads.has(run.threadId)) await this.interrupt(run.runId).catch(() => undefined);
+    if (who.botId) await this.closeSessionsForBot(who.botId);
+    for (const id of who.threadIds) await this.closeSession(id);
+  }
+
+  /** Snapshots kept for Undo, of runs that are being deleted. */
+  dropCheckpoints(runIds: readonly Id[]): Promise<void> {
+    return this.opts.checkpoints?.drop(runIds) ?? Promise.resolve();
+  }
+
   /** What Undo would put back for a finished run (checkpoints.ts). */
   async undoPlan(runId: Id): Promise<UndoPlan> {
     this.store.runs.require(runId);

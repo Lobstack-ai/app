@@ -4,7 +4,7 @@ import { demoModels } from './fixtures/models.js';
 import { demoCode, demoRepos } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
-import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
+import { demoSpaceHolds, demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { savedLogins } from './fixtures/logins.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings, prints } from './fixtures/settings.js';
@@ -3976,6 +3976,27 @@ export class FixtureTransport implements Transport {
         case 'bot.archive':
           this.#updateBot(String(p['botId']), { archived: true });
           return { ok: true };
+        case 'data.holds': {
+          const bot = String(p['botId'] ?? '');
+          const its = threads.filter((t) => (bot ? t.botId === bot : t.channelId === p['channelId']));
+          if (p['spaceId']) return demoSpaceHolds(String(p['spaceId']));
+          return { conversations: its.length, messages: its.length * 9, receipts: its.length * 4, files: its.length * 2, notes: bot ? 6 : 0, automations: bot ? 1 : 0, teams: bot ? channels.filter((c) => c.kind === 'channel' && !c.archived && c.memberBotIds.includes(bot)).map((c) => c.name) : [], running: 0, money: 'none' };
+        }
+        case 'data.delete':
+          if (p['spaceId']) {
+            demoSpaces('space.delete', { id: p['spaceId'] });
+            this.#emit('spaces.updated', {});
+            return { ok: true };
+          }
+          if (p['botId']) this.#updateBot(String(p['botId']), { archived: true });
+          else {
+            const channel = channels.find((c) => c.id === p['channelId']);
+            if (channel) this.#emit('channel.updated', { channel: Object.assign(channel, { archived: true }) });
+          }
+          fixtureLeft = { agents: fixtureLeft.agents.filter((x) => x.id !== p['botId']), teams: fixtureLeft.teams.filter((x) => x.id !== p['channelId']) };
+          return { ok: true };
+        case 'data.leftovers':
+          return fixtureLeft;
         case 'channel.create':
           return this.#createChannel(
             String(p['name']),
@@ -4178,6 +4199,8 @@ export class FixtureTransport implements Transport {
          * one. The switcher is therefore real and visible here, and pressing
          * it says what it would have done instead of doing something else.
          */
+        case 'workspace.holds':
+          return { agents: 2, conversations: 14, receipts: 61, files: 9, running: 0, stuck: null };
         case 'workspace.switch':
         case 'workspace.create':
         case 'workspace.rename':
@@ -8035,6 +8058,9 @@ export function fixturesRequested(search = globalThis.location?.search ?? ''): b
  * steady, made-up days -- a bot that gets better week on week -- and its real
  * fixture runs as the recent list.
  */
+/** Two agents removed before removing deleted anything. */
+let fixtureLeft = { agents: [{ id: 'bot_old1', name: 'Scout' }, { id: 'bot_old2', name: 'Old Ledger' }], teams: [] as Array<{ id: string; name: string }> };
+
 function fixtureScorecard(botId: string): MethodResults['bot.scorecard'] {
   const today = localDay(new Date(now));
   const seed = [...botId].reduce((a, c) => a + c.charCodeAt(0), 0);

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { botRuntime, formatUsd, modelsForRuntime, presetOf, type SearchKeyProvider, type SearchSettingsView } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { copyText } from '../../../lib/clipboard.js';
-import { searchOrder } from '../../../components/WebSearchKeys.js';
 import { useComputerStatus } from '../../../views/settings/computerStatus.js';
 import { vaultKeyCopy } from '../../../lib/settingsWords.js';
 import { G, p } from '../../p.js';
@@ -78,7 +77,7 @@ export function Advanced(): JSX.Element {
         </>
       ) : null}
 
-      <WebSearch />
+      <OldSearchKeys />
 
       <div id="sx-runs-on">
         <Sh3>Where Agents Run</Sh3>
@@ -129,23 +128,27 @@ export function Advanced(): JSX.Element {
   );
 }
 
-const ENGINES: ReadonlyArray<readonly [SearchKeyProvider, string, string]> = [
-  ['brave', 'Brave Search', 'api-dashboard.search.brave.com'],
-  ['tavily', 'Tavily', 'app.tavily.com'],
+const ENGINES: ReadonlyArray<readonly [SearchKeyProvider, string]> = [
+  ['brave', 'Brave Search'],
+  ['tavily', 'Tavily'],
 ];
-/** Your own keys for searching. One goes in, and never comes back out: only its last four letters. */
-function WebSearch(): JSX.Element {
+/**
+ * Agents search with LobstackOS's own browser, so there is nothing to set up
+ * (Brandon, 2026-12-28). A key saved before that is still used, so whoever has
+ * one can see it here and take it back. Everyone else sees nothing.
+ */
+function OldSearchKeys(): JSX.Element | null {
   const actions = useActions();
   const [v, setV] = useState<SearchSettingsView | null>(null);
-  const [text, setText] = useState<Record<SearchKeyProvider, string>>({ brave: '', tavily: '' });
   const [busy, setBusy] = useState(false);
   useEffect(() => void actions.transport.request('search.get', {}).then(setV, () => undefined), [actions]);
-  const save = async (provider: SearchKeyProvider, apiKey: string): Promise<void> => {
+  const kept = ENGINES.filter(([id]) => v?.[id].hasKey);
+  if (kept.length === 0) return null;
+  const forget = async (provider: SearchKeyProvider): Promise<void> => {
     setBusy(true);
     try {
-      setV(await actions.transport.request('search.set', { provider, apiKey }));
-      setText((t) => ({ ...t, [provider]: '' }));
-      actions.store.toast('info', apiKey ? 'Saved' : 'Forgotten');
+      setV(await actions.transport.request('search.set', { provider, apiKey: '' }));
+      actions.store.toast('info', 'Forgotten. Agents search with their own browser');
     } catch (err) {
       actions.store.toast('warn', errorText(err));
     }
@@ -153,40 +156,21 @@ function WebSearch(): JSX.Element {
   };
   return (
     <>
-      <Sh3>Searching the Web</Sh3>
+      <Sh3>Search Keys You Saved</Sh3>
       <Scard>
-        <Srow note={searchOrder(v).join(', then ')}>What agents search with</Srow>
-        {ENGINES.map(([id, name, where]) => {
-          const has = v?.[id].hasKey === true;
-          return (
-            <form
-              key={id}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (text[id].trim()) void save(id, text[id].trim());
-              }}
-            >
-              <Srow
-                note={has ? `Saved, ending ${v![id].keyHint.replace(/[^A-Za-z0-9]/g, '')}. ${name} bills you` : `Optional. From ${where}`}
-                end={
-                  <>
-                    <input className="os-in" type="password" autoComplete="new-password" data-secret spellCheck={false} aria-label={`${name} key`} placeholder={has ? 'A new key' : 'Its key'} value={text[id]} onChange={(e) => setText((t) => ({ ...t, [id]: e.target.value }))} />
-                    <button className={p('btn')} disabled={busy || !text[id].trim()}>
-                      Save
-                    </button>
-                    {has ? (
-                      <Btn kind="ghost" disabled={busy} onClick={() => void save(id, '')}>
-                        Forget
-                      </Btn>
-                    ) : null}
-                  </>
-                }
-              >
-                {name}
-              </Srow>
-            </form>
-          );
-        })}
+        {kept.map(([id, name]) => (
+          <Srow
+            key={id}
+            note={`Ending ${v![id].keyHint.replace(/[^A-Za-z0-9]/g, '')}. Agents still search with it, and ${name} bills you`}
+            end={
+              <Btn disabled={busy} onClick={() => void forget(id)}>
+                Forget
+              </Btn>
+            }
+          >
+            {name}
+          </Srow>
+        ))}
       </Scard>
     </>
   );

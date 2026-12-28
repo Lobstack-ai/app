@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 24,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -136,6 +136,9 @@
     "connector.signInOptions",
     "connector.test",
     "connector.update",
+    "data.delete",
+    "data.holds",
+    "data.leftovers",
     "devices.list",
     "devices.rename",
     "devices.revoke",
@@ -559,6 +562,7 @@
     "workflow.list",
     "workflow.resume",
     "workspace.create",
+    "workspace.holds",
     "workspace.list",
     "workspace.remove",
     "workspace.rename",

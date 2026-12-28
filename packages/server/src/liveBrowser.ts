@@ -90,6 +90,11 @@ export class LiveBrowserHub {
     return () => this.controlListeners.delete(listener);
   }
 
+  /** The folders its browsers keep their log-ins and history in. */
+  folders(botId: Id): string[] {
+    return this.profiles(botId).map((p) => defaultProfileDir(p));
+  }
+
   private paths(botId: Id): string[] {
     const pathFor = this.opts.pathFor ?? ((p: string) => liveSocketPath(defaultProfileDir(p)));
     return this.profiles(botId).map(pathFor);

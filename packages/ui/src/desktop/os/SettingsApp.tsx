@@ -134,7 +134,7 @@ export function SettingsApp({ front: _front }: { front: boolean }): JSX.Element 
           {photo ? <Face size={36} /> : <span className={p('me-av lg')} aria-hidden="true">{me.letters}</span>}
           <span className={p('two')}>
             <b>{me.name}</b>
-            <small className={p('muted')}>{me.email ?? 'Not logged in'}</small>
+            <small className={p('muted')}>{me.line}</small>
           </span>
         </button>
         <label className={p('search s3-q')}>

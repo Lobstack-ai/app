@@ -37,8 +37,12 @@ import type { SyncAppliedKind, SyncItemRepo, SyncItemState, SyncRowSet, SyncRows
 /** Thrown inside a transaction to undo it when the rollback check refuses the version. */
 class Refused extends Error {}
 
-/** A tombstone for these kinds removes the row; other kinds keep theirs (an archive or forget is a field). */
-const REMOVABLE: ReadonlySet<SyncAppliedKind> = new Set(['routine', 'trigger']);
+/**
+ * A tombstone for these kinds removes the row. An archive or a forget is a
+ * field and never comes as one: only a delete does (repos/erase.ts), on the
+ * person's own other computer, and it means the same here.
+ */
+const REMOVABLE: ReadonlySet<SyncAppliedKind> = new Set(['agent', 'channel', 'thread', 'message', 'run', 'artifact', 'memory', 'routine', 'trigger']);
 
 const cols = <K extends keyof typeof SYNC_SOURCE_COLUMNS, T extends string>(kind: K, table: T): readonly string[] =>
   (SYNC_SOURCE_COLUMNS[kind] as unknown as Record<string, readonly string[]>)[table] ?? [];

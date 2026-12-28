@@ -353,6 +353,17 @@ export class Checkpoints {
     return paths.filter((p) => moved.has(p));
   }
 
+  /** These runs are being deleted: their snapshots go, and the files in them. Never throws. */
+  async drop(runIds: readonly string[]): Promise<void> {
+    try {
+      if (runIds.length === 0 || !existsSync(join(this.store, 'HEAD')) || !(await this.init())) return;
+      for (const id of runIds) if (await this.meta(id)) await this.forget(id);
+      await this.g(['gc', '--prune=now', '--quiet'], undefined, 300_000);
+    } catch {
+      // Snapshots left behind go when they are old (`prune`).
+    }
+  }
+
   private async forget(runId: string): Promise<void> {
     for (const w of ['before', 'after', 'undone'] as const) await this.g(['update-ref', '-d', this.ref(runId, w)]);
   }

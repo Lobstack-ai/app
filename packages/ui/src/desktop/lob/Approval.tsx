@@ -6,6 +6,7 @@ import { monthSoFar } from '../../components/SpendLimit.js';
 import { displayChannelName } from '../../lib/channel.js';
 import { queueComposerFill } from '../../lib/composerFill.js';
 import { clockOf as timeOf } from '../../lib/receiptPage.js';
+import { commandWords } from '../../lib/commandWords.js';
 import { savedRule } from '../../lib/remembered.js';
 import { readLock, useLock } from '../machine.js';
 import { G, p } from '../p.js';
@@ -40,13 +41,14 @@ export function DoneLine({ approval: a }: { approval: Approval }): JSX.Element {
   const yes = a.state === 'granted';
   const name = botById(state, a.botId)?.name ?? 'This agent';
   const saved = savedRule(a, name);
+  const did = a.kind === 'shell' ? commandWords(a.intention) : a.intention;
   const who = a.state === 'expired' ? 'Nobody answered' : a.decidedBy === 'policy' ? (yes ? 'Allowed' : 'Your rules said no') : state.access?.shared && a.decidedByName ? `${a.decidedByName} ${yes ? 'approved' : 'said no'}` : yes ? 'You approved' : 'Declined';
   return (
     <div className={p('card done')} role="status">
       <span style={{ color: yes && a.decidedBy === 'person' ? 'var(--goldtext)' : 'var(--t2)' }}>
         <G i={yes ? 'check' : 'x'} s={14} />
       </span>
-      <span title={a.intention}>{yes ? a.intention : `Didn’t do: ${a.intention}`}</span>
+      <span title={a.intention}>{yes ? did : `Didn’t do: ${did}`}</span>
       {saved && saved.kind !== 'conversation' && !back ? (
         <Link onClick={() => void actions.undoRemembered(a).then((ok) => ok && setBack(true))} title={saved.text}>
           Ask Me Again

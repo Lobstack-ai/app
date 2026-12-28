@@ -4,6 +4,7 @@ import { type AccessLevel, botTemplate, templateAvatar } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { AppTile } from '../../AppTile.js';
+import { Leftovers } from './DeleteAsk.js';
 import { doing } from '../../agentsNow.js';
 import { AgentModel } from '../../ModelPicker.js';
 import { G, p } from '../../p.js';
@@ -61,6 +62,7 @@ export function AllAgents({ front, jobs, view, onView }: { front: boolean; jobs:
             ))}
           </div>
           {view === 'list' ? (
+            <>
             <div className={p('ag-tw')}>
               <div className={p('ag-t ag-th')}>
                 <span>Agent</span>
@@ -73,6 +75,8 @@ export function AllAgents({ front, jobs, view, onView }: { front: boolean; jobs:
                 <Row key={b.id} bot={b} job={jobs.get(b.id)} />
               ))}
             </div>
+            <Leftovers of="agents" />
+            </>
           ) : (
             <Access bots={bots} />
           )}

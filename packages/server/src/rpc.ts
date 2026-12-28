@@ -166,6 +166,7 @@ import { designHandlers } from './rpcDesign.js';
 import { modelsHandlers } from './rpcModels.js';
 import { KEY_PLACES } from './models/keys.js';
 import { workflowHandlers } from './rpcWorkflows.js';
+import { computerHolds, deleteData, holds, sweepComputer } from './dataDelete.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import type { LoginVault } from './logins.js';
 import type { CredentialVault } from './credentials.js';
@@ -930,6 +931,14 @@ export const handlers: HandlerMap = {
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return { ok: true };
   },
+
+  /** Deleting an agent, a team or a workspace for good, and what that would take (dataDelete.ts). */
+  'data.holds': (p, deps) => holds(deps, paymentsFor(deps), p),
+  'data.delete': (p, deps) => {
+    requireAdmin(deps, 'Only an admin can delete an agent or a team.');
+    return deleteData(deps, paymentsFor(deps), triggerService(deps), p);
+  },
+  'data.leftovers': (_p, deps) => deps.store.erase.leftovers(),
 
   /* ---------------- channels ---------------- */
 
@@ -2946,6 +2955,13 @@ export const handlers: HandlerMap = {
     return workspaces.rename(p.workspaceId, name);
   },
 
+  'workspace.holds': (p, deps) => {
+    ownerOnly(deps, 'delete a computer on it');
+    const workspaces = requireWorkspaces(deps);
+    const { store } = openComputer(workspaces, p.workspaceId);
+    return computerHolds(store, new PaymentService(store, deps.vault, {}), workspaces.list().length <= 1);
+  },
+
   /**
    * Delete a workspace and everything in it.
    *
@@ -2956,6 +2972,7 @@ export const handlers: HandlerMap = {
    * somebody's entire history.
    */
   'workspace.remove': async (p, deps) => {
+    ownerOnly(deps, 'delete a computer on it');
     const workspaces = requireWorkspaces(deps);
     const target = workspaces.list().find((w) => w.id === p.workspaceId);
     if (!target) {
@@ -2973,7 +2990,11 @@ export const handlers: HandlerMap = {
         `To delete this workspace, type its name exactly: ${target.name}.`,
       );
     }
+    /* Its agents' wallets, saved secrets, scratch folders and browser log-ins are kept outside its folder, so they are read first. */
+    const store = openComputer(workspaces, p.workspaceId).store;
+    const sweep = await sweepComputer(deps, store, (s) => new PaymentService(s, deps.vault, {}));
     await workspaces.remove(p.workspaceId);
+    await sweep();
     return switchResult(deps, workspaces);
   },
 
@@ -3733,11 +3754,19 @@ function sharing(deps: RpcDeps): { sync: SharedSync; id: string } {
  * Sharing acts with the Lobstack key of whoever runs this daemon, so on a
  * server several people use, only that person may share, add, answer or leave.
  */
-function ownerOnly(deps: RpcDeps): void {
+/** One that couldn't be opened can't be counted, and its wallets can't be checked, so it isn't deleted blind. */
+function openComputer(workspaces: WorkspaceManager, id: string): NonNullable<ReturnType<WorkspaceManager['get']>> {
+  const it = workspaces.get(id);
+  if (it) return it;
+  if (workspaces.problems.some((q) => q.id === id)) throw new ProtocolError(ErrorCodes.CONFLICT, 'It can’t be opened, so Lobstack can’t check what is in it. It was left alone.');
+  throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That workspace no longer exists.');
+}
+
+function ownerOnly(deps: RpcDeps, what = 'change how its workspaces are shared'): void {
   if (deps.caller && deps.caller.kind !== 'owner') {
     throw new ProtocolError(
       ErrorCodes.FORBIDDEN,
-      'Only the person who runs this server can change how its workspaces are shared.',
+      `Only the person who runs this server can ${what}.`,
     );
   }
 }

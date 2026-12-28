@@ -7,11 +7,12 @@ import { BotSigil } from '../../components/Sigil.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { deskApp } from '../apps.js';
 import { AppIcon, G, p } from '../p.js';
-import { Btn, Link, Pick, stage, Toggle } from '../parts.js';
+import { Btn, Link, Pick, Pop, stage, Toggle, type MenuRow } from '../parts.js';
 import { dollars, isMain, putSpaces, quietWall, saveSpace, spaceOf, spacesNow, useHere, useSpaces } from '../spaces.js';
 import { useOwnWall, WALLS, type Wall } from '../wallpaper.js';
 import { wallPicture, WallThumb } from '../Wall.js';
 import { frameOf, type Area, type Desk } from '../windows.js';
+import type { PlaceAsk } from './DeletePlace.js';
 
 /** Workspaces: the menu in the bar, one's small picture, and the sheet that makes or changes one. */
 
@@ -70,7 +71,7 @@ const Name = ({ children }: { children: ReactNode }): JSX.Element => (
 
 /* ---------------- the menu in the bar ---------------- */
 
-export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, onJoin, onClose }: { desk: Desk; area: Area; onGo: (id: Id) => void; onNew: () => void; onOverview: () => void; onDeploy: () => void; onJoin: () => void; onClose: () => void }): JSX.Element {
+export function WorkspacesMenu({ desk, area, onGo, onEdit, onShut, onDelete, onNew, onOverview, onDeploy, onJoin, onClose }: { desk: Desk; area: Area; onGo: (id: Id) => void; onEdit: (id: Id) => void; onShut: (id: Id) => void; onDelete: (ask: PlaceAsk) => void; onNew: () => void; onOverview: () => void; onDeploy: () => void; onJoin: () => void; onClose: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { spaces } = useSpaces();
@@ -79,6 +80,7 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
   const pending = totalPending(state) + useDelegatedWaiting().length;
   const box = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const [more, setMore] = useState<{ x: number; y: number; rows: MenuRow[] } | null>(null);
   useEffect(() => {
     const away = (e: PointerEvent): void => {
       const t = e.target as Element;
@@ -99,14 +101,54 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
     if (there) actions.store.toast('info', `You’re in ${name}. Its agents, files and receipts`);
   };
   if (opening) return createPortal(<Opening name={opening} />, stage());
+  /* The dots at the end of a row, or a right-click on it. */
+  const line = (key: string, name: string, rows: MenuRow[], row: ReactNode): JSX.Element => {
+    const open = (at: { x: number; y: number }): void => {
+      const s = stage().getBoundingClientRect();
+      setMore({ x: at.x - s.left, y: at.y - s.top, rows });
+    };
+    return (
+      <div
+        key={key}
+        className="env-line"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          open({ x: e.clientX, y: e.clientY });
+        }}
+      >
+        {row}
+        <button
+          type="button"
+          className="env-more"
+          aria-label={`More for ${name}`}
+          title="More"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            open({ x: r.right - 200, y: r.bottom + 4 });
+          }}
+        >
+          <G d="M5 12h.01M12 12h.01M19 12h.01" s={16} w={3} />
+        </button>
+      </div>
+    );
+  };
   return (
     <div id="envmenu" ref={box} role="dialog" aria-label="Workspaces">
       <div className={p('sm muted ws-mh')}>Workspaces</div>
       {spaces.map((s, i) => {
         const on = s.id === now.id;
         const in_ = s.botIds ? bots.filter((b) => s.botIds!.includes(b.id)).slice(0, 4) : [];
-        return (
-          <button key={s.id} type="button" className={p('envrow', on && 'on')} aria-current={on} onClick={then(() => onGo(s.id))}>
+        const rows: MenuRow[] = [
+          { label: 'Edit…', run: then(() => onEdit(s.id)) },
+          ...(isMain(s) ? [] : [{ label: 'Close', run: then(() => onShut(s.id)) }, null, { label: `Delete ${s.name}…`, run: then(() => onDelete({ space: s.id })) }]),
+        ];
+        return line(
+          s.id,
+          s.name,
+          rows,
+          <button type="button" className={p('envrow', on && 'on')} aria-current={on} onClick={then(() => onGo(s.id))}>
             <Mini desk={desk} space={s} area={area} width={52} />
             <span className={p('two grow')} style={left}>
               <Name>{s.name}</Name>
@@ -121,7 +163,7 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
             ) : null}
             <Amber n={waits(s)} />
             <span className={p('mk')}>{on ? <G i="check" s={16} /> : `Ctrl Alt ${i + 1}`}</span>
-          </button>
+          </button>,
         );
       })}
       <button type="button" className={p('envrow')} onClick={then(onNew)}>
@@ -146,8 +188,13 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
         const n = on ? bots.length : w.bots;
         const wait = on ? pending : w.pendingApprovals;
         const name = w.name.trim() || 'This computer';
-        return (
-          <button key={w.id} type="button" className={p('envrow', on && 'on')} aria-current={on} disabled={Boolean(w.problem)} title={w.problem} onClick={() => (on ? onClose() : void go(w.id, name))}>
+        const only = state.workspaces.length <= 1;
+        const rows: MenuRow[] = [{ label: `Delete ${name}…`, ...(only ? { note: 'It’s the only one', disabled: true } : w.problem ? { note: 'It can’t be opened', disabled: true } : {}), run: then(() => onDelete({ computer: w.id })) }];
+        return line(
+          w.id,
+          name,
+          rows,
+          <button type="button" className={p('envrow', on && 'on')} aria-current={on} disabled={Boolean(w.problem)} title={w.problem} onClick={() => (on ? onClose() : void go(w.id, name))}>
             <span className={p('sico')}>
               <G i={w.shared ? 'cloud' : 'desk'} s={18} />
             </span>
@@ -164,7 +211,7 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
               </small>
             ) : null}
             {on ? <G i="check" s={16} /> : <span style={{ width: 16 }} />}
-          </button>
+          </button>,
         );
       })}
       <div className={p('sep')} />
@@ -179,6 +226,7 @@ export function WorkspacesMenu({ desk, area, onGo, onNew, onOverview, onDeploy, 
       <div className={p('sm muted')} style={{ padding: '8px 10px 4px', lineHeight: '17px' }}>
         Each one has its own agents, files and receipts. Approvals from all of them reach your phone
       </div>
+      {more ? <Pop at={more} rows={more.rows} onClose={() => setMore(null)} /> : null}
     </div>
   );
 }
@@ -215,7 +263,7 @@ const draftOf = (ask: SheetAsk): Draft => {
   return { name: ask.fresh.name ?? '', wall: quietWall(spaces), folder: ask.fresh.folder ?? null, botIds: [], budgetUsd: 0, keep: false, hush: 'all', makeFolder: !ask.fresh.folder };
 };
 
-export function SpaceSheet({ ask, desk, area, onClose, onGo, onShut, onReopen }: { ask: SheetAsk; desk: Desk; area: Area; onClose: () => void; onGo: (id: Id) => void; onShut: (id: Id) => void; onReopen: (id: Id) => void }): JSX.Element {
+export function SpaceSheet({ ask, desk, area, onClose, onGo, onShut, onReopen, onDelete }: { ask: SheetAsk; desk: Desk; area: Area; onClose: () => void; onGo: (id: Id) => void; onShut: (id: Id) => void; onReopen: (id: Id) => void; onDelete: (ask: PlaceAsk) => void }): JSX.Element {
   const actions = useActions();
   const { bots: all } = useAppState();
   const { spaces, closed } = useSpaces();
@@ -392,6 +440,17 @@ export function SpaceSheet({ ask, desk, area, onClose, onGo, onShut, onReopen }:
               Close Workspace
             </Btn>
           ) : null}
+          {id && !main ? (
+            <Btn
+              kind="ghost"
+              onClick={() => {
+                onClose();
+                onDelete({ space: id });
+              }}
+            >
+              Delete…
+            </Btn>
+          ) : null}
           <span className={p('grow')} />
           {id ? (
             <Btn kind="white" onClick={done}>
@@ -415,6 +474,15 @@ export function SpaceSheet({ ask, desk, area, onClose, onGo, onShut, onReopen }:
               <div key={c.id} className={p('row g8')}>
                 <Mini desk={desk} space={c} area={area} width={44} />
                 <span className={p('grow clip')}>{c.name}</span>
+                <Btn
+                  kind="ghost"
+                  onClick={() => {
+                    onClose();
+                    onDelete({ space: c.id });
+                  }}
+                >
+                  Delete…
+                </Btn>
                 <Btn
                   onClick={() => {
                     onClose();

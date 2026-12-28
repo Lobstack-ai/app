@@ -3,6 +3,7 @@ import { botById, realChannels } from '../../../state/store.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { crewNow } from '../../../lib/crew.js';
 import { displayChannelName } from '../../../lib/channel.js';
+import { Leftovers } from './DeleteAsk.js';
 import { G, p } from '../../p.js';
 import { Body, Btn, Head } from '../../parts.js';
 
@@ -38,6 +39,7 @@ export function Teams({ front }: { front: boolean }): JSX.Element {
                 <Btn onClick={make}>Start</Btn>
               </div>
             </div>
+            <Leftovers of="teams" />
           </div>
         </Body>
       ) : (
@@ -64,6 +66,7 @@ export function Teams({ front }: { front: boolean }): JSX.Element {
                 );
               })}
             </div>
+            <Leftovers of="teams" />
           </div>
         </Body>
       )}

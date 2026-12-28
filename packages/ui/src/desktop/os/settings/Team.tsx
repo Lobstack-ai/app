@@ -9,7 +9,8 @@ import { useLock } from '../../machine.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick } from '../../parts.js';
 import { lettersOf } from '../../shell/Launch.js';
-import { Face } from './me.js';
+import { LogIn } from './LogIn.js';
+import { Face, useMe } from './me.js';
 import { Ask, errorText, Field, Tog, useGo } from './rows.js';
 import { usd } from './Spending.js';
 
@@ -174,6 +175,7 @@ function Members(): JSX.Element {
   const actions = useActions();
   const { sharing } = state;
   const shared = sharing.shared!;
+  const me = useMe();
   const [people, setPeople] = useState<SharedMembers | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
@@ -186,7 +188,10 @@ function Members(): JSX.Element {
     setProblem(r.ok ? null : r.message);
     if (r.ok) setPeople(r.members);
   }, [actions]);
-  useEffect(() => void load(), [load]);
+  /* And again once they have logged in. */
+  useEffect(() => void load(), [load, me.again]);
+  /* The answer to all of it is logging in, so that is the button, not trying what can't work. */
+  const out = me.again || /^Log In with Lobstack/.test(problem ?? '');
   const invite = async (): Promise<void> => {
     if (parseEmails(email).emails.length !== 1) return setSaid('That email doesn’t look right');
     setBusy(true);
@@ -211,8 +216,8 @@ function Members(): JSX.Element {
       </div>
       <div className={p('gl')}>
         {problem ? (
-          <Row lead={<G i="warn" s={18} c="var(--amber)" />} end={<Btn onClick={() => void load()}>Try Again</Btn>}>
-            {problem}
+          <Row lead={<G i="warn" s={18} c="var(--amber)" />} {...(out ? { note: 'lobstack.ai no longer takes the login this computer has' } : {})} end={out ? <LogIn /> : <Btn onClick={() => void load()}>Try Again</Btn>}>
+            {out ? 'Log in to Lobstack again to see your team' : problem}
           </Row>
         ) : null}
         {!people && !problem ? <Row lead={<span className={p('spin')} />}>Asking lobstack.ai…</Row> : null}
@@ -256,14 +261,15 @@ function Members(): JSX.Element {
             </button>
           </form>
         ) : null}
+        {out ? <LogIn panel again /> : null}
         <Row note="Changed on lobstack.ai, in your team’s settings" end={<Btn kind="ghost" onClick={() => void openUrl('https://www.lobstack.ai/dashboard/settings').catch(() => undefined)}>Open lobstack.ai</Btn>}>
           What each person can do
         </Row>
       </div>
       <div className={p('sh3')}>In Step</div>
       <div className={p('gl')}>
-        <Row note={`You ${ROLE_MEANS[shared.role]}. A teammate’s change can never make an agent here ask you less`} end={<Btn disabled={busy || shared.syncing} onClick={() => { setBusy(true); void actions.syncShared().finally(() => setBusy(false)); }}>Check Now</Btn>}>
-          {sharingStatus(sharing)}
+        <Row note={`You ${ROLE_MEANS[shared.role]}. A teammate’s change can never make an agent here ask you less`} end={<Btn disabled={busy || out || shared.syncing} onClick={() => { setBusy(true); void actions.syncShared().finally(() => setBusy(false)); }}>Check Now</Btn>}>
+          {out ? 'Paused until you log in' : sharingStatus(sharing)}
         </Row>
         {sharing.needs.map((n) => (
           <Row key={n} lead={<G i="warn" s={18} c="var(--amber)" />}>

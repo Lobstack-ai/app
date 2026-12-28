@@ -28,6 +28,12 @@ import type { MaybePromise } from './serial.js';
  *               info, never as an error, and the app works exactly as before.
  *   offline     no answer, a timeout, a 5xx. The last account stays on
  *               screen, marked offline, and the next ask tries again.
+ *   any other 401, or a 403
+ *               the key is refused: a login that ran out, or a pasted key that is
+ *               nobody's account. "again": the window says to Log In again. It
+ *               used to look like a site that wouldn't say, so the app showed
+ *               "Not logged in" beside "Log Out" (Brandon, 2026-12-28). The key
+ *               stays, because a pasted one may still run models.
  *   401 key_revoked
  *               this device was logged out from another one (or the key was
  *               revoked in the Console). The key is dead everywhere, so this
@@ -65,7 +71,7 @@ type Answer =
   | { kind: 'missing' }
   | { kind: 'offline' }
   | { kind: 'revoked' }
-  | { kind: 'refused'; status: number; message: string };
+  | { kind: 'refused'; status: number; code?: string; message: string };
 
 /** Thrown by rename and revoke, with the sentence to show. */
 export class AccountError extends Error {
@@ -226,6 +232,11 @@ export class AccountService {
       case 'revoked':
         return this.view;
       case 'refused':
+        if (answer.status === 401 || answer.status === 403) {
+          if (this.view.status !== 'again') log().warn('account', 'lobstack.ai refused this computer\'s key; it needs Log In again', { status: answer.status, code: answer.code });
+          return this.set({ status: 'again', account: kept, checkedAt: new Date(this.now()).toISOString() }, id);
+        }
+        return this.set({ status: 'unavailable', account: kept, checkedAt: id === this.keyId ? this.view.checkedAt : null }, id);
       default:
         return this.set({ status: 'unavailable', account: kept, checkedAt: id === this.keyId ? this.view.checkedAt : null }, id);
     }
@@ -270,7 +281,7 @@ export class AccountService {
       return { kind: 'revoked' };
     }
     if (res.status >= 500 || res.status === 429) return { kind: 'offline' };
-    return { kind: 'refused', status: res.status, message: errorMessage(json) || `Lobstack refused that (HTTP ${res.status}).` };
+    return { kind: 'refused', status: res.status, code: errorCode(json), message: errorMessage(json) || `Lobstack refused that (HTTP ${res.status}).` };
   }
 
   /** Once per revoked key: sign out, then tell every window. */

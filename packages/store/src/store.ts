@@ -50,6 +50,7 @@ import { makeRoutineMissRepo } from './repos/routineMisses.js';
 import { makeWorkflowRunRepo } from './repos/workflowRuns.js';
 import { makeAutomationRunRepo } from './repos/automationRuns.js';
 import { makeMemoryRepo, OWNER } from './repos/memory.js';
+import { makeEraseRepo } from './repos/erase.js';
 import { makeHistoryRepo } from './repos/history.js';
 import { makeJobRepo } from './repos/jobs.js';
 import { makePaymentRepo } from './repos/payments.js';
@@ -204,6 +205,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const tables = makeTableRepo(db);
   const memory = makeMemoryRepo(db);
   const history = makeHistoryRepo(db);
+  const erase = makeEraseRepo(db, workspaceId);
   const jobs = makeJobRepo(db);
   const payments = makePaymentRepo(db);
   const improvements = makeImprovementRepo(db);
@@ -358,6 +360,7 @@ export function openStore(opts: OpenStoreOptions): Store {
 
   const store: Store = {
     blobReferences,
+    erase,
     workspace,
     bots,
     channels,

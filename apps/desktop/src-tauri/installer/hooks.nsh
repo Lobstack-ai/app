@@ -291,6 +291,24 @@
   !insertmacro LobBotRetireEveryPreviousName
 !macroend
 
+; ── THE OLD ICON THAT STAYED ──────────────────────────────────────────────────
+;
+; Windows remembers the picture of an .exe by its path, and the path does not
+; change in an update. So an install of 0.12.1, whose .exe held the new logo,
+; still showed the old one on the desktop (Brandon's PC, 2026-12-28). These two
+; say "look again": the documented notice that icons changed, and the tool
+; Windows ships for its icon cache. Neither can fail the install.
+;
+; `Sysnative` is how this 32-bit installer reaches the real System32: the tool
+; has no 32-bit copy.
+!macro NSIS_HOOK_POSTINSTALL
+  ${If} ${FileExists} "$WINDIR\Sysnative\ie4uinit.exe"
+    nsExec::Exec '"$WINDIR\Sysnative\ie4uinit.exe" -show'
+    Pop $0
+  ${EndIf}
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
+!macroend
+
 ; The uninstaller has the identical gap: it removes $INSTDIR after checking only
 ; `Lobstack.exe`, so a running daemon leaves its own directory behind -- and the
 ; next install then writes into the wreckage, which is a worse bug than this one

@@ -552,3 +552,68 @@ button.p-prv-row {
 .lobos .p-card.p-done > span:nth-child(2) { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* An app's tile is drawn at its size on the desktop already. The design's sheet made it 1.65 times that, over its own name. */
 .lobos .p-di-app > span { transform: none; }
+
+/* ── Track Record: how it went, week by week, and each one to open ── */
+.lobos .trk2-top { display: flex; flex-direction: column; gap: 2px; padding: 16px; }
+.lobos .trk2-top > b { font-size: var(--t-body); line-height: 21px; font-weight: 600; }
+.lobos [data-how] { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--t3); }
+.lobos [data-how='edit'] { background: var(--blue); }
+.lobos [data-how='no'] { background: var(--amber); }
+.lobos .trk2-hows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 12px -10px 0; }
+.lobos .trk2-hows button { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; text-align: left; border-radius: var(--r-md); }
+.lobos .trk2-hows button b { font-size: var(--t-xl); line-height: 26px; font-weight: 600; }
+.lobos .trk2-hows button span { display: inline-flex; align-items: center; gap: 7px; font-size: var(--t-sm); line-height: 16px; color: var(--t2); }
+.lobos .trk2-hows button:disabled { cursor: default; }
+.lobos .trk2-hows button:disabled b { color: var(--t3); font-weight: 500; }
+.lobos .trk2-hows button[aria-pressed='true'] { background: var(--sel); }
+.lobos .trk2-weeks { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; margin-top: 16px; }
+.lobos .trk2-weeks button { display: flex; flex-direction: column; gap: 6px; padding: 0; min-width: 0; text-align: left; }
+.lobos .trk2-weeks button[data-off] { opacity: .4; }
+.lobos .trk2-weeks button:disabled { cursor: default; }
+.lobos .trk2-dots { display: flex; flex-wrap: wrap-reverse; align-content: flex-start; gap: 3px; width: 100%; height: 44px; padding: 5px 4px; overflow: hidden; border-bottom: 1px solid var(--line2); border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.lobos .trk2-dots i[data-off] { opacity: .25; }
+.lobos .trk2-weeks small { height: 14px; font-size: var(--t-xs); line-height: 14px; white-space: nowrap; }
+.lobos .trk2-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.lobos .trk2-kinds button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--t-sm); color: var(--t2); }
+.lobos .trk2-kinds button[aria-pressed='true'] { background: var(--sel); color: var(--t1); }
+.lobos .trk2-kinds .p-num { color: var(--t3); }
+.lobos .trk2-list > div + div .trk2-row { border-top: 1px solid var(--line); }
+.lobos .trk2-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 16px; text-align: left; }
+.lobos .trk2-row > .p-two { min-width: 0; }
+.lobos .trk2-row small { display: inline-flex; align-items: center; gap: 6px; }
+.lobos .trk2-row:disabled { cursor: default; }
+.lobos .trk2-list > .p-link { display: block; padding: 10px 16px 14px; }
+.lobos .trk2-list .p-trk-df { margin: 0 16px 12px 46px; }
+@media (hover: hover) {
+  .lobos .trk2-hows button:not(:disabled):hover, .lobos .trk2-row:not(:disabled):hover, .lobos .trk2-kinds button:hover { background: var(--chip); }
+  .lobos .trk2-weeks button:not(:disabled):hover .trk2-dots { background: var(--chip); }
+}
+.lobos .trk2-list[data-line] { border-top: 1px solid var(--line); }
+
+/* Deploy an Environment, and deleting a workspace or a computer (shell/Deploy.tsx, shell/DeletePlace.tsx). */
+.lobos .p-dpbox.dep { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 64px); overflow: auto; padding: 24px; }
+.lobos .dep-top { display: flex; align-items: flex-start; gap: 12px; }
+.lobos .dep-top b { font-size: var(--t-lg); font-weight: 600; line-height: 24px; }
+.lobos .dep-top button { margin: -4px -6px 0 0; }
+.lobos .dep-l { display: block; margin: 20px 0 8px; font-size: var(--t-sm); color: var(--t2); }
+.lobos .dep-lr { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lobos .dep-l input { display: block; width: 100%; height: 40px; margin-top: 8px; padding: 0 12px; border-radius: var(--r-md); background: var(--chip); font-size: var(--t-ui); color: var(--t1); }
+.lobos .dep-places { margin: 0 -12px; }
+.lobos .dep-places button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 12px; border-radius: var(--r-md); text-align: left; color: var(--t1); }
+.lobos .dep-places button[aria-checked='true'] { background: var(--sel); }
+.lobos .dep-places button:disabled { cursor: default; color: var(--t3); }
+.lobos .dep-places i { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--t3); }
+.lobos .dep-places [aria-checked='true'] i { box-shadow: inset 0 0 0 5px var(--blue); }
+.lobos .dep-n { display: block; margin-top: 10px; line-height: 18px; }
+.lobos .dep .p-errt { display: block; margin: 8px 0 0; }
+.lobos .dep-ft { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
+.lobos #gone { position: absolute; inset: 0; z-index: 9900; }
+.lobos .gone-sh .p-pp-box { padding: 0; border-top: 0; }
+.lobos .gone-sh .p-fld { color: var(--t2); }
+.lobos .env-line { position: relative; display: flex; align-items: center; border-radius: var(--r-md); }
+.lobos .env-line > .p-envrow { min-width: 0; padding-right: 44px; }
+.lobos .env-more { position: absolute; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--t3); }
+.lobos .env-more:hover, .lobos .env-more:focus-visible { background: var(--chip); color: var(--t1); }
+@media (hover: hover) {
+  .lobos .dep-places button:not(:disabled, [aria-checked='true']):hover { background: var(--chip); }
+}

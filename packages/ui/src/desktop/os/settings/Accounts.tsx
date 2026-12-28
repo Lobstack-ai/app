@@ -50,12 +50,23 @@ export function Accounts(): JSX.Element {
         <Face size={64} />
         <span className={p('two grow')}>
           <b>{me.name}</b>
-          <small className={p('muted')}>{me.email ?? 'This computer only'}</small>
+          <small className={p('muted')}>{inside ? (me.again ? (me.email ?? 'This computer only') : me.line) : 'This computer only'}</small>
         </span>
         <Btn onClick={() => setDoing(doing === 'me' ? null : 'me')}>Edit</Btn>
-        {inside ? <Btn onClick={() => setDoing('out')}>Log Out</Btn> : <LogIn />}
+        {inside && !me.again ? <Btn onClick={() => setDoing('out')}>Log Out</Btn> : <LogIn />}
       </div>
-      {inside ? null : <LogIn panel />}
+      {me.again ? (
+        <div className={p('crow')} role="status">
+          <span className={p('two grow')}>
+            <span>Your Lobstack login has ended</span>
+            <small className={p('muted')}>lobstack.ai no longer takes the login this computer has. Log in again and your account, team and sharing come back. Nothing here is lost</small>
+          </span>
+          <Btn kind="ghost" onClick={() => setDoing('out')}>
+            Log Out
+          </Btn>
+        </div>
+      ) : null}
+      {inside && !me.again ? null : <LogIn panel again={me.again} />}
       {doing === 'out' ? (
         <Ask title="Log out of lobstack.ai?" yes="Log Out" busy={busy} onNo={() => setDoing(null)} onYes={() => void logOut()}>
           Your agents, files and receipts stay on this computer. Agents that think with Lobstack wait until you log in again

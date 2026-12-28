@@ -186,6 +186,16 @@ describe('account.get', () => {
     await expect(h.call('provider.get')).resolves.toMatchObject({ lobstack: { hasKey: true } });
   });
 
+  it('a login the site no longer takes says "again", keeps the key, and is itself once they log in', async () => {
+    await writeCredential(h.deps.vault, 'lobstack', 'lob_nobody_knows_this_one', BASE);
+    const view = await h.call<AccountView>('account.get', { refresh: true });
+    expect(view.status).toBe('again');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('lob_nobody_knows_this_one');
+    await writeCredential(h.deps.vault, 'lobstack', h.key, BASE);
+    await h.deps.account!.keyChanged();
+    expect((await h.deps.account!.refresh()).status).toBe('ready');
+  });
+
   it('offline keeps the last account on screen, marked offline, and asks again later', async () => {
     const ready = await h.call<AccountView>('account.get', { refresh: true });
     h.site.offline = true;

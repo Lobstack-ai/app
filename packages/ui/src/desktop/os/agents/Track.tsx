@@ -2,8 +2,7 @@ import { useState } from 'react';
 import type { Bot } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { G, p } from '../../p.js';
-import { Link } from '../../parts.js';
-import { compare, HOW, kept, summary, type Mark, type MarkKind, type Piece } from './trackMarks.js';
+import { compare, HOW, summary, weeks, type Mark, type MarkKind, type Piece } from './trackMarks.js';
 
 const CALENDAR = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const KINDS: ReadonlyArray<readonly [MarkKind, string, JSX.Element]> = [
@@ -16,130 +15,143 @@ const KINDS: ReadonlyArray<readonly [MarkKind, string, JSX.Element]> = [
 const day = (iso: string): string => (new Date(iso).toDateString() === new Date().toDateString() ? 'Today' : new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
 const said = (list: Piece[], Tag: 'del' | 'ins'): JSX.Element[] => list.map((x, i) => (x.changed ? <Tag key={i}>{x.words} </Tag> : <span key={i}>{x.words} </span>));
 
-/** One mark for each thing you decided. Full height: as it was. Half: you changed it first. A dot: you said no. */
+const SHOWN = 5;
+const HOWS = ['same', 'edit', 'no'] as const;
+
+/**
+ * What you did with what it asked: when, how it went, and each one to open.
+ * A mark sits in the week it happened. Pressing a count, a kind or a week
+ * leaves only those in the list under it.
+ */
 export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null }): JSX.Element {
   const actions = useActions();
+  const [how, setHow] = useState<Mark['how'] | null>(null);
   const [kind, setKind] = useState<MarkKind | null>(null);
+  const [week, setWeek] = useState<number | null>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const s = summary(marks ?? []);
-  const pick = (k: MarkKind | null): void => {
-    setKind(k);
+  const list = marks ?? [];
+  if (list.length === 0)
+    return (
+      <section className={p('trk')}>
+        <h3 className={p('gl-h')}>Track Record</h3>
+        <div className={p('gl')}>
+          <div className={p('gl-r muted')}>{marks === null ? 'Reading…' : `Nothing yet. Each time you answer ${bot.name}, it shows up here`}</div>
+        </div>
+      </section>
+    );
+  const s = summary(list);
+  const cols = weeks(list);
+  const kinds = KINDS.map(([k, name, icon]) => ({ k, name, icon, n: list.filter((m) => m.kind === k).length })).filter((x) => x.n > 0);
+  const fits = (m: Mark): boolean => (how === null || m.how === how) && (kind === null || m.kind === kind) && (week === null || cols[week]!.marks.includes(m));
+  const found = list.filter(fits).reverse();
+  const only = how !== null || kind !== null || week !== null;
+  const from = (f: () => void): void => {
+    f();
     setAll(false);
     setOpen(null);
   };
-  const count = (how: Mark['how']): number => (marks ?? []).filter((m) => m.how === how).length;
+  const iconOf = (k: MarkKind): JSX.Element => KINDS.find(([x]) => x === k)![2];
   return (
     <section className={p('trk')}>
       <h3 className={p('gl-h')}>
         Track Record
-        <small className={p('muted')}>{marks && marks.length > 0 ? 'Last 90 days' : ''}</small>
+        <small className={p('muted')}>Last 90 days</small>
       </h3>
       <div className={p('gl')}>
-        {marks && marks.length > 0 ? (
-          <>
-            <div className={p('trk-t')}>
-              <b>{s.title}</b>
-              <small className={p('muted')}>{s.rest}</small>
-              <div className={p('trk-m')} role="img" aria-label={`${count('same')} as they were, ${count('edit')} changed, ${count('no')} refused`}>
-                {marks.slice(-90).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    tabIndex={-1}
-                    className={p(m.how, kind === m.kind ? 'hi' : kind && 'lo')}
-                    title={`${day(m.at)}: ${m.words}. ${HOW[m.how]}`}
-                    onClick={() => {
-                      pick(m.kind);
-                      setAll(marks.filter((x) => x.kind === m.kind).reverse().indexOf(m) > 5);
-                      setOpen(m.was !== undefined ? m.id : null);
-                    }}
-                  >
-                    <i />
-                  </button>
-                ))}
-              </div>
-              <div className={p('trk-k')}>
-                {(['same', 'edit', 'no'] as const).map((h) => (
-                  <span key={h}>
-                    <span className={p('trk-i', h)}>
-                      <i />
-                    </span>
+        <div className="trk2-top">
+          <b>{s.title}</b>
+          <small className={p('muted')}>{s.rest}</small>
+          <div className="trk2-hows" role="group" aria-label="How it went">
+            {HOWS.map((h) => {
+              const n = list.filter((m) => m.how === h).length;
+              return (
+                <button key={h} type="button" disabled={n === 0} aria-pressed={how === h} onClick={() => from(() => setHow(how === h ? null : h))}>
+                  <b className={p('num')}>{n}</b>
+                  <span>
+                    <i data-how={h} />
                     {HOW[h]}
                   </span>
-                ))}
-              </div>
-            </div>
-            {KINDS.map(([k, name, icon]) => {
-              const mine = marks.filter((m) => m.kind === k);
-              if (mine.length === 0) return null;
-              const on = kind === k;
-              const list = [...mine].reverse();
-              return (
-                <div key={k} style={{ display: 'contents' }}>
-                  <button type="button" className={p('gl-r trk-r')} aria-expanded={on} onClick={() => pick(on ? null : k)}>
-                    {icon}
-                    <span className={p('grow')}>{name}</span>
-                    <span className={p('muted num')}>{kept(mine)}</span>
-                    <G d={on ? 'M8 14l4-4 4 4' : 'M8 10l4 4 4-4'} s={14} />
-                  </button>
-                  {on ? (
-                    <div className={p('trk-l')}>
-                      {list.slice(0, all ? 99 : 6).map((m) => {
-                        const d = open === m.id && m.was !== undefined ? compare(m.was, m.now ?? '') : null;
-                        return (
-                          <div key={m.id} style={{ display: 'contents' }}>
-                            <div className={p('trk-e')}>
-                              <span className={p('trk-i', m.how)}>
-                                <i />
-                              </span>
-                              {m.runId ? (
-                                <button type="button" className={p('grow clip')} style={{ textAlign: 'left' }} onClick={() => actions.setView({ kind: 'run', runId: m.runId! })}>
-                                  {m.words}
-                                </button>
-                              ) : (
-                                <span className={p('grow clip')}>{m.words}</span>
-                              )}
-                              {m.was !== undefined ? (
-                                <Link aria-expanded={d !== null} onClick={() => setOpen(d ? null : m.id)}>
-                                  {d ? 'Hide' : 'See What You Changed'}
-                                </Link>
-                              ) : (
-                                <small className={p('muted')}>{HOW[m.how]}</small>
-                              )}
-                              <small className={p('muted num trk-d')}>{day(m.at)}</small>
-                            </div>
-                            {d ? (
-                              <div className={p('trk-df')}>
-                                <p>
-                                  <small>{bot.name} wrote</small>
-                                  {said(d.was, 'del')}
-                                </p>
-                                <p>
-                                  <small>You kept</small>
-                                  {said(d.now, 'ins')}
-                                </p>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                      {mine.length > 6 && !all ? (
-                        <button type="button" className={p('link trk-a')} onClick={() => setAll(true)}>
-                          See All {mine.length}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
+                </button>
               );
             })}
-          </>
-        ) : (
-          <div className={p('gl-r muted')}>{marks === null ? 'Reading…' : `Nothing yet. Each time you answer ${bot.name}, it shows up here`}</div>
-        )}
+          </div>
+          <div className="trk2-weeks" role="group" aria-label="Week by week">
+            {cols.map((c, i) => (
+              <button
+                key={c.from}
+                type="button"
+                disabled={c.marks.length === 0}
+                aria-pressed={week === i}
+                aria-label={`${c.label}, ${c.marks.length} ${c.marks.length === 1 ? 'answer' : 'answers'}`}
+                title={c.marks.length ? `${c.label}: ${c.marks.length}` : undefined}
+                data-off={(week !== null && week !== i) || undefined}
+                onClick={() => from(() => setWeek(week === i ? null : i))}
+              >
+                <span className="trk2-dots">
+                  {c.marks.slice(-24).map((m) => (
+                    <i key={m.id} data-how={m.how} data-off={!((how === null || m.how === how) && (kind === null || m.kind === kind)) || undefined} />
+                  ))}
+                </span>
+                <small className={p('muted')}>{c.month ?? ''}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+        {kinds.length > 1 || only ? (
+          <div className="trk2-kinds" role="group" aria-label="What it was">
+            <button type="button" aria-pressed={!only} onClick={() => from(() => (setHow(null), setKind(null), setWeek(null)))}>
+              All
+            </button>
+            {kinds.map((x) => (
+              <button key={x.k} type="button" aria-pressed={kind === x.k} onClick={() => from(() => setKind(kind === x.k ? null : x.k))}>
+                {x.name}
+                <span className={p('num')}>{x.n}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="trk2-list" data-line={kinds.length > 1 || only ? undefined : ''}>
+          {found.slice(0, all ? 200 : SHOWN).map((m) => {
+            const d = open === m.id && m.was !== undefined ? compare(m.was, m.now ?? '') : null;
+            const go = m.was !== undefined ? () => setOpen(d ? null : m.id) : m.runId ? () => actions.setView({ kind: 'run', runId: m.runId! }) : undefined;
+            return (
+              <div key={m.id}>
+                <button type="button" className="trk2-row" disabled={!go} onClick={go} aria-expanded={m.was !== undefined ? d !== null : undefined} title={m.words}>
+                  <span className={p('muted')}>{iconOf(m.kind)}</span>
+                  <span className={p('two grow')}>
+                    <span className={p('clip')}>{m.words}</span>
+                    <small className={p('muted')}>
+                      <i data-how={m.how} />
+                      {HOW[m.how]} · {day(m.at)}
+                    </small>
+                  </span>
+                  {go ? <G d={m.was !== undefined ? (d ? 'M8 14l4-4 4 4' : 'M8 10l4 4 4-4') : 'M10 7l5 5-5 5'} s={14} /> : null}
+                </button>
+                {d ? (
+                  <div className={p('trk-df')}>
+                    <p>
+                      <small>{bot.name} wrote</small>
+                      {said(d.was, 'del')}
+                    </p>
+                    <p>
+                      <small>You kept</small>
+                      {said(d.now, 'ins')}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {found.length === 0 ? <div className={p('gl-r muted')}>None like that</div> : null}
+          {found.length > SHOWN && !all ? (
+            <button type="button" className={p('link')} onClick={() => setAll(true)}>
+              See All {found.length}
+            </button>
+          ) : null}
+        </div>
       </div>
-      {(marks ?? []).some((m) => m.kind === 'mail') ? <small className={p('muted gl-n')}>Sending as you always asks, however good the record is</small> : null}
+      {list.some((m) => m.kind === 'mail') ? <small className={p('muted gl-n')}>Sending as you always asks, however good the record is</small> : null}
     </section>
   );
 }
