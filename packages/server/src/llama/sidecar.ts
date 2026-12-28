@@ -85,6 +85,15 @@ export function promptCacheMb(ramMb: number): number {
   return Math.min(2048, Math.max(0, Math.floor(ramMb / 16)));
 }
 
+/**
+ * The most a model may think before each reply, in tokens. Whether it thinks
+ * is left to its own template (llama-server's `--reasoning auto`), and Qwen's
+ * do: on the hard test of 2026-12-27 that took Qwen3.8-27B from 12-14 of 20 to
+ * 18-20, with this limit. Without one, a long thought can fill the whole reply
+ * (localTuning.ts `LOCAL_MAX_TOKENS`) and the person gets an empty message.
+ */
+export const THINKING_TOKENS = 3000;
+
 /** A port on 127.0.0.1 nobody is using right now. */
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -229,6 +238,7 @@ export class LlamaSidecar extends EventEmitter {
       '--ctx-size', String(o.contextSize ?? 16384),
       '--n-gpu-layers', String(o.gpuLayers ?? 999),
       '--cache-ram', String(promptCacheMb(totalmem() / 1024 / 1024)),
+      '--reasoning-budget', String(THINKING_TOKENS),
       ...(o.extraArgs ?? []),
     ];
   }
