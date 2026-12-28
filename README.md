@@ -3,27 +3,27 @@
 <a href="https://www.lobstack.ai/download">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/readme/banner-light.png">
-    <img src="docs/readme/banner-dark.png" alt="Lobstack. The computer where AI does the work and asks first." width="900">
+    <img src="docs/readme/banner-dark.png" alt="LobstackOS. The desktop where agents work and you decide." width="900">
   </picture>
 </a>
 
-# The Lobstack app
+# LobstackOS
 
-Message an agent like a colleague. It does the work in your repos, files and apps,<br>
-and **stops for your yes before it changes anything.**
+A whole desktop for you and your agents, on the computer you already have.<br>
+They do the work and **stop for your yes before they change anything.**
 
 [![Latest release](https://img.shields.io/github/v/release/Lobstack-ai/app?label=release&color=111)](https://github.com/Lobstack-ai/app/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-111)](LICENSE)
 [![CI](https://github.com/Lobstack-ai/app/actions/workflows/ci.yml/badge.svg)](https://github.com/Lobstack-ai/app/actions/workflows/ci.yml)
 [![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111)](https://www.lobstack.ai/download)
 
-[**Download**](https://www.lobstack.ai/download) &nbsp;·&nbsp; [Docs](https://www.lobstack.ai/docs/app) &nbsp;·&nbsp; [The full guide](docs/GUIDE.md) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md) &nbsp;·&nbsp; [lobstack.ai](https://www.lobstack.ai)
+[**Download**](https://www.lobstack.ai/download) &nbsp;·&nbsp; [Docs](https://www.lobstack.ai/docs/lobstackos) &nbsp;·&nbsp; [The full guide](docs/GUIDE.md) &nbsp;·&nbsp; [Contribute](CONTRIBUTING.md) &nbsp;·&nbsp; [lobstack.ai](https://www.lobstack.ai)
 
 <br>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/home-light.png">
-  <img src="docs/readme/home-dark.png" alt="The Lobstack app's Home: what needs you, with Review on each waiting approval, what is working now, recent documents and what is coming up." width="860">
+  <img src="docs/readme/home-dark.png" alt="LobstackOS, a desktop with a dock and app icons. Home is open: what agents finished while you were away, a box to describe a job, and what is waiting for you." width="860">
 </picture>
 
 </div>
@@ -44,9 +44,9 @@ Computers were built for a person at the keyboard. You read the email before it 
 checked the amount before you paid. Now AI agents are doing that work, with your files, your logins
 and your money, and somebody still has to answer for it.
 
-This app puts your yes back in front of the moments that matter. It's also the start of something
-bigger: **LobstackOS**, a full desktop built around agents, approvals and receipts. That's in the
-works, and it isn't out yet.
+LobstackOS puts your yes back in front of the moments that matter. It opens in a window or full
+screen on Windows, macOS and Linux, and your other programs keep working. If you had the Lobstack
+app, this is the same app: it arrived as an update, with your agents and conversations in it.
 
 <br>
 
@@ -104,8 +104,8 @@ account** with that tool, under Lobstack's rules:
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/readme/picker-light.png">
-  <img src="docs/readme/picker-dark.png" alt="An agent's Brain settings with the model list open: Claude Opus 5 and GPT-5.5 from the Lobstack API, then Claude Code, Codex and Hermes Agent, each running on your own login." width="860">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/models-light.png">
+  <img src="docs/readme/models-dark.png" alt="Models and Plans in LobstackOS Settings: Astacor as the default model, then Claude, ChatGPT, Gemini, GitHub Copilot, Grok and models on this computer." width="860">
 </picture>
 </div>
 
@@ -139,16 +139,18 @@ off, or make a new one, and it stops at once. How it's kept safe is in
 
 <br>
 
-## Meet the Lob family
+## One desktop, for you and them
 
 <div align="center">
-<img src="docs/readme/lob-family.png" alt="The Lob family: twelve Lob heads, each with its own antenna tip and colour, and six wearing a job: a headset, glasses, a pencil, a hard hat, an eyeshade and a bow tie." width="860">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/start-light.png">
+  <img src="docs/readme/start-dark.png" alt="LobstackOS with Start open: pinned apps such as Files, Browser, Mail, Calendar and Wallet, then agents and recent work." width="860">
+</picture>
 </div>
 
-Every agent wears Lob's head with its own antenna tip and colour, and keeps it when you rename it.
-Agents made from a job wear the job: **Help Desk** a headset, **Counsel** glasses, **Campaigns** a
-pencil, **Ops** a hard hat, **Ledger** an eyeshade, **Sales** a bow tie. Outside agents keep their
-own initials. Status is a small dot, never a different face.
+Files, Browser, Mail, Calendar, Lobstack Code, Terminal, Wallet, Work, Store and Settings are built in.
+Your own mail, calendar and browser stay yours: agents can't see them. The money in Wallet is test
+money for now.
 
 <br>
 
@@ -157,7 +159,7 @@ own initials. Status is a small dot, never a different face.
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/approval-light.png">
-  <img src="docs/readme/approval-dark.png" alt="An approval card: the agent wants to change a file, the diff is shown, and nothing is written until you press Approve or Deny." width="860">
+  <img src="docs/readme/approval-dark.png" alt="Approvals in LobstackOS: a plan with its steps, then a GitHub request with its details. Each has Approve and Not Now." width="860">
 </picture>
 </div>
 
@@ -188,9 +190,9 @@ The whole model is in [the guide](docs/GUIDE.md#the-approval-model).
 | **Windows · macOS · Linux** | [lobstack.ai/download](https://www.lobstack.ai/download) — `.exe`, `.dmg` (Apple Silicon), `.AppImage` and `.deb` |
 | **Homebrew** | `brew install --cask lobstack-ai/tap/lobstack` |
 
-Signed on Windows, signed and notarized by Apple on macOS, and it updates itself. Open it,
-press **Log In with Lobstack**, and you start with **$5 of credit for 30 days, no card**. Or run on
-GitHub Copilot or your own OpenAI or Anthropic key instead. [Pricing →](https://www.lobstack.ai/pricing)
+Signed on Windows, signed and notarized by Apple on macOS, and it updates itself. Open it
+and connect the AI you already have: a Claude, ChatGPT, GitHub Copilot or Grok plan, or your own
+key. It's free to download, with no card. [Pricing →](https://www.lobstack.ai/pricing)
 
 ### Build it from source
 
