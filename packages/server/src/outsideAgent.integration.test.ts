@@ -187,8 +187,8 @@ describe('an outside agent in a real run', () => {
   it('asks before the agent opens a settings file by itself, even on "Never ask", and says where the passwords go', async () => {
     const { botId, threadId } = await bound();
     store.bots.update(botId, { approvalPolicy: 'auto' });
-    const runId = await runAnswering(threadId, botId, 'run:cat .env\nrun:git status', 'approve_once');
-    const [card, other] = store.approvals.listByRun(runId);
+    const runId = await runAnswering(threadId, botId, 'run:git status\nrun:cat .env', 'approve_once');
+    const [other, card] = store.approvals.listByRun(runId);
     expect(card).toMatchObject({ kind: 'shell', target: 'cat .env', state: 'granted', decidedBy: 'person' });
     expect(card!.intention).toContain('go to this agent’s own model');
     expect(other).toMatchObject({ target: 'git status', decidedBy: 'policy' });
