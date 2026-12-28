@@ -96,7 +96,7 @@ import {
 import { ConsentStore, fingerprint, networkKey, settingsKey } from './acpConsent.js';
 import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
-import { findOffered, modelOptionOf, offeredModels, rateLimitOf, wayStopOf, WayError, type PlanUse } from './acpPlans.js';
+import { findOffered, modelChoicesOf, rateLimitOf, wayStopOf, WayError, type PlanUse } from './acpPlans.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -172,6 +172,12 @@ export interface AcpAgentLaunch {
    * `TERMINAL_CWD`). The process itself still starts in a neutral folder.
    */
   workDirEnv?: string;
+  /**
+   * The way in that means "the login it already has", for an agent that
+   * offers one and opens no session until it is named (Grok Build:
+   * `cached_token`). Named only when the agent lists it.
+   */
+  savedLogin?: string;
   /**
    * Its terminal setup is choosing the model account it runs on (Hermes),
    * not a sign-in to the agent maker's account: said so when it opens.
@@ -1005,7 +1011,10 @@ export function toPermissionAsk(
   switch (kind) {
     case 'execute': {
       const command = commandOf(call) ?? title;
-      return { ...base, kind: 'shell', target: command, detail: command, readOnly: false };
+      // Claude Code and others say what the command is for. The card shows the command itself under it, always.
+      const why = (call.rawInput as { description?: unknown } | null | undefined)?.description;
+      const intention = typeof why === 'string' && why.trim() ? why.trim().replace(/\s+/g, ' ').slice(0, 160) : title;
+      return { ...base, intention, kind: 'shell', target: command, detail: command, readOnly: false };
     }
     case 'edit':
     case 'delete':
@@ -1232,6 +1241,14 @@ function needsOurInput(m: acp.AuthMethod): boolean {
   const meta = ((m as { _meta?: Record<string, unknown> | null })._meta ?? {}) as Record<string, unknown>;
   if ('api-key' in meta || 'gateway' in meta) return true;
   return /(^|[-_])(api[-_]?key|gateway)$/i.test(m.id);
+}
+
+/** Use the login the agent already has, when it is one that has to be told to. False: it has none. */
+export async function useSavedLogin(agent: acp.ClientConnection['agent'], launch: Pick<AcpAgentLaunch, 'name' | 'savedLogin'>, methods: readonly acp.AuthMethod[], ms: number): Promise<boolean> {
+  const id = launch.savedLogin;
+  if (!id || !methods.some((m) => m.id === id)) return false;
+  await withTimeout(agent.request('authenticate', { methodId: id, _meta: { headless: true } }), ms, `${launch.name} logging in`);
+  return true;
 }
 
 /**
@@ -1508,6 +1525,7 @@ class AcpSession implements RuntimeSession {
     const caps = init.agentCapabilities ?? {};
     this.authMethods = init.authMethods ?? [];
     proc.record();
+    await useSavedLogin(conn.agent, this.launch, this.authMethods, this.opts.startTimeoutMs);
 
     /*
      * Our tools, and the agent's connectors, through our own gate -- never the
@@ -1566,16 +1584,16 @@ class AcpSession implements RuntimeSession {
   private async holdModel(opened: SessionModes): Promise<void> {
     const wanted = this.spec.agentModel;
     if (!wanted) return;
-    const option = modelOptionOf(opened);
+    const choices = modelChoicesOf(opened);
     const refused = new WayError(`${runtimeLabelOf(this.launch)} doesn’t offer ${prettyModelName(wanted)}.`, { why: 'not_offered', until: null });
-    if (!option) throw refused;
-    const listed = findOffered(offeredModels(option), wanted);
+    if (!choices) throw refused;
+    const listed = findOffered(choices.models, wanted);
     /* Claude Code checks a model it doesn't list with Anthropic itself, so it is asked; the others only run what they list. */
     if (!listed && this.launch.id !== 'claude-code') throw refused;
     const value = listed?.value ?? wanted;
-    if (option.currentValue === value) return;
+    if (choices.current === value) return;
     try {
-      await withTimeout(this.conn!.agent.request('session/set_config_option', { sessionId: this.acpId, configId: option.id, value }), this.opts.startTimeoutMs, `${this.launch.name} setting its model`);
+      await withTimeout(choices.set(this.conn!.agent, this.acpId, value), this.opts.startTimeoutMs, `${this.launch.name} setting its model`);
     } catch (err) {
       if (needsSignIn(err)) throw err;
       this.opts.log?.('warn', 'the agent would not switch to the model picked', { agent: this.launch.id, model: wanted, error: describe(err) });
@@ -1762,8 +1780,8 @@ class AcpSession implements RuntimeSession {
         const yes = await this.setupCard(
           `Run ${name} in ${project.name}`,
           `network:${this.launch.id}:${project.key}`,
-          `${name} runs its own commands, so ${project.name}'s allowed-sites list doesn't apply to it. ` +
-            `Lobstack still asks before it changes things, and remembers this yes for ${project.name}.`,
+          `${name} runs its own commands, so it can reach any website from here, not only the ones ${project.name} allows. ` +
+            `It still asks before it changes anything. You’re asked this once for ${project.name}.`,
           true,
         );
         if (!yes) {

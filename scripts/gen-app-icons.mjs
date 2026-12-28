@@ -7,7 +7,10 @@
  *
  *   60px and up   icons/source/app-icon.png: the symbol in glass on the black
  *                 tile, resampled once to the size it is shown at.
- *   16 to 48px    icons/source/symbol-small.svg: the kit's own cut for small
+ *   24 to 48px    The same glass, closer in, so the symbol fills more of the
+ *                 tile (Brandon, 2026-12-28: a Windows desktop icon is 48px,
+ *                 and it has to be the 3D one).
+ *   16 and 20px   icons/source/symbol-small.svg: the kit's own cut for small
  *                 sizes, white on the black tile, drawn at that size and larger
  *                 in the tile.
  *
@@ -46,8 +49,11 @@ const SYMBOL = readFileSync(join(ICONS, 'source/symbol-small.svg'), 'utf8');
 /** Every size Windows asks an .ico for, across its scale factors. */
 export const ICO_SIZES = [256, 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128];
 const TRAY_SIZES = [16, 20, 24, 32];
-/** Up to this size the icon is flat: glass blurs when it is this small. */
-const SMALL_MAX = 48;
+/** Up to this size the icon is flat: glass turns to mush in a title bar. */
+const SMALL_MAX = 20;
+/** Up to this size the glass is drawn closer in: this much of the square art, from its middle. */
+const CLOSE_MAX = 48;
+const CLOSE = 0.8;
 /** How much of the tile the symbol fills when it is small. */
 const SMALL_INK = 0.72;
 /** Superellipse exponent: the squircle every platform has converged on. */
@@ -72,6 +78,15 @@ function squircle(size, steps = 360) {
 const png = (image) => image.ensureAlpha().png({ compressionLevel: 9 }).toBuffer();
 
 async function tile(size) {
+  if (size > SMALL_MAX && size <= CLOSE_MAX) {
+    const art = sharp(join(ICONS, 'source/app-icon-square.png'));
+    const { width } = await art.metadata();
+    const side = Math.round(width * CLOSE);
+    const at = Math.round((width - side) / 2);
+    const glass = await art.extract({ left: at, top: at, width: side, height: side }).resize(size, size, { kernel: 'lanczos3' }).sharpen({ sigma: 0.6 }).png().toBuffer();
+    const shape = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><path d="${squircle(size)}" fill="#fff"/></svg>`);
+    return png(sharp(glass).ensureAlpha().composite([{ input: shape, blend: 'dest-in' }]));
+  }
   if (size > SMALL_MAX) return png(sharp(APP_ICON).resize(size, size, { kernel: 'lanczos3', fit: 'fill' }));
   const ground = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><path d="${squircle(size)}" fill="#0b0b0c"/></svg>`);
   return png(sharp(ground).composite([{ input: await symbol(Math.round(size * SMALL_INK), '#ffffff'), gravity: 'centre' }]));

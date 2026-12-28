@@ -1,3 +1,4 @@
+import { PaymentService } from './payments/service.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   copyFileSync,
@@ -354,6 +355,31 @@ describe('deleting a workspace', () => {
     expect(await h.deps.vault.has('cred-1')).toBe(false);
     expect(h.manager.get(first)).toBeUndefined();
     expect(h.manager.active().store.workspace.get().name).toBe('Marketing');
+  });
+});
+
+describe('deleting a computer takes what its agents kept outside its folder', () => {
+  it('counts it first, then its wallet key and trigger secret go, and the other computer keeps its own', async () => {
+    const h = await rig();
+    const first = h.manager.activeId;
+    const store = h.manager.active().store;
+    const bot = store.bots.list()[0] ?? store.bots.create({ name: 'Ana', role: '', systemPrompt: '' });
+    const thread = store.threads.create({ channelId: store.channels.dmFor(bot.id, bot.name).id, botId: bot.id });
+    store.messages.create({ threadId: thread.id, authorKind: 'human', authorId: 'user', bodyMd: 'hello' });
+    const ref = new PaymentService(store, h.deps.vault).vaultRef(bot.id);
+    await h.deps.vault.put(ref, { key: 'x' });
+
+    expect(await h.call('workspace.holds', { workspaceId: first })).toMatchObject({ conversations: 1, stuck: expect.stringContaining('only one') });
+    await h.call('workspace.create', { name: 'Marketing' });
+    const other = h.manager.active().store.bots.list()[0];
+    const kept = other ? new PaymentService(h.manager.active().store, h.deps.vault).vaultRef(other.id) : null;
+    if (kept) await h.deps.vault.put(kept, { key: 'y' });
+    expect(await h.call('workspace.holds', { workspaceId: first })).toMatchObject({ conversations: 1, stuck: null });
+
+    await h.call('workspace.remove', { workspaceId: first, confirmName: 'Lobstack' });
+    expect(await h.deps.vault.has(ref)).toBe(false);
+    if (kept) expect(await h.deps.vault.has(kept)).toBe(true);
+    await expect(h.call('workspace.holds', { workspaceId: first })).rejects.toThrow(/no longer exists/);
   });
 });
 

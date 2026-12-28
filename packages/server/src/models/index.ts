@@ -8,6 +8,7 @@ import { outsideAgentId, type AgentRuntime, type PlanId, type PlanProgress, type
 import {
   AcpProgram,
   ClaudeProgram,
+  GrokProgram,
   CodexProgram,
   CopilotProgram,
   createByokRuntime,
@@ -105,7 +106,8 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
   const programOf = (runtime: string): ProgramOptions => ({ launch: () => launch(runtime), env: d.agentEnv, workDir: join(config.sessionDir, 'acp'), clientName, clientVersion: d.version });
   programs.set('claude', new ClaudeProgram(programOf('acp:claude-code')));
   programs.set('openai', new CodexProgram(programOf('acp:codex')));
-  programs.set('mistralai', new AcpProgram(programOf('acp:mistral-vibe')));
+  programs.set('mistralai', new AcpProgram(programOf('acp:mistral-vibe'), ['mistral.ai']));
+  programs.set('x', new GrokProgram(programOf('acp:grok-build')));
   programs.set('githubcopilot', new CopilotProgram(programOf('acp:copilot')));
 
   const dir = join(config.dataDir, 'models');

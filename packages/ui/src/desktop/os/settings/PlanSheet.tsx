@@ -3,15 +3,20 @@ import { createPortal } from 'react-dom';
 import type { ModelsView, PayWay, PlanId, PlanProgress } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
+import { copyText } from '../../../lib/clipboard.js';
+import { showLoginPage, type LoginShowing } from '../../../lib/loginPage.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { BrandTile } from '../../Brand.js';
 import { changeModels, modelFor, modelOf, planOf, planWords, startPlan, type PlanWords } from '../../models.js';
 import { G, p } from '../../p.js';
-import { Btn, Toggle } from '../../parts.js';
+import { isDesktopShell } from '../../../lib/platform.js';
+import { Btn, Toggle, stage } from '../../parts.js';
 
 /**
  * Connecting a plan, in the design's four steps. Logging in happens on the
- * company's own page: nothing typed there passes through Lobstack.
+ * company's own page, shown here in the sheet (lib/loginPage.ts): nothing
+ * typed there passes through Lobstack. Where the page can't be shown it opens
+ * in the person's own browser, by itself.
  */
 
 type Step = 'intro' | 'login' | 'key' | 'allow' | 'agents';
@@ -31,6 +36,8 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const [keep, setKeep] = useState(true);
   const [agents, setAgents] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  /** Their own browser: they asked for it, or the page couldn't be shown here. */
+  const [outside, setOutside] = useState(false);
   const started = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const bots = state.bots.filter((b) => !b.archived);
@@ -64,6 +71,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const login = async (): Promise<void> => {
     if (w.keyOnly) return setStep('key');
     setGot(null);
+    setOutside(false);
     setStep('login');
     started.current = true;
     try {
@@ -93,6 +101,20 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     onConnected(id);
   };
 
+  const url = step === 'login' && got?.state === 'waiting' && !got.needsKey ? got.url : null;
+  const here = url !== null && !outside && isDesktopShell();
+  /* Not shown here, so opened there: once for each page, never left for the person to find. */
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!url || here || opened.current === url) return;
+    opened.current = url;
+    void openUrl(url).catch(() => undefined);
+  }, [url, here]);
+  /* Its program isn't here and can't be fetched: a key does the same job. */
+  useEffect(() => {
+    if (step === 'login' && got?.needsKey && w.keysAt) setStep('key');
+  }, [step, got, w]);
+
   const at = AT[step];
   const cancel = (
     <Btn kind="ghost" onClick={close}>
@@ -117,9 +139,14 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = <LogIn w={w} got={got} credits={credits} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} onAgain={() => void login()} />;
     foot = (
       <>
+        {here ? (
+          <Btn kind="ghost" style={{ marginRight: 'auto' }} onClick={() => setOutside(true)}>
+            Use My Own Browser
+          </Btn>
+        ) : null}
         <Btn kind="ghost" onClick={() => setStep('intro')}>
           Back
         </Btn>
@@ -136,6 +163,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
           </button>{' '}
           and paste it here. {w.by} bills you for what agents use
         </p>
+        {got?.needsKey && got.message ? <small className={p('muted lf-note')}>{got.message}</small> : null}
         <label className={p('fld')}>
           <span>{w.by} key</span>
           <input type="password" value={key} autoComplete="off" spellCheck={false} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && key.trim() && !busy && void useKey()} />
@@ -202,7 +230,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     );
   }
   const flow = (
-    <div className={p('pl-flow')}>
+    <div className={`${p('pl-flow')}${here ? ' os-lfhere' : ''}`}>
       <div className={p('st-scrim')} onClick={close} />
       <div ref={box} className={p('st-sheet pl-sheet lf')} role="dialog" aria-modal="true" aria-label={`Connect ${w.name}`}>
         <div className={p('lf-h')}>
@@ -210,7 +238,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
           <span className={p('two grow')}>
             <b>Connect {w.name}</b>
             <small className={p('muted')}>
-              Step {at + 1} of 4 · {credits && step === 'allow' ? 'Set a Limit' : NAMES[at]}
+              Step {at + 1} of 4 · {credits && step === 'allow' ? 'Set a Limit' : step === 'key' ? 'Paste a Key' : NAMES[at]}
             </small>
           </span>
           <Btn kind="ghost icon" aria-label="Close" onClick={close}>
@@ -226,7 +254,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     </div>
   );
   /* Over the whole window, its sidebar too. */
-  const inner = document.querySelector(`#win-settings .${p('inner')}`);
+  const inner = here ? stage() : document.querySelector(`#win-settings .${p('inner')}`);
   return inner ? createPortal(flow, inner) : flow;
 }
 
@@ -234,12 +262,18 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   const credits = w.id === 'openrouter';
   const steps: ReadonlyArray<readonly [string, string]> = credits
     ? [
-        ['Log in on openrouter.ai', 'OpenRouter’s own page opens in your browser. You type your password there, never in Lobstack'],
+        ['Log in on openrouter.ai', 'OpenRouter’s own page opens right here. What you type there goes to OpenRouter, not to Lobstack'],
         ['Set a monthly limit', 'OpenRouter isn’t a plan. You load credits there, and agents spend them. They stop at your limit'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
+    : w.keyOnly
+    ? [
+        [`Make a key on ${w.keysAt}`, `${w.by} doesn’t let other apps use a ${w.name} plan, so this uses a key. ${w.by} bills you for what agents use`],
+        ['Paste it here', 'It’s kept in this computer’s own password store. Agents use it without seeing it'],
+        ['Pick which agents use it', 'The others keep using what they use now'],
+      ]
     : [
-        [`Log in on ${w.host}`, `${w.by}’s own page opens in your browser. You type your password there, never in Lobstack`],
+        [`Log in on ${w.host}`, `${w.by}’s own page opens right here. What you type there goes to ${w.by}, not to Lobstack`],
         ['Allow Lobstack to use your plan', 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ];
@@ -261,7 +295,9 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
           ? v.openrouterCount
             ? `One login for ${v.openrouterCount} models by every big maker`
             : 'One login for models by every big maker'
-          : `Lobstack finds out which ${w.name} plan you have after you log in. You don’t need to pick it`}
+          : w.keyOnly
+            ? 'You can take the key away any time, here or there'
+            : `Lobstack finds out which ${w.name} plan you have after you log in. You don’t need to pick it`}
       </p>
     </>
   );
@@ -288,9 +324,7 @@ function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress |
         <b>{w.by}’s log-in page</b>
         <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : `${w.host} opens in your browser. Log in there and come back. Lobstack can’t read or type on that page`}</small>
         {got?.code && !bad ? (
-          <span className={p('mono')} style={{ userSelect: 'text' }}>
-            {got.code}
-          </span>
+          <Code code={got.code} />
         ) : null}
         {bad ? (
           <Btn kind="white" onClick={onAgain}>
@@ -309,6 +343,78 @@ function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress |
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The company's page itself, in the frame. */
+function Here({ w, url, code, onCant }: { w: PlanWords; url: string; code: string | null; onCant: () => void }): JSX.Element {
+  const slot = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState<LoginShowing | null>(null);
+  const cant = useRef(onCant);
+  cant.current = onCant;
+  useEffect(() => {
+    let page: { end: () => void } | null = null;
+    let gone = false;
+    let was = false;
+    /* A frame later: the sheet has its size by then. */
+    const t = setTimeout(() => {
+      if (!slot.current) return;
+      void showLoginPage(url, slot.current, (s) => {
+        /* The page closed itself: the person can still finish in their own browser. */
+        if (was && !s.open) return cant.current();
+        was = s.open;
+        setNow(s);
+      }).then((got) => {
+        if (gone) got?.end();
+        else if (got) page = got;
+        else cant.current();
+      });
+    }, 220);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+      page?.end();
+    };
+  }, [url]);
+  /* A page that has come back to the program on this computer has no company's name to show. */
+  const back = now?.open === true && !now.secure && now.host !== null;
+  return (
+    <>
+      {code ? (
+        <div className="os-lfcode">
+          <span className={p('grow')}>{w.by} asks for this code. Check that its page shows the same one, or type it there</span>
+          <Code code={code} />
+        </div>
+      ) : null}
+      <div className={p('lf-win')}>
+        <div className={p('lf-bar')}>
+          <span className={p('lf-dots')}>
+            <i />
+            <i />
+            <i />
+          </span>
+          {now?.secure ? <G i="lock" s={12} c="#7FB894" /> : null}
+          <span className={p('mono clip')}>{back ? 'This computer' : (now?.host ?? w.host)}</span>
+          <span className={p('grow')} />
+          <small className={p('muted')}>Private window</small>
+        </div>
+        <div ref={slot} className="os-lfslot" role="group" aria-label={`${w.by}’s log-in page`}>
+          <i className={p('pl-spin')} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Code({ code }: { code: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="os-lfcopy">
+      <b className={p('mono')}>{code}</b>
+      <button type="button" className={p('link')} onClick={() => void copyText(code).then(() => setCopied(true))}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </span>
   );
 }
 

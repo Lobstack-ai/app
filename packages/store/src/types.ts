@@ -7,6 +7,8 @@
  * without adding concurrency.
  */
 
+import type { ComputerHolds,
+  DataHolds, DataLeftovers } from '@harness/core';
 import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
@@ -1460,6 +1462,8 @@ export interface Store {
   readonly metrics: MetricsRepo;
   /** Proposals with evidence, and what became of each (migration 43). See repos/improvements.ts. */
   readonly improvements: ImprovementRepo;
+  /** Deleting an agent or a team with everything it holds. See repos/erase.ts. */
+  readonly erase: EraseRepo;
 
   /**
    * How many rows -- in EITHER table -- still point at this blob.
@@ -1479,6 +1483,28 @@ export interface Store {
   /** Run a set of writes in one transaction. */
   tx<T>(fn: () => T): T;
   close(): void;
+}
+
+export type EraseTarget = { botId: Id } | { channelId: Id } | { spaceId: Id };
+/** What was deleted, for what is kept outside the database. */
+export interface Erased {
+  runs: Id[];
+  threads: Id[];
+  /** Conversations that stay, with what it said taken out. */
+  touched: Id[];
+  /** Files no row points at any more, by their sha256. */
+  blobs: string[];
+  synced: Array<{ kind: string; id: Id }>;
+  /** What each engine calls the conversations that went. */
+  sessions: string[];
+}
+export interface EraseRepo {
+  holds(target: EraseTarget): Omit<DataHolds, 'money'>;
+  /** Agents and teams removed before removing deleted anything: hidden, their data still here. */
+  /** Everything in this database, for deleting the whole computer it belongs to. */
+  everything(): Omit<ComputerHolds, 'stuck'>;
+  leftovers(): DataLeftovers;
+  erase(target: EraseTarget): Erased;
 }
 
 export interface OpenStoreOptions {

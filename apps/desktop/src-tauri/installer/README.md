@@ -5,6 +5,7 @@ under `bundle.windows.nsis`:
 
 | file           | size (px) | panel (points) | where it appears                                  |
 |----------------|-----------|----------------|---------------------------------------------------|
+| `../icons/icon.ico` | 16 to 256 | title bar | the icon of the installer and, set apart since 0.12.2, the uninstaller (left out, NSIS draws its own red one) |
 | `sidebar.bmp`  | 328 × 628 | 164 × 314      | the left panel of the Welcome and Finish pages    |
 | `header.bmp`   | 300 × 114 | 150 × 57       | the header strip on every page in between, at its LEFT end (the template does not set `MUI_HEADERIMAGE_RIGHT`) |
 

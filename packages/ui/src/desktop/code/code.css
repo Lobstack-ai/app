@@ -280,3 +280,19 @@
 .lobos .p-vsc .monaco-editor .minimap {
   border-left: 1px solid var(--line);
 }
+
+/* The chat beside the code: one answer is one block, with what it changed and what it asks inside it. */
+.lobos .p-vc-ag > .p-th { margin: 0 0 2px; }
+.lobos .p-vc-ag .p-card.p-apr { padding: 12px; }
+.lobos .p-vc-ag .p-apr-t { font-size: var(--t-ui); line-height: 19px; }
+.lobos .p-vc-ag .lob-cmd { max-height: 180px; overflow: auto; }
+.lobos .p-vc-ag .p-idiff { max-height: 320px; }
+.lobos .code-change { display: flex; flex-direction: column; gap: 8px; }
+.lobos .code-many { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-sm); color: var(--t2); }
+.lobos .code-check { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; font-size: var(--t-sm); line-height: 17px; color: var(--t2); }
+.lobos .code-check .p-errt { flex: 1 1 100%; overflow-wrap: anywhere; }
+.lobos .code-check svg { margin-top: 2px; }
+.lobos .code-bad p { margin: 0 0 4px; font-size: inherit; line-height: 19px; }
+.lobos .p-vc-me { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lobos .p-vc-box textarea { field-sizing: content; min-height: 40px; max-height: 200px; }
+.lobos .p-vc-hello .p-ia-sug { text-align: left; }

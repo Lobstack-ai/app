@@ -35,6 +35,8 @@ import copilotLock from './adapters/copilot/lock.json';
 import copilotManifest from './adapters/copilot/manifest.json';
 import geminiLock from './adapters/gemini/lock.json';
 import geminiManifest from './adapters/gemini/manifest.json';
+import grokLock from './adapters/grok/lock.json';
+import grokManifest from './adapters/grok/manifest.json';
 
 export interface PinnedAdapter {
   id: string;
@@ -87,11 +89,28 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
   copilot: {
     id: 'copilot',
     package: '@github/copilot',
-    version: '1.0.114',
+    /*
+     * The newest that @github/copilot-sdk can talk to. 1.0.113 and later speak
+     * protocol 4 and every SDK published so far (1.0.34) takes only 3, so with
+     * a newer one Copilot can't even be asked whether it is logged in
+     * (2026-12-28, on Brandon's PC). Before moving this, start a real
+     * CopilotClient on the new one: `node scripts/copilot-speaks.mjs <path>`.
+     */
+    version: '1.0.112',
     bin: 'npm-loader.js',
     manifest: copilotManifest,
     lock: copilotLock,
     sizeMb: 210,
+  },
+  /* xAI's own Grok Build. The package is 60 MB; it unpacks its program into the person's ~/.grok the first time. */
+  grok: {
+    id: 'grok',
+    package: '@xai-official/grok',
+    version: '1.0.116',
+    bin: 'bin/grok',
+    manifest: grokManifest,
+    lock: grokLock,
+    sizeMb: 270,
   },
 };
 

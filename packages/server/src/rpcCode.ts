@@ -115,7 +115,11 @@ export const codeHandlers: Handlers = {
   'code.mergePr': away(mergePrIn),
 
   'code.sessions': mine(sessionsIn),
-  'code.handOver': mine(handOver),
+  'code.handOver': async (p, deps) => {
+    const done = await mine(handOver)(p, deps);
+    deps.orchestrator.handedOver(p.threadId, p.edits === true);
+    return done;
+  },
   'code.proposals': mine(proposalsIn),
   'code.settle': mine(settleIn),
 

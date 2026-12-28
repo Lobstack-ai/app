@@ -35,6 +35,7 @@ import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
 import { openSpaceAgain, shutSpace, SpaceSheet, WorkspacesMenu, type SheetAsk } from './shell/Workspaces.js';
 import { Deploy } from './shell/Deploy.js';
+import { DeletePlace, type PlaceAsk } from './shell/DeletePlace.js';
 import { PowerAsk } from './shell/Power.js';
 import { readLock } from './machine.js';
 import { Notifications, QuickSettings } from './shell/Panels.js';
@@ -56,7 +57,8 @@ import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
-import { spacesNow } from './spaces.js';
+import { loadSpaces, spacesNow } from './spaces.js';
+import { MAIN_SPACE } from '@harness/core';
 import { sayQuietly } from './tell.js';
 import { useDeskSpaces } from './useDeskSpaces.js';
 import { useWall } from './wallpaper.js';
@@ -131,6 +133,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   }, []);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const [deploy, setDeploy] = useState(false);
+  const [gone, setGone] = useState<PlaceAsk | null>(null);
   const [lift, setLift] = useState<{ app: AppId; x: number; y: number; over: string | null } | null>(null);
   const [area, setArea] = useState<Area | null>(null);
   const [start, setStart] = useState(false);
@@ -360,6 +363,11 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (id === activeRef.current && at > 0) goSpace(list[at - 1]!.id);
     await shutSpace(actions, id);
   };
+  /* Out of it before the list says it isn't there. */
+  const spaceGone = (id: string): void => {
+    if (id === activeRef.current) goSpace(MAIN_SPACE);
+    void loadSpaces(actions.transport);
+  };
   /* Anything can ask for these without knowing who draws them: a folder in Files, the search box, a card. */
   useEffect(() => {
     const asked = (e: Event): void => {
@@ -511,8 +519,9 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         {ghost && area ? <div className="os-ghost" aria-hidden="true" style={boxStyle(frameOf({ rect: { x: 0, y: 0, w: 0, h: 0 }, snap: ghost }, area))} /> : null}
         {tiles && area ? <Overview desk={desk} area={area} tiles={tiles} lifted={lift?.app ?? null} over={lift?.over ?? null} onGo={goSpace} onEdit={editSpace} onNew={() => newSpace()} onDone={() => setOverview(false)} /> : null}
         {start ? <Start all={allApps} onAll={setAllApps} onApp={pickApp} onClose={closeStart} /> : null}
-        {panel === 'env' && area ? <WorkspacesMenu desk={desk} area={area} onClose={closePanel} onGo={goSpace} onNew={() => newSpace()} onOverview={() => setOverview(true)} onDeploy={() => setDeploy(true)} onJoin={() => actions.store.toast('info', 'Ask the owner for a code. Joining asks you to Log In')} /> : null}
-        {sheet && area ? <SpaceSheet key={'edit' in sheet ? sheet.edit : 'new'} ask={sheet} desk={desk} area={area} onClose={() => setSheet(null)} onGo={goSpace} onShut={(id) => void shut(id)} onReopen={(id) => void reopen(id)} /> : null}
+        {panel === 'env' && area ? <WorkspacesMenu desk={desk} area={area} onClose={closePanel} onGo={goSpace} onEdit={editSpace} onShut={(id) => void shut(id)} onDelete={setGone} onNew={() => newSpace()} onOverview={() => setOverview(true)} onDeploy={() => setDeploy(true)} onJoin={() => actions.store.toast('info', 'Ask the owner for a code. Joining asks you to Log In')} /> : null}
+        {sheet && area ? <SpaceSheet key={'edit' in sheet ? sheet.edit : 'new'} ask={sheet} desk={desk} area={area} onClose={() => setSheet(null)} onGo={goSpace} onShut={(id) => void shut(id)} onReopen={(id) => void reopen(id)} onDelete={setGone} /> : null}
+        {gone ? <DeletePlace ask={gone} onClose={() => setGone(null)} onSpaceGone={spaceGone} /> : null}
         {deploy ? <Deploy onClose={() => setDeploy(false)} /> : null}
         {panel === 'cc' ? <QuickSettings onClose={closePanel} /> : null}
         <Reminders />

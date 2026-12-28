@@ -23,6 +23,7 @@ import type { FirstAnswerView } from './firstAnswer.js';
 import type { AgentRecordsView } from './agentRecords.js';
 import type { NexShareView } from './nexShare.js';
 import type { AccountView, DeviceView, DevicesList } from './account.js';
+import type { ComputerHolds, DataHolds, DataLeftovers, DataTarget } from './dataDelete.js';
 import type { OutsideAccessView, OutsideAgentConsent } from './outsideAgent.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
@@ -212,11 +213,14 @@ import type {
  *
  * 23: runs of Astac agents that are kept (`pastRuns.list`, `pastRuns.clear`).
  *
+ * 24: deleting an agent or a team with everything it holds (`data.holds`,
+ * `data.delete`, `data.leftovers`, `workspace.holds`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -709,6 +713,12 @@ export interface MethodParams {
   };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
+  /** What deleting an agent or a team would delete. Changes nothing. */
+  'data.holds': DataTarget;
+  /** Delete it, and all of that. There is no undo. */
+  'data.delete': DataTarget;
+  /** Agents and teams that were removed before that deleted anything. */
+  'data.leftovers': Record<string, never>;
   /**
    * A channel's home in one read (agent channels, steps 6-8, core
    * channelHome.ts): its recent conversations, what is waiting on the person
@@ -1712,7 +1722,11 @@ export interface MethodParams {
   /* A coding agent in a project (server/src/codeAgent.ts). Owner only. */
   'code.sessions': CodePlace;
   /** Bring the agent's own copy up to the project as it is now, before it is asked something. */
-  'code.handOver': CodePlace & { threadId: string };
+  'code.handOver': CodePlace & {
+    threadId: string;
+    /** Its edits show one file at a time afterwards, so none of them asks on the way. */
+    edits?: boolean;
+  };
   /** What it changed there that nobody has said yes or no to. */
   'code.proposals': CodePlace & { threadId: string };
   /** Yes puts the change into the project. No puts the agent's copy back. */
@@ -1795,6 +1809,8 @@ export interface MethodParams {
    * have. The last workspace cannot be deleted.
    */
   'workspace.remove': { workspaceId: string; confirmName: string };
+  /** What deleting it would take, counted before the person is asked. */
+  'workspace.holds': { workspaceId: string };
 
   /* ---------------- packs: bots to and from a file ---------------- */
 
@@ -2221,6 +2237,9 @@ export interface MethodResults {
   'channel.create': Channel;
   'channel.update': Channel;
   'channel.archive': { ok: true };
+  'data.holds': DataHolds;
+  'data.delete': { ok: true };
+  'data.leftovers': DataLeftovers;
   'channel.overview': ChannelOverview;
 
   'thread.list': Thread[];
@@ -2756,6 +2775,7 @@ export interface MethodResults {
   'workspace.switch': WorkspaceSwitch;
   'workspace.rename': WorkspaceSummary;
   'workspace.remove': WorkspaceSwitch;
+  'workspace.holds': ComputerHolds;
 
   'pack.export': { filename: string; text: string; items: number };
   'pack.preview': PackImportSummary;

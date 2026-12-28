@@ -246,9 +246,9 @@ describe('connecting a plan', () => {
     await expect(k.service.finish(k.store, { plan: 'claude', agents: [] })).rejects.toThrow(/isn’t connected/);
   });
 
-  it('Gemini and Grok ask for a key, and say why', async () => {
+  it('Gemini asks for a key, and says why', async () => {
     const k = await kit();
-    for (const plan of ['googlegemini', 'x']) {
+    for (const plan of ['googlegemini']) {
       expect(k.service.connectPlan(plan)).toMatchObject({ state: 'waiting', needsKey: true, url: expect.stringMatching(/^https:/), message: expect.stringContaining('key') });
     }
   });

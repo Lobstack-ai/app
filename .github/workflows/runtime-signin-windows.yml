@@ -12,6 +12,10 @@ on:
     paths:
       - 'packages/runtime/src/acp*.ts'
       - 'packages/runtime/src/adapters/**'
+      - 'packages/runtime/src/planPrograms.ts'
+      - 'packages/runtime/src/loginPage.ts'
+      - 'scripts/plan-logins.mjs'
+      - 'apps/desktop/src-tauri/src/stand_in.rs'
       - 'packages/server/src/rpcOutsideAgents.ts'
       - 'packages/server/src/outsideAgents.ts'
       - 'packages/server/src/outsideAgentGuards.ts'
@@ -41,8 +45,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # Settings › Models and Plans: each company's own page, caught so LobstackOS can show it, and no other browser opened.
+      - name: Every plan's log-in page
+        timeout-minutes: 12
+        run: node scripts/plan-logins.mjs
+
       # As the installed app: the runner's Node laid out as the app's bundled runtime, and taken off PATH.
       - name: Install and sign in, as the installed app
+        if: always()
         timeout-minutes: 15
         run: node scripts/diagnose-runtime-signin.mjs --packaged
 

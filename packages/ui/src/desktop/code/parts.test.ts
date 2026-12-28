@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AstacTried, CodePackage, ModelChoice, ModelsView } from '@harness/core';
 import { askLines, scan } from './astac.js';
 import { judge } from './bench.js';
-import { theirWords, wordsWith } from './ChatSide.js';
+import { ideas, theirWords, wordsWith } from './words.js';
 import { modelShown } from './coder.js';
 import { diffLines, near, places } from './diff.js';
 import { hasPackage, withPackage } from './packages.js';
@@ -75,11 +75,26 @@ describe('reading an Astac file', () => {
 
 describe('asking the agent beside the code', () => {
   it('tells it where it is, and shows the person only their own words', () => {
-    const body = wordsWith('Fix the total', 'Northwind', 'Ask', 'a.ts', [{ path: 'b.ts', from: 2, to: 3, text: 'x\ny' }]);
+    const body = wordsWith('Fix the total', 'Northwind', 'Ask', { open: { path: 'a.ts', text: 'let total' }, about: [{ path: 'b.ts', from: 2, to: 3, text: 'x\ny' }] });
     expect(body).toContain('`a.ts`');
     expect(body).toContain('Don’t change any file');
-    expect(body).toContain('Lines 2 to 3 of `b.ts`');
+    expect(body).toContain('lines 2 to 3 of `b.ts`');
     expect(theirWords(body)).toBe('Fix the total');
+  });
+  it('sends the file in front and what is wrong with it, and says to learn Astac before writing any', () => {
+    const body = wordsWith('Fix it', 'First', 'Agent', { open: { path: 'a.astc', text: 'agent A' }, astac: true, problems: [{ path: 'a.astc', line: 3, col: 1, text: 'No such action', bad: true }, { path: 'a.astc', line: 4, col: 1, text: 'Only a hint', bad: false }] });
+    expect(body).toContain('agent A');
+    expect(body).toContain('`a.astc` line 3: No such action');
+    expect(body).not.toContain('Only a hint');
+    expect(body).toMatch(/astac_guide before you read or write any/);
+    expect(wordsWith('Fix it', 'Web', 'Agent', { open: { path: 'a.ts', text: 'x'.repeat(9_000) } })).not.toMatch(/xxxx|astac/i);
+  });
+  it('offers what fits what is there, and nothing generic once you have begun', () => {
+    const at = { open: null, astac: false, empty: false, problems: 0, begun: false };
+    expect(ideas({ ...at, empty: true })[0]).toMatch(/Astac/);
+    expect(ideas({ ...at, open: 'x/a.astc', astac: true, problems: 2 })[0]).toBe('Fix the 2 problems it found');
+    expect(ideas({ ...at, open: 'x/a.ts' })[0]).toBe('Explain a.ts');
+    expect(ideas({ ...at, open: 'x/a.ts', begun: true })).toEqual([]);
   });
   it('never shows a coding agent on a model it can’t run', () => {
     const m = (id: string, maker: string, name: string, pays = false): ModelChoice => ({ id, maker, name, note: '', tag: null, inUsd: null, outUsd: null, ctx: null, pays: pays ? ({ label: 'Claude Max' } as ModelChoice['pays']) : null });

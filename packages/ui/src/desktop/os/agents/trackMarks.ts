@@ -1,4 +1,5 @@
 import { actionClass, type Approval, type FeedbackEvent, type Id } from '@harness/core';
+import { commandWords } from '../../../lib/commandWords.js';
 
 /** An agent's track record: one mark for each thing the person decided. */
 
@@ -31,7 +32,7 @@ export function marksOf(botId: Id, approvals: readonly Approval[], edits: readon
   for (const a of approvals) {
     if (a.botId !== botId || a.decidedBy !== 'person' || (a.state !== 'granted' && a.state !== 'denied')) continue;
     const at = a.decidedAt ?? a.createdAt;
-    if (fresh(at)) out.push({ id: a.id, at, kind: kindOf(a), words: a.intention, how: a.state === 'granted' ? 'same' : 'no', runId: a.runId });
+    if (fresh(at)) out.push({ id: a.id, at, kind: kindOf(a), words: a.kind === 'shell' ? commandWords(a.intention) : a.intention, how: a.state === 'granted' ? 'same' : 'no', runId: a.runId });
   }
   for (const e of edits) {
     if (e.kind !== 'edit' || (e.botId !== null && e.botId !== botId) || !e.before || !e.after || !fresh(e.createdAt)) continue;
@@ -51,10 +52,31 @@ export function summary(marks: readonly Mark[]): { title: string; rest: string }
     rest: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : few ? 'It takes a few more before this says anything' : 'You haven’t changed or refused anything',
   };
 }
-export const kept = (marks: readonly Mark[]): string => {
-  const same = marks.filter((m) => m.how === 'same').length;
-  return marks.length === 1 ? HOW[marks[0]!.how] : same === marks.length ? `All ${same} as they were` : `${same} of ${marks.length} as they were`;
-};
+/** One week of them, oldest first. `month`: said under the first week that starts in it. */
+export interface Week {
+  from: number;
+  label: string;
+  month: string | null;
+  marks: Mark[];
+}
+const WEEK = 7 * 86_400_000;
+/** The last 13 weeks, today's last, however few of them have anything. */
+export function weeks(marks: readonly Mark[], now = Date.now(), locale?: string): Week[] {
+  const end = new Date(now).setHours(24, 0, 0, 0);
+  const short = (t: number): string => new Date(t).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+  let said = '';
+  return Array.from({ length: 13 }, (_, i) => {
+    const from = end - (13 - i) * WEEK;
+    const month = new Date(from + WEEK - 1).toLocaleDateString(locale, { month: 'short' });
+    const fresh = month !== said;
+    said = month;
+    const mine = marks.filter((m) => {
+      const t = Date.parse(m.at);
+      return t >= from && t < from + WEEK;
+    });
+    return { from, label: i === 12 ? 'This week' : `${short(from)} to ${short(from + WEEK - 1)}`, month: fresh ? month : null, marks: mine };
+  });
+}
 
 export type Piece = { words: string; changed: boolean };
 /** Two versions, word by word: what was taken out of the first, and what was put into the second. */

@@ -28,6 +28,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod chrome;
+mod login_page;
+mod stand_in;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -991,6 +993,11 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         command.env("HARNESS_SHELL_STARTED_MS", started.to_string());
     }
     command.env("HARNESS_SHELL_SPAWN_MS", epoch_ms().to_string());
+    // This program, for a log-in that asks for a browser by name (login_page.rs, `caught`).
+    #[cfg(windows)]
+    if let Ok(me) = std::env::current_exe() {
+        command.env("HARNESS_PAGE_CATCHER", me);
+    }
     // A debug build serves the window from Vite (http://localhost:5173), an
     // origin a packaged daemon refuses. Development mode allows it.
     if cfg!(debug_assertions) {
@@ -1477,6 +1484,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+    login_page::back(app);
 }
 
 /// Bring the window to the front from the page.
@@ -1587,6 +1595,7 @@ fn close_to_tray(app: &tauri::AppHandle) {
             if !QUITTING.load(Ordering::SeqCst) {
                 api.prevent_close();
                 let _ = handle.hide();
+                login_page::hide(handle.app_handle());
             }
         }
     });
@@ -1918,6 +1927,10 @@ fn kill_switch() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 pub fn run() {
+    // Run as a log-in program's browser: write the page down and stop. Or run Copilot so that it can't open one. Before anything else is an app.
+    if stand_in::alone() || stand_in::caught() {
+        return;
+    }
     // The first thing, so the launch time counts everything after it.
     let _ = SHELL_STARTED_MS.set(epoch_ms());
     let context = tauri::generate_context!();
@@ -1971,6 +1984,7 @@ pub fn run() {
         .plugin(kill_switch())
         .manage(DaemonProcess(Mutex::new(None)))
         .manage(DaemonToken(Mutex::new(None)))
+        .manage(login_page::Place::default())
         .invoke_handler(tauri::generate_handler![
             daemon_info,
             remote_daemon,
@@ -1983,6 +1997,10 @@ pub fn run() {
             save_artifact,
             open_url,
             open_in_app,
+            login_page::login_page_open,
+            login_page::login_page_place,
+            login_page::login_page_showing,
+            login_page::login_page_close,
             focus_main_window,
             print_page,
             chrome::chrome_kind,
@@ -2021,6 +2039,9 @@ pub fn run() {
                 window.on_window_event(move |event| {
                     if let WindowEvent::ScaleFactorChanged { .. } = event {
                         apply_window_icons(&again);
+                    }
+                    if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+                        login_page::follow(again.app_handle());
                     }
                 });
             }

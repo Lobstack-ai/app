@@ -72,6 +72,11 @@ export class PaymentService {
     return this.store.workspace.get().labsPayments === true;
   }
 
+  /** Where its key is kept, for deleting it with its agent. */
+  vaultRef(botId: Id): string {
+    return this.ref(botId);
+  }
+
   private ref(botId: Id): string {
     return `wallet:${botId}:${this.network.id}`;
   }

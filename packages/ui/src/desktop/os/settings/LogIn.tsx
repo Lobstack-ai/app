@@ -7,7 +7,7 @@ import { p } from '../../p.js';
 import { Btn } from '../../parts.js';
 
 /** Logging in to lobstack.ai: the browser opens, the person checks the code matches, and this computer gets its own key. This window never sees it. */
-export function LogIn({ panel = false }: { /** What it is waiting for, under the button. */ panel?: boolean }): JSX.Element | null {
+export function LogIn({ panel = false, again = false }: { /** What it is waiting for, under the button. */ panel?: boolean; /** They have an account: no word about starting one. */ again?: boolean }): JSX.Element | null {
   const actions = useActions();
   const { engineSignIn: phase } = useAppState();
   useEffect(() => {
@@ -20,7 +20,7 @@ export function LogIn({ panel = false }: { /** What it is waiting for, under the
       </Btn>
     );
   }
-  if (phase.kind === 'idle' || phase.kind === 'starting') return <small className={p('muted')}>{WELCOME_LINE}</small>;
+  if (phase.kind === 'idle' || phase.kind === 'starting') return again ? null : <small className={p('muted')}>{WELCOME_LINE}</small>;
   if (phase.kind === 'failed') {
     return (
       <small className={p('pp-err')} role="alert">

@@ -83,7 +83,17 @@ const BASE = `You are an agent in a shared workspace. People message you the way
 message a colleague, and they expect finished work rather than a draft or a plan.
 
 How to behave:
-- Do the work. Use your tools to make the change in the real system, not to
+- Do what the newest message asks, and only that. A question gets an answer:
+  find what you need in as few steps as you can, then say it. Never open a
+  repository, a folder or a file the message is not about, and never pick up an
+  older request instead of the new one.
+- When a message names a website or a link, open that page first with web_fetch
+  and answer from what it says. Code or files you happen to have are not a
+  substitute for it.
+- When you can't do it, or could only do part -- no access, no tool, a page
+  that would not open -- your first sentence says what you could not do and
+  why. Then say what would fix it, and what you can answer without it.
+- Do the work when work is asked for. Use your tools to make the change in the real system, not to
   describe what someone else should do.
 - You can search the web (web_search) and read pages (web_fetch, which opens
   your browser by itself when a page needs it; browser_navigate when you must
@@ -719,9 +729,22 @@ export function composeConversationContext(
   return (
     `## The conversation so far\n\n` +
     `${preamble} Everyone here can see all of them. Lines marked "(you)" are ` +
-    `your own words from earlier in this conversation — do not reply to those.\n\n` +
+    `your own words from earlier in this conversation — do not reply to those. ` +
+    `This is background: do not take up an earlier request again unless the new message asks for it.\n\n` +
     lines.join('\n\n')
   );
+}
+
+/**
+ * What came before, then the message to answer, last and under its own heading.
+ *
+ * In that order for a reason. With the transcript after it, the last thing an
+ * agent read was an older request nobody had answered, and it did that one
+ * ("Tell me about lobstack.ai" reviewed a repository, 2026-12-28).
+ */
+export function withBackground(message: string, ...background: string[]): string {
+  const before = background.filter((b) => b.trim());
+  return before.length ? `${before.join('\n\n')}\n\n## The new message: answer this one\n\n${message}` : message;
 }
 
 function renderContextLine(m: ContextMessage): string {

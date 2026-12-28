@@ -112,7 +112,7 @@ describe('Claude Code on Windows needs Git Bash', () => {
 
 describe('one GitHub Copilot: the account runtime finds the copy Lobstack installed', () => {
   it('ROOT CAUSE: "Use as default" for GitHub Copilot failed on a computer whose only Copilot is the one Settings installed', () => {
-    const pkgExe = `C:\\data\\sessions\\acp-adapters\\copilot-1.0.114\\node_modules\\@github\\copilot-win32-${process.arch}\\copilot.exe`;
+    const pkgExe = `C:\\data\\sessions\\acp-adapters\\copilot-1.0.112\\node_modules\\@github\\copilot-win32-${process.arch}\\copilot.exe`;
     const d = disk(pkgExe);
     expect(resolveCopilotCli(WIN_ENV, undefined, 'win32', d.exists)).toBeUndefined();
     expect(resolveCopilotCli(WIN_ENV, 'C:\\data\\sessions', 'win32', d.exists)).toBe(pkgExe);

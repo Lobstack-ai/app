@@ -49,6 +49,7 @@ import type {
   Artifact,
   Attachment,
   EventName,
+  DataTarget,
   EventPayloads,
   InboundAttachment,
 } from '@harness/core';
@@ -1453,6 +1454,23 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
     }
+  }
+
+  /** Delete an agent or a team, and everything it holds. Null when it is done; else why not. */
+  async deleteData(target: DataTarget): Promise<string | null> {
+    try {
+      await this.transport.request('data.delete', target);
+    } catch (err) {
+      return (err instanceof Error ? err.message : String(err)).replace(/\.$/, '');
+    }
+    const state = this.store.getSnapshot();
+    const bot = target.botId ? state.bots.find((b) => b.id === target.botId) : undefined;
+    const channel = target.channelId ? state.channels.find((c) => c.id === target.channelId) : undefined;
+    if (bot) this.store.handle('bot.updated', { bot: { ...bot, archived: true } });
+    if (channel) this.store.putChannel({ ...channel, archived: true });
+    const { view, thread } = this.store.getSnapshot();
+    if ((bot && activeBotId(state) === bot.id) || (channel && ((view.kind === 'channel' && view.channelId === channel.id) || (view.kind === 'thread' && thread?.channelId === channel.id)))) this.store.setView({ kind: 'home' });
+    return null;
   }
 
   /**

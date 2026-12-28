@@ -1,3 +1,4 @@
+import { DeleteAsk } from '../os/agents/DeleteAsk.js';
 import { useEffect, useRef, useState } from 'react';
 import { TEAM_TEMPLATES, teamAgentNames, type BriefItem, type Channel, type Id } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -28,6 +29,7 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
   const [busy, setBusy] = useState(false);
   const [naming, setNaming] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; rows: MenuRow[] } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [leaving, setLeaving] = useState<Id | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const { askFocus, askDraft } = state;
@@ -65,9 +67,13 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
         <Btn kind="white" disabled={others.length === 0} onClick={(e) => at(e, others.map((b) => ({ label: b.name, run: () => setMembers([...channel.memberBotIds, b.id]) })))}>
           Add an Agent
         </Btn>
+        <Btn kind="ghost icon" aria-label={`More for ${name}`} title="More" aria-haspopup="menu" onClick={(e) => at(e, [{ label: `Delete ${name}…`, run: () => setDeleting(true) }])}>
+          <G d="M5 12h.01M12 12h.01M19 12h.01" s={18} w={3} />
+        </Btn>
       </Head>
       <Body front={front} className="scroll home">
         <div className={p('h-main')}>
+          {deleting ? <DeleteAsk target={{ channelId: channel.id }} name={name} onClose={() => setDeleting(false)} onDone={() => (actions.setView({ kind: 'home' }), actions.store.toast('info', `${name} and its conversations are deleted. Its agents are still here`))} /> : null}
           <div>
             <div className={p('h1')}>What Should the Team Do?</div>
             <p className={`${p('muted')} lob-none`} style={{ marginTop: 6 }}>

@@ -4,12 +4,14 @@ import { mePrefs } from '../../prefs.js';
 import { lettersOf } from '../../shell/Launch.js';
 
 /** Who is using this computer: the account's name, or the one typed here, and a picture or a color. */
-export function useMe(): { name: string; email: string | null; letters: string } {
+export function useMe(): { name: string; email: string | null; letters: string; /** Under the name, wherever it is. */ line: string; /** There is a login here that lobstack.ai no longer takes. */ again: boolean } {
   const state = useAppState();
   const { name } = mePrefs.use();
   const account = state.account?.account ?? null;
   const is = name || account?.name || account?.email || state.workspace?.name?.trim() || 'This Computer';
-  return { name: is, email: account?.email ?? null, letters: lettersOf(is) };
+  const again = state.account?.status === 'again';
+  const inside = state.provider?.lobstack.hasKey === true;
+  return { name: is, email: account?.email ?? null, letters: lettersOf(is), again, line: again ? 'Log in to Lobstack again' : (account?.email ?? (inside ? 'Logged in to Lobstack' : 'Not logged in')) };
 }
 
 export const COLORS = 6;

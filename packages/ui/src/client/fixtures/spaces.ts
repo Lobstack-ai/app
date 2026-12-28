@@ -1,4 +1,4 @@
-import { homeSpaceOf, MAIN_SPACE, MAX_SPACES, type MethodParams, type Space, type SpacesState, type SpaceView } from '@harness/core';
+import { type DataHolds, homeSpaceOf, MAIN_SPACE, MAX_SPACES, type MethodParams, type Space, type SpacesState, type SpaceView } from '@harness/core';
 import { demoFiles } from './computerFiles.js';
 
 /** Three sample workspaces for the demo (`?fixtures=1`), held to the same rules as the service (server rpcSpaces.ts). */
@@ -44,11 +44,20 @@ export function demoSpaces(method: string, p: Record<string, unknown>): unknown 
   }
   if (!was) throw new Error('That workspace isn’t here any more.');
   if (method === 'space.close') was.closedAt = new Date().toISOString();
+  else if (method === 'space.delete') {
+    spaces.splice(spaces.indexOf(was), 1);
+    for (const [thread, at] of Object.entries(threads)) if (at === was.id) delete threads[thread];
+  }
   else {
     was.closedAt = null;
     spaces.push(...spaces.splice(spaces.indexOf(was), 1));
   }
   return state();
+}
+
+export function demoSpaceHolds(id: string): DataHolds {
+  const c = Object.values(threads).filter((at) => at === id).length;
+  return { conversations: c, messages: c * 9, receipts: c * 4, files: c * 2, notes: 0, automations: 0, teams: [], running: 0, money: 'none' };
 }
 
 /** A conversation was started: it stays with this workspace. */

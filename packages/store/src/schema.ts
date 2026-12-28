@@ -35,6 +35,8 @@ export interface Migration {
 export function applyPragmas(db: Database): void {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  /* Deleted means gone from the file, not left in it until the space is needed (repos/erase.ts). */
+  db.pragma('secure_delete = ON');
   db.pragma('busy_timeout = 5000');
 }
 

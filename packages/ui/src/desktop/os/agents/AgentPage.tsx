@@ -24,6 +24,7 @@ import { inAstac } from './code.js';
 import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
 import { PastRuns } from './PastRuns.js';
+import { DeleteAsk } from './DeleteAsk.js';
 import { Track } from './Track.js';
 import { marksOf } from './trackMarks.js';
 
@@ -133,11 +134,9 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
     await actions.updateBot(bot.id, { paused });
     if (paused) actions.store.toast('info', `${bot.name} is paused. It takes no job until you resume it`, { label: 'Undo', run: () => void actions.updateBot(bot.id, { paused: false }) });
   };
-  const remove = async (): Promise<void> => {
-    await actions.archiveBot(bot.id);
-    if (actions.store.getSnapshot().bots.some((b) => b.id === bot.id && !b.archived)) return;
+  const removed = (): void => {
     actions.setView({ kind: 'agents' });
-    actions.store.toast('info', `${bot.name} removed. Its receipts stay`);
+    actions.store.toast('info', `${bot.name} and everything it held are deleted`);
   };
   const giveFile = async (): Promise<void> => {
     const files = await pickFiles(true);
@@ -199,19 +198,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
       </div>
       <Body front={front} className="scroll ag-pg">
         <div className={p('ag-in')}>
-          {removing ? (
-            <div className={p('gl')}>
-              <div className={p('gl-r')}>
-                <Two grow note="It stops right away and loses all its access. Its receipts stay">
-                  Remove {bot.name}?
-                </Two>
-                <Btn kind="ghost" onClick={() => setRemoving(false)}>
-                  Cancel
-                </Btn>
-                <Btn onClick={() => void remove()}>Remove {bot.name}</Btn>
-              </div>
-            </div>
-          ) : null}
+          {removing ? <DeleteAsk target={{ botId: bot.id }} name={bot.name} onClose={() => setRemoving(false)} onDone={removed} /> : null}
           {waiting > 0 ? (
             <div className={p('gl')}>
               <button type="button" className={p('gl-r')} onClick={() => void (waitsIn ? actions.openThread(waitsIn.threadId) : actions.openBot(bot.id))}>
@@ -609,7 +596,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
             { label: 'Save a Copy to Share…', run: () => void saveCopy(actions, bot) },
             null,
             {
-              label: `Remove ${bot.name}…`,
+              label: `Delete ${bot.name}…`,
               run: () => {
                 setRemoving(true);
                 head.current?.parentElement?.querySelector(`.${p('ag-pg')}`)?.scrollTo({ top: 0 });

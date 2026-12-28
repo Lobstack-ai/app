@@ -41,10 +41,12 @@ export interface Account {
  *   ready        the site answered `/me`
  *   unavailable  the site has no `/me` yet (an older lobstack.ai) or would not
  *                say; everything else works exactly as before
+ *   again        there is a key here and the site refuses it: the login ran out
+ *                (90 days unused), or it is a pasted key that names nobody
  *   offline      the site could not be reached; the last answer, if any, stays
  */
 export interface AccountView {
-  status: 'signed-out' | 'ready' | 'unavailable' | 'offline';
+  status: 'signed-out' | 'ready' | 'unavailable' | 'again' | 'offline';
   account: Account | null;
   /** When the site last answered, ISO. */
   checkedAt: string | null;

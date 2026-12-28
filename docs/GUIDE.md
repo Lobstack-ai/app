@@ -499,8 +499,8 @@ add and nothing to download.
 
 - **`web_search`** returns titles, URLs and snippets, and says which service
   answered and what it cost. It tries, in order: your own **Brave Search** or
-  **Tavily** key, if you saved one in **Settings › Advanced › Web search** (billed
-  by that service to you); the **Lobstack API's search** whenever you are logged
+  **Tavily** key, if you saved one before 0.12.2 (you can forget it in
+  **Settings › Advanced**); the **Lobstack API's search** whenever you are logged
   in to Lobstack, whichever AI account the agent thinks with (charged to your
   Lobstack credit); and last, the agent's own browser on DuckDuckGo, then Bing.
   A service that says no (out of credit, rate limited, not available) is not
