@@ -1,7 +1,7 @@
 name: Probe the log-ins on Windows
 on:
   push:
-    branches: ['claude/probe-login-windows']
+    branches: ['claude/probe-login-windows-2']
 permissions:
   contents: read
 jobs:
