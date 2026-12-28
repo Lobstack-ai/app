@@ -302,7 +302,7 @@ Everything lives in one folder on your disk. Delete it and nothing else is touch
 
 - **Secrets never enter the database.** They live in a vault encrypted with AES-256-GCM, and its key lives in your OS credential store (Keychain, Credential Manager, Secret Service).
 - **Output is redacted on write,** including error strings and what an agent writes to its own memory.
-- **No analytics, no automatic crash reports.** Prompts go to the AI account you chose, connector traffic to that service, and the app checks lobstack.ai for updates. Nothing else leaves without your yes.
+- **No analytics, no automatic crash reports.** Prompts go to the AI account you chose, connector traffic to that service, and the app checks lobstack.ai for updates and models.dev for model names and prices. Nothing else leaves without your yes.
 
 <br>
 
