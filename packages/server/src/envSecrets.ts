@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { baseName, isEnvFileName } from '@harness/core';
 import { hideEnvValues } from './localFiles.js';
+import { rememberExactSecretForRedaction } from './vault.js';
 
 /**
  * What a project's `.env` files hold, kept out of what a command prints.
@@ -12,6 +13,11 @@ import { hideEnvValues } from './localFiles.js';
  * a real password that way and wrote it into a guide for someone else. So the
  * files are read here, and their values are taken out of the output however
  * the command came to print them.
+ *
+ * What is found is also added to the values the app hides everywhere (vault.ts
+ * `redact`), so a password an agent got some other way -- an outside agent
+ * reads files with its own tools -- is still not written into a reply, a
+ * document or the record.
  *
  * BEST EFFORT, like `scrubberFor`: a command can print a value in a shape
  * nothing recognises, or from a file it reached through a script. The person's
@@ -99,6 +105,14 @@ function readEntries(cwd: string, command: string): Entry[] {
   });
 }
 
+/** Adds a project's passwords and keys to what `redact` takes out of everything the app writes down or posts. */
+export function rememberProjectSecrets(cwd: string): void {
+  envSecretsFor(cwd, '');
+}
+
+/** A word that says a secret is next: `password: `, `--db-token=`, `"apiKey": "`, `the password is `. */
+const BEFORE_A_SECRET = `(?:pass(?:word|wd|phrase)?|pwd|secret|token|key|auth|credentials?|pin)[\\w.-]*["'\`]?(?:\\s*(?:=>|[=:,(])\\s*|\\s+(?:is\\s+)?)["'\`]?`;
+
 const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export interface EnvSecrets {
@@ -112,18 +126,29 @@ export function envSecretsFor(cwd: string, command: string): EnvSecrets {
   const entries = readEntries(cwd, command);
   const values = new Set<string>();
   const lines = new Map<string, RegExp>();
+  /* A short or everyday password: only where the words around it say that it is one. */
+  const plain = (v: string): void => {
+    if (v.length < 3) return;
+    lines.set(`\0said\0${v}`, new RegExp(`(${BEFORE_A_SECRET})${escapeRe(v)}(?![A-Za-z0-9_])`, 'gi'));
+    lines.set(`\0url\0${v}`, new RegExp(`(:\\/\\/[^/@\\s:]*:)${escapeRe(v)}(?=@)`, 'g'));
+  };
   for (const { name, raw, value } of entries) {
-    if (secretName(name) && distinct(value)) values.add(value);
+    if (secretName(name)) {
+      if (distinct(value)) values.add(value);
+      else plain(value);
+    }
     /* A password inside an address, whatever the setting is called: DATABASE_URL. */
     const inUrl = /:\/\/[^/@\s:]*:([^@\s]+)@/.exec(value)?.[1];
     if (inUrl) {
       values.add(value);
       if (distinct(inUrl)) values.add(inUrl);
+      else plain(inUrl);
     }
     for (const v of new Set([raw, value])) {
       if (v) lines.set(`${name}\0${v}`, new RegExp(`(?<![A-Za-z0-9_])(${escapeRe(name)}\\s*[=:]\\s*)${escapeRe(v)}(?![A-Za-z0-9_])`, 'g'));
     }
   }
+  for (const v of values) rememberExactSecretForRedaction(v);
   /*
    * A file this could not find, printed by a command that says `.env`. Its
    * lines are known by their shape alone, so only secret names are hidden.

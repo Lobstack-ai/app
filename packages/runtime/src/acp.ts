@@ -2218,7 +2218,7 @@ class AcpSession implements RuntimeSession {
       const start = Math.max(0, (p.line ?? 1) - 1);
       content = lines.slice(start, p.limit ? start + p.limit : undefined).join('\n');
     }
-    if (this.spec.redact) content = this.spec.redact(content);
+    if (this.spec.redact) content = this.spec.redact(content, rel);
     this.emit({ type: 'tool_end', toolCallId: id, ok: true, result: `${rel} (${content.length} characters)` });
     return { content };
   }

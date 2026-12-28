@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { LocalToolSpec, Repo } from '@harness/core';
-import { unifiedDiff } from '@harness/core';
+import { baseName, isEnvFileName, unifiedDiff } from '@harness/core';
 
 /**
  * Changing a file, with the change on the card before it is made.
@@ -239,6 +239,7 @@ function planEdit(root: string, args: unknown): Plan {
   }
 
   const after = stored.text.slice(0, at) + newText + stored.text.slice(at + oldText.length);
+  refuseHidden(rel, stored.text, after);
   if (after === stored.text) throw new FileToolRefused(`That change leaves ${rel} exactly as it is.`);
   return {
     rel,
@@ -264,6 +265,7 @@ function planWrite(root: string, args: unknown): Plan {
   if (Buffer.byteLength(after, 'utf8') > MAX_FILE_BYTES) {
     throw new FileToolRefused('content is larger than 1MB, which is too big to review as a diff.');
   }
+  refuseHidden(rel, stored?.text ?? '', after);
   if (stored && after === stored.text) {
     throw new FileToolRefused(`${rel} already has exactly this content.`);
   }
@@ -274,6 +276,21 @@ function planWrite(root: string, args: unknown): Plan {
     diff: unifiedDiff({ path: rel, before: stored ? stored.text : null, after }) || emptyFileDiff(rel),
     bytes: toBytes(after, { crlf, bom: stored?.bom ?? false }),
   };
+}
+
+/**
+ * A `.env` file is read with its values hidden, so writing back what was read
+ * would replace every real password with the word that hid it.
+ */
+function refuseHidden(rel: string, before: string, after: string): void {
+  if (!isEnvFileName(baseName(rel))) return;
+  const count = (t: string): number => t.match(/\[(?:hidden|redacted)\]/g)?.length ?? 0;
+  if (count(after) > count(before)) {
+    throw new FileToolRefused(
+      `The values in ${rel} are hidden from you, and this would write the word that hides them over the real ones. ` +
+        'To add or change one setting, use edit_file on a line whose value you know, or on a comment or a name.',
+    );
+  }
 }
 
 /** A new, empty file has no lines to diff, and still deserves a card that says so. */

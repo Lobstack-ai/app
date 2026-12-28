@@ -679,6 +679,13 @@ export function redact(text: string): string {
   return redactCardNumbers(out);
 }
 
+/** `redact` for something people will read on: only the exact values the app holds, and nothing that merely looks like one. */
+export function redactKnown(text: string): string {
+  let out = text;
+  for (const secret of KNOWN_SECRETS) out = out.split(secret).join('[redacted]');
+  return out;
+}
+
 /** Redact inside an arbitrary JSON-serialisable value. */
 export function redactValue(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);

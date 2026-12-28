@@ -263,7 +263,7 @@ describe('minor: reading through us', () => {
   it('is redacted, recorded as a read_file step, and capped', async () => {
     writeFileSync(join(dir, 'conf.txt'), 'key=sk-live-SECRET\n');
     writeFileSync(join(dir, 'big.txt'), 'x'.repeat(1024 * 1024 + 10));
-    const r = await runOne(fake(), 'fsread:conf.txt\nfsread:big.txt', () => ({ decision: 'deny' }), { redact: (t) => t.replace(/sk-live-\w+/g, '[hidden]') });
+    const r = await runOne(fake(), 'fsread:conf.txt\nfsread:big.txt', () => ({ decision: 'deny' }), { redact: (t, path) => (path === 'conf.txt' ? t.replace(/sk-live-\w+/g, '[hidden]') : t) });
     expect(agentLog()).toContain('fsread ok "key=[hidden]\\n"');
     expect(agentLog().some((l) => l.startsWith('fsread refused') && l.includes('big.txt'))).toBe(true);
     expect(r.events.filter((e) => e.type === 'tool_start' && e.tool === 'read_file')).toEqual([expect.objectContaining({ server: 'local', args: { path: 'conf.txt' } })]);

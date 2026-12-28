@@ -87,6 +87,8 @@ import {
   type ReplayOverride,
   earnable,
   towardAskingLess,
+  baseName,
+  isEnvFileName,
   folderToAllow,
   isInsideFolder,
   hardAskOf,
@@ -125,7 +127,8 @@ import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
-import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import { rememberProjectSecrets } from './envSecrets.js';
+import { buildLocalFileTools, hideEnvValues, localFilesDecision } from './localFiles.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
@@ -136,7 +139,7 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import type { MaybePromise } from './serial.js';
-import { redact, redactValue } from './vault.js';
+import { redact, redactKnown, redactValue } from './vault.js';
 import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
@@ -1846,9 +1849,15 @@ export class Orchestrator {
   /** The Undo snapshot an engine may take before a turn, when the run has a working copy to snapshot. */
   private beforeChangeFor(worktree: { path: string } | null, current: () => ActiveRun): { beforeChange?: () => Promise<unknown> } {
     const checkpoints = this.opts.checkpoints;
-    if (!worktree || !checkpoints) return {};
+    if (!worktree) return {};
     const path = worktree.path;
-    return { beforeChange: () => checkpoints.begin(current().runId, path) };
+    return {
+      beforeChange: async () => {
+        /* A .env file may be newer than the session. */
+        rememberProjectSecrets(path);
+        return checkpoints?.begin(current().runId, path);
+      },
+    };
   }
 
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
@@ -2438,6 +2447,8 @@ export class Orchestrator {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
           worktree = { path: wt.path, branch: wt.branch };
+          /* The passwords in its .env files are hidden wherever the app writes, whichever agent reads them (envSecrets.ts). */
+          rememberProjectSecrets(wt.path);
           /*
            * THE LINE THAT MAKES `netjail` EXIST.
            *
@@ -2793,7 +2804,9 @@ export class Orchestrator {
      */
     for (const t of allowed) {
       const run = t.handler;
-      t.handler = async (args, shown) => redactStrings(await run(args, shown));
+      /* And what it posts for people holds none of them either. */
+      const posts = t.kind === 'artifact' || t.name === 'add_part';
+      t.handler = async (args, shown) => redactStrings(await run(posts ? redactStrings(args, 0, redactKnown) : args, shown));
     }
     const guarded = simulateLocalTools(allowed, {
       isDry: () => current().dryRun,
@@ -2851,7 +2864,7 @@ export class Orchestrator {
       /* Undo for an outside agent, which changes files with its own tools (StartSessionSpec.beforeChange). */
       ...this.beforeChangeFor(worktree, current),
       /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
-      redact: (text: string) => redact(text),
+      redact: (text: string, path?: string) => redact(path && isEnvFileName(baseName(path)) ? hideEnvValues(text) : text),
       /* What an outside agent remembers per project, and its sign-in in the terminal panel (outsideAgentGuards.ts). */
       ...this.outsideAgentExtras(bot, thread.id, workspaceDir),
       /*
@@ -3492,13 +3505,13 @@ export class Orchestrator {
       // A url-kind ask carries the full URL, query string included, as its
       // target; an intention is model text. Both are persisted, so both are
       // redacted.
-      intention: redact(ask.intention),
+      intention: redact(ask.intention) + (ask.kind === 'mcp' && !ask.readOnly && redactKnown(ask.detail) !== ask.detail ? HOLDS_A_SECRET : ''),
       target: redact(ask.target),
       detail: redact(ask.detail),
       detailJson: JSON.stringify({
         kind: ask.kind,
         server: ask.server,
-        target: ask.target,
+        target: redact(ask.target),
         readOnly: ask.readOnly,
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
@@ -3518,7 +3531,8 @@ export class Orchestrator {
          * undone at exactly the moment it matters.
          */
         fingerprint: ask.fingerprint ?? null,
-        args,
+        /* Written down like the detail above, so cleaned like it. */
+        args: redactStrings(args),
         novelty,
         // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
         // Not under an Ask rule: the rule outranks an earned permission, so counting toward one would mislead.
@@ -4258,19 +4272,22 @@ function parseDetail(json: string | null): { server: string | null; args: unknow
   }
 }
 
+/** On the card of a connector call: the detail shows [redacted], and the call would still pass the real value on. */
+const HOLDS_A_SECRET = ' (this passes on a password or key, hidden here)';
+
 /**
  * `redact` over every string in a tool's result. Pictures for the model
  * (TOOL_IMAGES) and very long strings (a file's bytes) pass untouched: base64
  * is not text, and a digit run inside it is not a card number.
  */
-function redactStrings(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') return value.length > 200_000 ? value : redact(value);
+function redactStrings(value: unknown, depth = 0, clean: (text: string) => string = redact): unknown {
+  if (typeof value === 'string') return value.length > 200_000 ? value : clean(value);
   if (depth > 12 || !value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((v) => redactStrings(v, depth + 1));
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, depth + 1, clean));
   const proto = Object.getPrototypeOf(value) as unknown;
   if (proto !== Object.prototype && proto !== null) return value;
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) out[k] = k === TOOL_IMAGES ? v : redactStrings(v, depth + 1);
+  for (const [k, v] of Object.entries(value)) out[k] = k === TOOL_IMAGES ? v : redactStrings(v, depth + 1, clean);
   return out;
 }
 
