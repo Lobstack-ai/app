@@ -99,6 +99,10 @@ export interface OutsideAgentEntry {
   popular?: boolean;
   /** When it is not on PATH, the pinned npm package Lobstack installs for it instead (acpAdapters.ts). */
   pinned?: keyof typeof ADAPTERS;
+  /** Run that pinned one even when the person has their own: theirs may be one Lobstack can't talk to. */
+  ownCopy?: true;
+  /** AcpAgentLaunch.savedLogin. */
+  savedLogin?: string;
   /**
    * On Windows it runs its commands in Git Bash and finds it through `git` on
    * PATH, which a desktop app's PATH may not have (server git.ts). Its own
@@ -120,10 +124,11 @@ export interface OutsideAgentEntry {
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
 
 /** What a launch carries so the agent asks before every change, and works in the working copy. */
-function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount'> {
+function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'savedLogin' | 'setupChoosesAccount'> {
   return {
     ...(entry.askingModes ? { askingModes: entry.askingModes } : {}),
     ...(entry.workDirEnv ? { workDirEnv: entry.workDirEnv } : {}),
+    ...(entry.savedLogin ? { savedLogin: entry.savedLogin } : {}),
     // A Python agent that takes any provider (Hermes): its setup is choosing the person's own model account.
     ...(entry.python ? { setupChoosesAccount: true } : {}),
   };
@@ -225,6 +230,29 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     envKeys: ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'],
     popular: true,
     pinned: 'copilot',
+    /* Newer ones speak a protocol no published SDK of GitHub's does yet (acpAdapters.ts). */
+    ownCopy: true,
+  },
+  {
+    /*
+     * xAI's own program. docs.grok.com/build/cli/headless-scripting#acp gives
+     * `grok agent stdio` for other apps, on the login `grok login` saved.
+     */
+    id: 'grok-build',
+    name: 'Grok Build',
+    vendor: 'SpaceXSI',
+    homepage: 'https://docs.grok.com/build/overview',
+    source: reg('grok-build'),
+    detect: [],
+    launch: { kind: 'bin', args: ['--no-auto-update', '--permission-mode', 'default', 'agent', 'stdio'] },
+    auth: 'Your Grok login: SuperGrok or X Premium+.',
+    // Where the person keeps Grok's own settings and login. Not a secret. XAI_API_KEY stays out: with it, a plan would be billed by use.
+    envKeys: ['GROK_HOME'],
+    popular: true,
+    pinned: 'grok',
+    // `grok` is also the name of other people's programs, so it isn't looked for: only xAI's own, from its pinned package.
+    ownCopy: true,
+    savedLogin: 'cached_token',
   },
   { id: 'opencode', name: 'OpenCode', homepage: 'https://opencode.ai', source: reg('opencode'), detect: ['opencode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, popular: true },
   { id: 'cursor', name: 'Cursor', vendor: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'], popular: true },
@@ -274,7 +302,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
  * Registry agents left out because their program's name is common enough to
  * be something else on a person's computer. Kept here so the list says why.
  */
-export const LEFT_OUT_AMBIGUOUS: readonly string[] = ['goose', 'droid (Factory)', 'grok (Grok Build)', 'cortex (Cortex Code)', 'bob (IBM Bob)', 'nova', 'muse (Muse Code)', 'code-acp (MiniMax Code)', 'dirac', 'kilo'];
+export const LEFT_OUT_AMBIGUOUS: readonly string[] = ['goose', 'droid (Factory)', 'cortex (Cortex Code)', 'bob (IBM Bob)', 'nova', 'muse (Muse Code)', 'code-acp (MiniMax Code)', 'dirac', 'kilo'];
 
 /* ------------------------------------------------------------------ */
 /* Finding programs                                                    */
@@ -625,6 +653,11 @@ export class OutsideAgentCatalog {
         const p = pinned(entry, ADAPTERS[l.adapter]!, l.args);
         if (p) out.push(p);
         else if (entry.popular) out.push(this.missing(entry));
+        continue;
+      }
+      const mine = entry.ownCopy && entry.pinned ? pinned(entry, ADAPTERS[entry.pinned]!, l.args) : null;
+      if (mine) {
+        out.push(mine);
         continue;
       }
       if (d) {

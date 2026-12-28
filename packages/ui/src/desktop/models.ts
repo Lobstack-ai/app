@@ -94,9 +94,9 @@ export interface PlanWords {
 export const PLANS: readonly PlanWords[] = [
   { id: 'claude', name: 'Claude', by: 'Anthropic', host: 'claude.ai', brand: 'claude', models: 'Claude Fable, Opus, Sonnet and Haiku', win: '5-hour window', keysAt: 'console.anthropic.com' },
   { id: 'openai', name: 'ChatGPT', by: 'OpenAI', host: 'chatgpt.com', brand: 'openai', models: 'GPT models and Codex', win: '5-hour window', keysAt: 'platform.openai.com' },
-  { id: 'googlegemini', name: 'Gemini', by: 'Google', host: 'accounts.google.com', brand: 'googlegemini', models: 'Gemini models', win: 'daily limit', keysAt: 'aistudio.google.com' },
+  { id: 'googlegemini', name: 'Gemini', by: 'Google', host: 'accounts.google.com', brand: 'googlegemini', models: 'Gemini models', win: 'daily limit', keysAt: 'aistudio.google.com', keyOnly: true },
   { id: 'githubcopilot', name: 'GitHub Copilot', by: 'GitHub', host: 'github.com', brand: 'githubcopilot', models: 'Copilot’s models', win: 'monthly requests', keysAt: null },
-  { id: 'x', name: 'Grok', by: 'SpaceXSI', host: 'x.ai', brand: 'spacexsi', sub: 'Comes with an X Subscription', models: 'Grok models', win: 'daily limit', keysAt: 'console.x.ai', keyOnly: true },
+  { id: 'x', name: 'Grok', by: 'SpaceXSI', host: 'accounts.x.ai', brand: 'spacexsi', sub: 'SuperGrok or X Premium+', models: 'Grok models', win: 'daily limit', keysAt: 'console.x.ai' },
   { id: 'mistralai', name: 'Vibe', by: 'Mistral', host: 'chat.mistral.ai', brand: 'mistralai', sub: 'Was Le Chat', models: 'Mistral Large, Flash and Codestral', win: 'daily limit', keysAt: 'console.mistral.ai' },
   { id: 'openrouter', name: 'OpenRouter', by: 'OpenRouter', host: 'openrouter.ai', brand: 'openrouter', models: 'models from many makers', win: 'month', keysAt: 'openrouter.ai' },
 ];

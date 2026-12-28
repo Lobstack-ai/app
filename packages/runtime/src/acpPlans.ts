@@ -50,6 +50,33 @@ export function offeredModels(option: Selector): OfferedModel[] {
   return flat.map((o) => ({ value: o.value, name: o.name, description: o.description ?? null }));
 }
 
+/** The models a session can be put on, and how: ACP's config option, or the older `models` list some programs still send. */
+export interface ModelChoices {
+  models: OfferedModel[];
+  current: string | null;
+  set(agent: acp.ClientConnection['agent'], sessionId: string, value: string): Promise<unknown>;
+}
+
+export function modelChoicesOf(opened: unknown): ModelChoices | null {
+  const option = modelOptionOf(opened);
+  if (option) {
+    return {
+      models: offeredModels(option),
+      current: String(option.currentValue),
+      set: (agent, sessionId, value) => agent.request('session/set_config_option', { sessionId, configId: option.id, value }),
+    };
+  }
+  const state = record(record(opened)?.['models']);
+  const rows = Array.isArray(state?.['availableModels']) ? state['availableModels'].map(record) : [];
+  const models = rows.flatMap((m) => (typeof m?.['modelId'] === 'string' ? [{ value: m['modelId'], name: typeof m['name'] === 'string' ? m['name'] : m['modelId'], description: typeof m['description'] === 'string' ? m['description'] : null }] : []));
+  if (!models.length) return null;
+  return {
+    models,
+    current: typeof state?.['currentModelId'] === 'string' ? state['currentModelId'] : null,
+    set: (agent, sessionId, value) => agent.request('session/set_model', { sessionId, modelId: value }),
+  };
+}
+
 /**
  * The model behind a row. Claude Code sets its models by a family name
  * (`opus`) and says the version in the row's name ("Opus 5.5"), so the id is
@@ -94,6 +121,8 @@ export function rateLimitOf(meta: unknown): PlanUse | null {
 /** Why a turn's error means "not this way", or null when it is any other failure. */
 export function wayStopOf(err: unknown, last: PlanUse | null = null): WayStop | null {
   const data = record(record(err)?.['data']);
+  /* Grok Build says it in words only. */
+  if (/\b(?:run out of credits|hit your (?:free )?usage limit)\b/i.test(String(record(err)?.['message'] ?? ''))) return { why: 'ran_out', until: null };
   if (!data) return null;
   if (data['codexErrorInfo'] === 'usageLimitExceeded') return { why: 'ran_out', until: null };
   switch (data['errorKind']) {

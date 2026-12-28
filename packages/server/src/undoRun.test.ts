@@ -118,3 +118,36 @@ describe('Undo changes on a finished run', () => {
     expect(() => store.runs.require('run_nope')).toThrow();
   }, 40_000);
 });
+
+describe('Lobstack Code: an edit in the agent’s own copy waits for one yes, on the finished file', () => {
+  const write = 'use:write_file {"path":"made.ts","content":"export {};\\n"}';
+  const settled = async (runId: Id): Promise<string> => {
+    for (;;) {
+      const { status } = store.runs.require(runId);
+      if (['done', 'failed', 'cancelled', 'awaiting_approval'].includes(status)) return status;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  it('goes ahead when it was asked for there', async () => {
+    const { botId, threadId, wt } = await bound();
+    store.bots.update(botId, { approvalPolicy: 'ask_on_write' });
+    orchestrator.handedOver(threadId, true);
+    const { runId } = await orchestrator.startRun({ threadId, botId, prompt: write });
+    expect(await settled(runId)).toBe('done');
+    expect(readFileSync(join(wt, 'made.ts'), 'utf8')).toContain('export {}');
+    // Only for that one: the next is asked about unless it was asked for there too.
+    expect(await settled((await orchestrator.startRun({ threadId, botId, prompt: write.replace('export {}', 'let a') })).runId)).toBe('awaiting_approval');
+  }, 40_000);
+  it('a command still asks', async () => {
+    const { botId, threadId } = await bound();
+    store.bots.update(botId, { approvalPolicy: 'ask_on_write' });
+    orchestrator.handedOver(threadId, true);
+    expect(await settled((await orchestrator.startRun({ threadId, botId, prompt: 'use:shell {"command":"touch a","why":"Make a file"}' })).runId)).toBe('awaiting_approval');
+  }, 40_000);
+  it('an agent set to ask every time does', async () => {
+    const { botId, threadId } = await bound();
+    store.bots.update(botId, { approvalPolicy: 'ask_always' });
+    orchestrator.handedOver(threadId, true);
+    expect(await settled((await orchestrator.startRun({ threadId, botId, prompt: write })).runId)).toBe('awaiting_approval');
+  }, 40_000);
+});

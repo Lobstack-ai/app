@@ -1712,7 +1712,11 @@ export interface MethodParams {
   /* A coding agent in a project (server/src/codeAgent.ts). Owner only. */
   'code.sessions': CodePlace;
   /** Bring the agent's own copy up to the project as it is now, before it is asked something. */
-  'code.handOver': CodePlace & { threadId: string };
+  'code.handOver': CodePlace & {
+    threadId: string;
+    /** Its edits show one file at a time afterwards, so none of them asks on the way. */
+    edits?: boolean;
+  };
   /** What it changed there that nobody has said yes or no to. */
   'code.proposals': CodePlace & { threadId: string };
   /** Yes puts the change into the project. No puts the agent's copy back. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Bot, CodeProposal, CodeSessionRow, Message, Step, Thread, ToolCall } from '@harness/core';
+import type { Approval, AstacChecked, Bot, CodeProposal, CodeSessionRow, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { dmChannelFor } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -8,8 +8,11 @@ import { formatRelative } from '../../lib/format.js';
 import { renderMarkdown } from '../../lib/markdown.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { startRecording } from '../../lib/record.js';
-import { stepLabel } from '../../lib/toolNames.js';
 import { transcribe } from '../../lib/transcribe.js';
+import { ApprovalCard } from '../lob/Approval.js';
+import { SetupCard } from '../lob/Cards.js';
+import { Chip, Steps } from '../lob/Steps.js';
+import { setupAskOf } from '../../components/SetupCard.js';
 import { CodingAgentButton, CodingLogo, CODING_AGENTS, ModelButton } from '../ModelPicker.js';
 import { changeModels } from '../models.js';
 import { G, p } from '../p.js';
@@ -17,9 +20,10 @@ import { heldBack } from '../pause.js';
 import { startedIn } from '../spaces.js';
 import { Btn, Pick, Pop } from '../parts.js';
 import { coderId, readyCoder, type Coder } from './coder.js';
-import { diffLines, near, places } from './diff.js';
+import { diffLines, near } from './diff.js';
 import { DiffRows, FileMark, spotOf } from './parts.js';
 import { baseName, isAstac, type CodeSession } from './session.js';
+import { ideas, theirWords, wordsWith, type Attached, type Mode } from './words.js';
 
 /**
  * Chat: a coding agent beside the code. It is the same conversation as in
@@ -29,39 +33,14 @@ import { baseName, isAstac, type CodeSession } from './session.js';
  * asked something. What it changes there shows here one file at a time, and
  * only your yes puts a file into the project.
  */
-export type Mode = 'Agent' | 'Ask' | 'Plan';
-export interface Attached {
-  path: string;
-  /** The lines picked in the editor, when some are. */
-  from?: number;
-  to?: number;
-  text?: string;
-}
-
-/** Between what the person wrote and what Lobstack Code adds for the agent. */
-const MARK = '\n\n---\nIn Lobstack Code, ';
-const MODES: Record<Mode, string> = {
-  Agent: 'You work in your own copy of the project. Make the change they ask for there, as small as it can be. They see each file you changed and say yes or no to it, so don’t commit or push. If they only asked a question, answer it.',
-  Ask: 'Answer the question. Don’t change any file.',
-  Plan: 'Write a short plan of the changes first. Don’t change any file.',
-};
-export function wordsWith(words: string, project: string, mode: Mode, open: string | null, about: readonly Attached[]): string {
-  const lines = [
-    `the project ${project}.`,
-    ...(open ? [`The file in front of them is \`${open}\`.`] : []),
-    ...about.filter((a) => !a.text).map((a) => `They added \`${a.path}\`.`),
-    MODES[mode],
-    ...about.filter((a) => a.text).map((a) => `Lines ${a.from} to ${a.to} of \`${a.path}\`:\n\n\`\`\`${/\.([a-z0-9]+)$/i.exec(a.path)?.[1] ?? ''}\n${a.text!.slice(0, 12_000)}\n\`\`\``),
-  ];
-  return `${words}${MARK}${lines.join('\n')}`;
-}
-export const theirWords = (body: string): string => body.split(MARK)[0]!;
-
 interface Settled {
   proposal: CodeProposal;
   after: string;
   yes: boolean;
 }
+
+const GOING = new Set<Run['status']>(['queued', 'running', 'awaiting_approval']);
+const put = <T extends { id: string }>(list: readonly T[], x: T): T[] => (list.some((y) => y.id === x.id) ? list.map((y) => (y.id === x.id ? x : y)) : [...list, x]);
 
 export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose }: { session: CodeSession; coder: Coder; mode: Mode; setMode: (m: Mode) => void; /** What is picked in the editor. */ about: () => Attached | null; /** Asked for from a menu: these words, or just the box. */ ask: { words?: string; seq: number }; onClose: () => void }): JSX.Element {
   const state = useAppState();
@@ -71,7 +50,11 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const bot = (thread ? state.bots.find((b) => b.id === thread.botId) : null) ?? coder.bot;
   const [sessions, setSessions] = useState<CodeSessionRow[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [run, setRun] = useState<{ id: string; act: string; quiet: boolean } | null>(null);
+  /* What it did for each answer: the same steps, clock and receipt as in Lobstack. */
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [calls, setCalls] = useState<ToolCall[]>([]);
+  const [run, setRun] = useState<{ id: string; quiet: boolean } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
   const [proposals, setProposals] = useState<CodeProposal[]>([]);
@@ -86,6 +69,11 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const name = s.root?.name ?? '';
   const open = s.at.kind === 'file' ? s.at.path : null;
   const file = open ? baseName(open) : null;
+  const allProblems = [...s.problems, ...s.far.filter((x) => !s.docs.has(x.path))].filter((x) => x.bad);
+  /* The folders that have been read: enough to know an empty project, or one with Astac in it. */
+  const known = [...s.folders.values()].flat().filter((e) => e.kind === 'file' && !/^(\.|readme)/i.test(e.name));
+  const empty = s.folders.has('') && known.length === 0 && ![...s.folders.values()].flat().some((e) => e.kind === 'folder' && !e.name.startsWith('.'));
+  const astac = (open !== null && isAstac(open)) || known.some((e) => isAstac(e.path)) || (s.files ?? []).some(isAstac);
   const busy = run !== null;
 
   const list = useCallback(() => {
@@ -98,6 +86,9 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     setSettled([]);
     setListing(false);
     setRun(null);
+    setRuns([]);
+    setSteps([]);
+    setCalls([]);
     setProblem(null);
   }, []);
   useEffect(() => {
@@ -121,8 +112,11 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       fresh();
       setThread(v.thread);
       setMessages(v.messages);
-      const going = v.runs.find((r) => r.status === 'running' || r.status === 'queued');
-      if (going) setRun({ id: going.id, act: 'Working', quiet: false });
+      setRuns(v.runs);
+      setSteps(v.steps);
+      setCalls(v.toolCalls);
+      const going = v.runs.find((r) => GOING.has(r.status));
+      if (going) setRun({ id: going.id, quiet: false });
       const of = state.bots.find((b) => b.id === v.thread.botId);
       if (of) coder.pick(coderId(of));
       await readProposals(id);
@@ -134,21 +128,23 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   /* The conversation as it goes. */
   useEffect(() => {
     if (!at) return undefined;
-    const put = (m: Message): void => setMessages((was) => (was.some((x) => x.id === m.id) ? was.map((x) => (x.id === m.id ? m : x)) : [...was, m]));
-    const step = ({ step: st, toolCall }: { step: Step; toolCall: ToolCall | null }): void => setRun((r) => (r && st.runId === r.id && toolCall ? { ...r, act: stepLabel(st.summary, toolCall) } : r));
+    const step = ({ step: st, toolCall }: { step: Step; toolCall: ToolCall | null }): void => {
+      setSteps((was) => put(was, st));
+      if (toolCall) setCalls((was) => put(was, toolCall));
+    };
     const offs = [
-      actions.listen('message.created', ({ message }) => message.threadId === at && put(message)),
-      actions.listen('message.updated', ({ message }) => message.threadId === at && put(message)),
+      actions.listen('message.created', ({ message }) => message.threadId === at && setMessages((was) => put(was, message))),
+      actions.listen('message.updated', ({ message }) => message.threadId === at && setMessages((was) => put(was, message))),
       actions.listen('message.delta', (d) => {
-        if (d.threadId !== at) return;
-        setMessages((was) => was.map((m) => (m.id === d.messageId ? { ...m, bodyMd: m.bodyMd + d.text } : m)));
-        setRun((r) => (r ? { ...r, act: 'Writing' } : r));
+        if (d.threadId === at) setMessages((was) => was.map((m) => (m.id === d.messageId ? { ...m, bodyMd: m.bodyMd + d.text } : m)));
       }),
       actions.listen('step.created', step),
       actions.listen('step.updated', step),
       actions.listen('run.updated', ({ run: now }) => {
         if (now.threadId !== at) return;
-        if (now.status === 'running' || now.status === 'queued') return setRun((r) => r ?? { id: now.id, act: 'Reading the project', quiet: false });
+        setRuns((was) => put(was, now));
+        /* Waiting for a yes is still going: what it has changed so far isn't finished, and mustn't be shown as if it were. */
+        if (GOING.has(now.status)) return setRun((r) => r ?? { id: now.id, quiet: false });
         setRun((r) => {
           void readProposals(at, r?.quiet).then(() => s.look());
           return null;
@@ -159,11 +155,13 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     ];
     return () => offs.forEach((off) => off());
   }, [actions, at, s, list, readProposals]);
+  const waiting = at ? state.pendingApprovals.filter((a) => a.threadId === at) : [];
+  const waitingN = waiting.length;
   /* The newest answer is always in view, unless the person has gone up to read. */
   useEffect(() => {
     const el = body.current;
     if (el && (el.scrollHeight - el.scrollTop - el.clientHeight < 160 || messages.at(-1)?.authorKind === 'human')) el.scrollTop = el.scrollHeight;
-  }, [messages, busy, proposals.length, settled.length]);
+  }, [messages, busy, steps.length, waitingN, proposals.length, settled.length]);
 
   const send = async (words: string): Promise<void> => {
     if (!words || busy) return busy ? s.note('It’s still working. Stop it first, or wait') : undefined;
@@ -172,7 +170,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     if (s.dirty().length && !(await s.saveAll())) return s.note('Save your files first, so it works on what you see');
     setProblem(null);
     setListing(false);
-    setRun({ id: '', act: 'Reading the project', quiet: mode !== 'Agent' });
+    setRun({ id: '', quiet: mode !== 'Agent' });
     try {
       const mine = thread ? state.bots.find((b) => b.id === thread.botId) : undefined;
       const it = await readyCoder(actions, s, agent, mine ?? coder.bot);
@@ -187,9 +185,16 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
         t = await actions.transport.request('thread.create', { channelId: channel.id, botId: it.id, title: words.slice(0, 80), ...startedIn(it.id) });
         setThread(t);
       }
-      await s.ask('code.handOver', { threadId: t.id });
+      /* What it changes in its copy waits here for a yes, so it isn't stopped for one at every line on the way. */
+      await s.ask('code.handOver', { threadId: t.id, edits: mode === 'Agent' });
       await readProposals(t.id);
-      const { message, botMessage, runId } = await actions.transport.request('message.send', { threadId: t.id, body: wordsWith(words, name, mode, open, added) });
+      const { message, botMessage, runId } = await actions.transport.request('message.send', { threadId: t.id, body: wordsWith(words, name, mode, {
+        open: open ? { path: open, text: s.docs.get(open)?.model?.getValue() ?? null } : null,
+        about: added,
+        problems: allProblems,
+        astac: astac || /\bastac\b/i.test(words),
+        empty,
+      }) });
       setMessages((was) => [...was, ...[message, botMessage].filter((m): m is Message => m !== null && !was.some((x) => x.id === m.id))]);
       setRun((r) => (r && runId ? { ...r, id: runId } : r));
       setText('');
@@ -209,7 +214,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     if (ask.words) void send(ask.words);
   });
 
-  const settle = async (x: CodeProposal, yes: boolean): Promise<void> => {
+  const settle = async (x: CodeProposal, yes: boolean, quiet = false): Promise<void> => {
     if (!at) return;
     const short = baseName(x.path);
     if (yes && s.docs.get(x.path)?.dirty) return s.note(`Save ${short} first, so nothing of yours is lost`);
@@ -223,10 +228,16 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       setSettled((was) => [...was, { proposal: x, after: messages.at(-1)?.id ?? '', yes }]);
       await s.look();
       list();
-      if (yes) s.note(`Applied to ${short}. It shows in Source control`);
+      if (yes && !quiet) s.note(`Applied to ${short}. It shows in Source control`);
     } catch (err) {
       s.say(err);
     }
+  };
+
+  /** Every one is on the screen above it. Each still goes in on its own, so one that has changed since stays behind. */
+  const settleAll = async (): Promise<void> => {
+    for (const x of proposals) await settle(x, true, true);
+    s.note('Applied. They show in Source control');
   };
 
   /* Voice: press to talk, press again when done. What it heard goes in the box, for the person to read first. */
@@ -246,11 +257,10 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     if (speech.kind === 'problem') s.note(speech.message);
   }, [speech, s]);
 
-  const waiting = at ? state.pendingApprovals.filter((a) => a.threadId === at) : [];
   const has = thread !== null && messages.length > 0;
-  const tips = open ? (isAstac(open) ? ['Explain what this agent does', 'Write a test for it'] : ['Explain this file', 'Look for mistakes in this file']) : [];
-  const last = messages.at(-1)?.id;
-  const cards = (after: string): Settled[] => settled.filter((x) => x.after === after);
+  const now = run ? runs.find((r) => r.id === run.id) : undefined;
+  const tips = s.place ? ideas({ open, astac: open ? isAstac(open) : astac, empty, problems: open ? allProblems.filter((x) => x.path === open).length : 0, begun: has }) : [];
+  const lastAsked = messages.filter((m) => m.authorKind === 'human').map((m) => theirWords(m.bodyMd)).at(-1);
   return (
     <div className={p('vchat')}>
       <div className={p('vch')}>
@@ -278,48 +288,47 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
               if (/^https?:/i.test(link.href)) void openUrl(link.href);
             }}
           >
-            {messages.map((m) => (
-              <div key={m.id} style={{ display: 'contents' }}>
-                <Said m={m} bot={bot} coder={coder} model={coder.modelName} live={busy && m.id === last ? (run?.act ?? null) : null} onStop={() => run?.id && void actions.interrupt(run.id)} />
-                {cards(m.id).map((x) => (
-                  <Change key={x.proposal.path + x.proposal.id} x={x.proposal} bot={bot} coder={coder} model={coder.modelName} said={x.yes ? 'yes' : 'no'} />
-                ))}
-              </div>
-            ))}
-            {proposals.map((x) => (
-              <Change key={x.path + x.id} x={x} bot={bot} coder={coder} model={coder.modelName} busy={busy} onYes={() => void settle(x, true)} onNo={() => void settle(x, false)} />
-            ))}
-            {waiting.map((a) => (
-              <div key={a.id} className={p('vc-ag')}>
-                <Who bot={bot} coder={coder} note="Needs your yes" />
-                <p>{a.intention}</p>
-                {a.detail && a.detail !== a.intention ? (
-                  <div className={p('ia-diff')}>
-                    <div className={p('idiff')}>
-                      {a.detail.split('\n').slice(0, 14).map((l, i) => (
-                        <div key={i} className={p('dl')}>
-                          <span />
-                          {l || ' '}
+            {messages.map((m, i) => {
+              if (m.authorKind === 'human') return <div key={m.id} className={p('vc-me')}>{theirWords(m.bodyMd)}</div>;
+              if (m.authorKind !== 'bot') return m.bodyMd ? <small key={m.id} className={p('muted')}>{m.bodyMd}</small> : null;
+              const its = runs.find((r) => r.messageId === m.id);
+              const end = i === messages.length - 1;
+              return (
+                <div key={m.id} className={p('vc-ag')}>
+                  {messages[i - 1]?.authorKind === 'bot' ? null : <Who bot={bot} coder={coder} note={coder.modelName} />}
+                  <Did m={m} run={its} steps={steps} calls={calls} onReceipt={() => its && actions.setView({ kind: 'run', runId: its.id })} />
+                  {settled.filter((x) => x.after === m.id).map((x) => (
+                    <Change key={x.proposal.path + x.proposal.id} session={s} x={x.proposal} said={x.yes ? 'yes' : 'no'} />
+                  ))}
+                  {end ? <Asked list={waiting} /> : null}
+                  {end && !busy && proposals.length ? (
+                    <>
+                      {proposals.length > 1 ? (
+                        <div className="code-many">
+                          <span>{proposals.length} files to look at</span>
+                          <button type="button" className={p('link')} onClick={() => void settleAll()}>
+                            Approve All {proposals.length}
+                          </button>
                         </div>
+                      ) : null}
+                      {proposals.map((x) => (
+                        <Change key={x.path + x.id} session={s} x={x} onYes={() => void settle(x, true)} onNo={() => void settle(x, false)} onFix={(words) => void send(words)} />
                       ))}
-                    </div>
-                  </div>
-                ) : null}
-                <div className={p('row g8')}>
-                  {/* Money asks for a PIN too, which only its own card can. */}
-                  <Btn kind="gold sm grow" onClick={() => void (a.kind === 'payment' ? actions.openThread(a.threadId) : actions.decide(a.id, 'approve_once'))}>
-                    {a.kind === 'payment' ? 'Review' : 'Approve'}
-                  </Btn>
-                  <Btn kind="subtle sm grow" onClick={() => void actions.decide(a.id, 'deny')}>
-                    Decline
-                  </Btn>
+                    </>
+                  ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
+            {busy && messages.at(-1)?.authorKind !== 'bot' ? <div className={p('vc-ag')}><Who bot={bot} coder={coder} note="Getting your project ready" /></div> : null}
             {problem ? (
-              <p className={p('errt')} role="alert">
-                {problem}
-              </p>
+              <div className="code-bad" role="alert">
+                <p className={p('errt')}>{problem}</p>
+                {lastAsked ? (
+                  <button type="button" className={p('link')} onClick={() => void send(lastAsked)}>
+                    Try Again
+                  </button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : (
@@ -412,7 +421,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
           ref={box}
           rows={2}
           value={text}
-          placeholder={speech.kind === 'listening' ? 'Listening…' : speech.kind === 'thinking' ? 'Writing down what you said…' : speech.kind === 'preparing' ? 'Getting voice ready…' : `Ask ${agent.name}${file ? ` about ${file}` : ''}`}
+          placeholder={speech.kind === 'listening' ? 'Listening…' : speech.kind === 'thinking' ? 'Writing down what you said…' : speech.kind === 'preparing' ? 'Getting voice ready…' : mode === 'Agent' ? `Tell ${agent.name} what to build or change` : `Ask ${agent.name}${file ? ` about ${file}` : ''}`}
           aria-label={`Message ${agent.name}`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -441,9 +450,17 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
           <Btn kind="ghost icon sm" title="Voice" aria-label={speech.kind === 'listening' ? 'Stop listening' : 'Voice'} aria-pressed={speech.kind === 'listening'} disabled={speech.kind === 'thinking' || speech.kind === 'preparing'} onClick={talk}>
             <G i="mic" s={14} />
           </Btn>
-          <button type="submit" className={p('ia-send')} aria-label="Send" disabled={busy}>
-            <G d="M12 19V5M6 11l6-6 6 6" s={14} w={2.2} />
-          </button>
+          {busy ? (
+            <button type="button" className={p('ia-send')} aria-label="Stop" title="Stop" disabled={!run?.id} onClick={() => run?.id && void actions.interrupt(run.id)}>
+              <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">
+                <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
+              </svg>
+            </button>
+          ) : (
+            <button type="submit" className={p('ia-send')} aria-label="Send" disabled={!text.trim()}>
+              <G d="M12 19V5M6 11l6-6 6 6" s={14} w={2.2} />
+            </button>
+          )}
         </div>
       </form>
       <div className={p('vc-foot')}>
@@ -458,7 +475,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
         />
         <span className={p('vc-perm')}>
           <G d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z" s={11} />
-          Asks before every change
+          {mode === 'Agent' ? 'Asks before every change' : 'Changes nothing'}
         </span>
       </div>
       {menu ? (
@@ -495,52 +512,89 @@ function Who({ bot, coder, note }: { bot: Bot | null; coder: Coder; note: string
   );
 }
 
-function Said({ m, bot, coder, model, live, onStop }: { m: Message; bot: Bot | null; coder: Coder; model: string; live: string | null; onStop: () => void }): JSX.Element | null {
+/** One answer: what it did on the way there, then its words. */
+function Did({ m, run, steps, calls, onReceipt }: { m: Message; run: Run | undefined; steps: readonly Step[]; calls: readonly ToolCall[]; onReceipt: () => void }): JSX.Element {
   const html = useMemo(() => renderMarkdown(m.bodyMd), [m.bodyMd]);
-  if (m.authorKind === 'human') return <div className={p('vc-me')}>{theirWords(m.bodyMd)}</div>;
-  if (m.authorKind !== 'bot') return m.bodyMd ? <small className={p('muted')}>{m.bodyMd}</small> : null;
+  const mine = useMemo(() => steps.filter((x) => x.runId === run?.id), [steps, run?.id]);
+  const its = useMemo(() => calls.filter((x) => x.runId === run?.id), [calls, run?.id]);
+  const going = run !== undefined && GOING.has(run.status);
   return (
-    <div className={p('vc-ag')}>
-      <Who bot={bot} coder={coder} note={model} />
+    <>
+      {run ? <Steps run={run} steps={mine} calls={its} end={going ? undefined : <Chip kind="receipt" text="Receipt" tip="Who said yes, what it ran on and what it cost" onClick={onReceipt} />} /> : null}
       {m.bodyMd ? <div className={p('lvt')} dangerouslySetInnerHTML={{ __html: html }} /> : null}
-      {live ? (
-        <div className={p('lv-act')} role="status">
-          <i className={p('jb-i work')} />
-          <span className={p('clip')}>{live}</span>
-          <button type="button" className={p('link')} onClick={onStop}>
-            Stop
-          </button>
-        </div>
-      ) : null}
-    </div>
+    </>
   );
 }
 
+/** What it needs a yes for: the same card as everywhere, with the money, PIN and "from now on" that some of them have. */
+const Asked = ({ list }: { list: readonly Approval[] }): JSX.Element => (
+  <>
+    {list.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}
+  </>
+);
+
+/** What the language says about a program it wrote, before a yes to it. */
+function useChecked(s: CodeSession, x: CodeProposal, on: boolean): AstacChecked | null {
+  const [it, setIt] = useState<AstacChecked | null>(null);
+  const text = on && isAstac(x.path) ? x.after : null;
+  useEffect(() => {
+    if (!text) return undefined;
+    let here = true;
+    void s.ask('code.astacCheck', { text }).then((c) => here && setIt(c), () => undefined);
+    return () => void (here = false);
+  }, [s, text]);
+  return it;
+}
+
 /** One file it changed, and the yes it waits for. */
-function Change({ x, bot, coder, model, said, busy, onYes, onNo }: { x: CodeProposal; bot: Bot | null; coder: Coder; model: string; said?: 'yes' | 'no'; busy?: boolean; onYes?: () => void; onNo?: () => void }): JSX.Element {
+function Change({ session: s, x, said, onYes, onNo, onFix }: { session: CodeSession; x: CodeProposal; said?: 'yes' | 'no'; onYes?: () => void; onNo?: () => void; onFix?: (words: string) => void }): JSX.Element {
   const lines = useMemo(() => (x.binary ? [] : diffLines(x.before ?? '', x.after ?? '')), [x]);
-  const n = places(lines);
-  const short = near(lines, 1);
+  const checked = useChecked(s, x, !said);
+  const wrong = checked?.problems ?? [];
+  const [add, cut] = [lines.filter((l) => l.mark === '+').length, lines.filter((l) => l.mark === '-').length];
   return (
-    <div className={p('vc-ag')}>
-      <Who bot={bot} coder={coder} note={model} />
-      <p>{x.before === null && !x.binary ? `New file ${x.path}` : x.after === null && !x.binary ? `Delete ${x.path}` : `Change to ${x.path}`}</p>
+    <div className="code-change">
       <div className={p('ia-diff')}>
-        <div className={p('ia-dh')}>
+        <div className={p('ia-dh')} title={x.path}>
           <FileMark path={x.path} />
-          <span className={p('grow')}>{baseName(x.path)}</span>
-          <small className={p('muted')}>{x.binary ? 'Not text' : `${n} change${n === 1 ? '' : 's'}`}</small>
+          <span className={p('grow clip')}>{x.path}</span>
+          <small className={p('muted')}>
+            {x.binary ? 'Not text' : x.after === null ? 'Deletes this file' : x.before === null ? 'New file' : null}
+            {x.binary ? null : (
+              <>
+                {' '}
+                <span className={p('vc-add')}>+{add}</span> <span className={p('vc-del')}>−{cut}</span>
+              </>
+            )}
+          </small>
         </div>
-        <DiffRows rows={short} />
+        {said ? null : <DiffRows rows={near(lines, 2)} />}
       </div>
+      {checked ? (
+        wrong.length ? (
+          <div className="code-check" role="status">
+            <span className={p('errt')}>
+              {wrong.length === 1 ? '1 problem' : `${wrong.length} problems`}. Line {wrong[0]!.line}: {wrong[0]!.msg}
+            </span>
+            <button type="button" className={p('link')} onClick={() => onFix?.(`Fix ${wrong.length === 1 ? 'this problem' : 'these problems'} in ${x.path}:\n${wrong.slice(0, 8).map((w) => `Line ${w.line}: ${w.msg}`).join('\n')}`)}>
+              Ask It to Fix {wrong.length === 1 ? 'This' : 'These'}
+            </button>
+          </div>
+        ) : (
+          <div className="code-check" role="status">
+            <G i="check" s={12} />
+            <span>No problems found by the checker</span>
+          </div>
+        )
+      ) : null}
       {said ? (
         <small className={said === 'yes' ? p('goldt') : p('muted')}>{said === 'yes' ? `You approved · applied to ${baseName(x.path)}` : 'Declined · nothing changed'}</small>
       ) : (
         <div className={p('row g8')}>
-          <Btn kind="gold sm grow" disabled={busy} onClick={onYes}>
+          <Btn kind="gold sm grow" onClick={onYes}>
             Approve
           </Btn>
-          <Btn kind="subtle sm grow" disabled={busy} onClick={onNo}>
+          <Btn kind="subtle sm grow" onClick={onNo}>
             Decline
           </Btn>
         </div>

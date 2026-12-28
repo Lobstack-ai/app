@@ -66,7 +66,7 @@ export function capabilitySummary(s: CapabilityState): string {
 
   const r = s.repo;
   if (r.kind === 'ready' && has('shell')) {
-    lines.push(`- Repository: ${r.name} is bound. Your working copy is ${r.path} (branch ${r.branch}); run commands there with shell, edit with your file tools.`);
+    lines.push(`- Repository: ${r.name} is bound. Your working copy is ${r.path} (branch ${r.branch}); run commands there with shell, edit with your file tools. Only for messages about that code.`);
   } else if (r.kind === 'unavailable') {
     lines.push(`- Repository: ${r.name} is bound, but you have no shell for it in this run (${r.reason}). Say so plainly.`);
   } else if (r.kind === 'cloning') {

@@ -80,6 +80,13 @@ export function plain(value: string): string {
   }
 }
 
+/** The start of a long command is its title when an agent gives none. */
+function sameWords(title: string, command: string): boolean {
+  const flat = (x: string): string => x.replace(/^(?:run|\$)\s+/i, '').replace(/[\s`]+/g, ' ').replace(/(?:…|\.\.\.)$/, '').trim();
+  const [t, c] = [flat(title), flat(command)];
+  return t === '' || c.startsWith(t);
+}
+
 export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked {
   const d = structuredDetail(a) as (ReturnType<typeof structuredDetail> & { edit?: { subject?: string; body: string }; args?: Record<string, unknown> }) | null;
   const readOnly = d?.readOnly === true;
@@ -190,7 +197,8 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
 
   switch (a.kind) {
     case 'shell':
-      return { ...base, icon: 'term', head: `${bot} wants to run a command`, words: a.detail.replace(/^\$\s*/, ''), code: 'command' };
+      /* Said twice, once as a title, a command was half the card. Its title is what it is for, when the agent said. */
+      return { ...base, icon: 'term', head: `${bot} wants to run a command`, title: sameWords(a.intention, a.detail) ? '' : a.intention, words: a.detail.replace(/^\$\s*/, ''), code: 'command' };
     case 'write':
       return { ...base, icon: 'code', head: `${bot} wants to change ${a.target.length < 60 ? a.target : 'a file'}`, words: a.detail || null, code: 'change' };
     case 'artifact':

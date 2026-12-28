@@ -135,7 +135,7 @@ describe('a yes is asked once and remembered', () => {
     const limited = spec({ project: { key: 'repo:r1', name: 'app', networkLimited: true } });
     const one = await turn(await rt.startSession(limited), 'hi');
     expect(one.asks).toEqual([expect.objectContaining({ kind: 'setup', intention: 'Run Fake in app', irreversible: true })]);
-    expect(one.asks[0]!.detail).toMatch(/allowed-sites list doesn't apply/);
+    expect(one.asks[0]!.detail).toMatch(/can reach any website from here/);
     expect((await turn(await rt.startSession({ ...limited, threadId: 't2' }), 'hi')).asks).toEqual([]);
     // Another project asks for itself.
     const other = await turn(await rt.startSession(spec({ project: { key: 'repo:r2', name: 'site', networkLimited: true } })), 'hi');

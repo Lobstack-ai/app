@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { CREATE_KINDS, CREATE_NOUN, describeRoute, firstHeading, isFreeCreditUsed, isOutOfCredit, parseMarkdown, routeLabel, type Approval, type Bot, type CreateKind, type Id, type Intent, type Message, type Run, type RunDetail, type ToolCall } from '@harness/core';
+import { CREATE_KINDS, CREATE_NOUN, describeRoute, firstHeading, isFreeCreditUsed, isOutOfCredit, parseMarkdown, routeLabel, type Approval, type Bot, type CreateKind, type Id, type Intent, type Message, type Run, type RunDetail, type Step, type ToolCall } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useMessage, type Actions } from '../../state/app.js';
 import { botById, type AppState } from '../../state/store.js';
 import { bodyWithoutAsk } from '../../components/AskCard.js';
@@ -28,6 +28,7 @@ import { Given, Made } from './FileTile.js';
 import { PutBackLine } from './PutBack.js';
 import { SecureCards } from './Secure.js';
 import { Chip, isWorking, Steps } from './Steps.js';
+import { theirWords } from '../code/words.js';
 import { whatRead } from './whatRead.js';
 import { Words } from './Words.js';
 
@@ -93,7 +94,7 @@ function Said({ message }: { message: Message }): JSX.Element {
 
 function Mine({ message: m }: { message: Message }): JSX.Element {
   const files = useAttachments(m.id);
-  const text = m.bodyMd.trim();
+  const text = theirWords(m.bodyMd).trim();
   const said = useSpoken(m.id);
   const routed = m.route && (m.route.intent !== 'chat' || m.route.source === 'person') ? routeLabel(m.route) : null;
   return (
@@ -159,6 +160,7 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
         ) : null}
         <Given files={given} />
         {m.jobId ? <JobCard jobId={m.jobId} /> : body ? <Words text={body} writing={live} /> : null}
+        {!body && run?.status === 'awaiting_approval' ? <SoFar steps={detail?.steps} /> : null}
         <Made files={made} />
         {!live && body ? <Sources calls={calls} /> : null}
         {calls.some((c) => c.injection) ? (
@@ -179,6 +181,14 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
       </div>
     </div>
   );
+}
+
+/** Stopped for your yes with nothing written yet: the last thing it said on the way, so the card under it has a reason. */
+function SoFar({ steps }: { steps: readonly Step[] | undefined }): JSX.Element | null {
+  const said = steps?.filter((s) => s.kind === 'think').at(-1);
+  const text = (said?.reasoning?.trim() || said?.summary.trim()) ?? '';
+  if (!text) return null;
+  return <Words text={text.length > 600 ? `${text.slice(0, 590).replace(/\s\S*$/, '')}…` : text} />;
 }
 
 const Watch = ({ botId }: { botId: string }): JSX.Element => <Chip kind="web" text="Watch the browser" onClick={() => canvasState.openBrowser(botId)} />;

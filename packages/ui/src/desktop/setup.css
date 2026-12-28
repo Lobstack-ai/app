@@ -20,6 +20,63 @@
   z-index: 9991;
 }
 
+/*
+ * A company's own log-in page, inside the sheet. The sheet stands over the
+ * whole desktop and is as tall as it can be: the page needs the room, and
+ * nothing may lie over it. The shell lays the real page over .os-lfslot.
+ */
+.os-lfhere {
+  z-index: 9992 !important;
+}
+.lobos .os-lfhere .p-st-sheet.p-lf {
+  top: 4vh;
+  width: min(640px, 100% - 48px) !important;
+  height: min(820px, 92vh);
+  display: flex;
+  flex-direction: column;
+}
+.lobos .os-lfhere .p-lf-b {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  gap: 12px;
+}
+.lobos .os-lfhere .p-lf-f {
+  padding: 12px 16px;
+}
+.lobos .os-lfhere .p-lf-win {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-control) var(--r-control) 0 0;
+}
+.os-lfslot {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.os-lfcode {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: var(--t-ui);
+  line-height: 18px;
+  color: var(--t2);
+}
+.os-lfcopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  user-select: text;
+}
+.os-lfcopy b {
+  font-size: var(--t-lg);
+  letter-spacing: 0.04em;
+  color: var(--t1);
+}
+
 /* The design draws its own menu on the same box as the fields beside it. */
 #oobe .os-obpick .p-dd {
   width: 100%;

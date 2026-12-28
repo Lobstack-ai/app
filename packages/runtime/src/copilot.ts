@@ -21,9 +21,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, posix, win32 } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 import { ADAPTERS, adapterPaths } from './acpAdapters.js';
 import { agentSearchPath, pathValue } from './acpAgents.js';
 
@@ -146,7 +146,11 @@ export function resolveCopilotCli(
     //    shell and is where package-daemon.mjs writes node_modules.
     env.HARNESS_RESOURCES ? join(env.HARNESS_RESOURCES, 'node_modules', pkg, exe) : undefined,
 
-    // 3. The global npm install the sign-in screen asks for. npm puts packages
+    // 3. The copy Lobstack installed itself: the version its SDK can talk to
+    //    (acpAdapters.ts), so it goes before any the person has.
+    persistDir ? p.join(adapterPaths(ADAPTERS.copilot!, p.join(persistDir, 'acp-adapters')).root, 'node_modules', ...pkg.split('/'), exe) : undefined,
+
+    // 4. The global npm install the sign-in screen asks for. npm puts packages
     //    under <prefix>/node_modules on Windows and <prefix>/lib/node_modules
     //    everywhere else, and neither is on NODE_PATH by default.
     //    A global install keeps its own dependencies nested under it, so the
@@ -157,20 +161,15 @@ export function resolveCopilotCli(
       join(root, pkg, exe),
     ]),
 
-    // 4. Wherever node resolution finds it from here: the workspace's own
+    // 5. Wherever node resolution finds it from here: the workspace's own
     //    node_modules in development (the SDK's optional dependency), or one
     //    beside the bundled daemon. The package's main export IS the binary,
     //    which is exactly how the `copilot` loader finds it.
     resolvePlatformPackage(pkg),
-
-    // 5. The copy Lobstack installed itself (Settings › Runtime › GitHub
-    //    Copilot, or an agent's first turn on it): one Copilot, whichever way
-    //    it got here. Same pinned version as acpAdapters.ts.
-    persistDir ? p.join(adapterPaths(ADAPTERS.copilot!, p.join(persistDir, 'acp-adapters')).root, 'node_modules', ...pkg.split('/'), exe) : undefined,
   ];
 
   for (const c of candidates) {
-    if (c && exists(c)) return c;
+    if (c && exists(c) && (c === env.HARNESS_COPILOT_CLI || !tooNew(c))) return c;
   }
 
   // 6. On PATH, and in the folders installers use that a desktop app's PATH
@@ -185,6 +184,22 @@ export function resolveCopilotCli(
   }
 
   return undefined;
+}
+
+/** A copy newer than the one the SDK can talk to, by the package.json beside it. One that doesn't say is given its chance. */
+function tooNew(cli: string): boolean {
+  let version: unknown;
+  try {
+    version = (JSON.parse(readFileSync(join(dirname(cli), 'package.json'), 'utf8')) as { version?: unknown }).version;
+  } catch {
+    return false;
+  }
+  const parts = (v: string): number[] => v.split('-')[0]!.split('.').map(Number);
+  if (typeof version !== 'string' || parts(version).some(Number.isNaN)) return false;
+  const have = parts(version);
+  const max = parts(ADAPTERS.copilot!.version);
+  const at = max.findIndex((n, i) => (have[i] ?? 0) !== n);
+  return at >= 0 && (have[at] ?? 0) > max[at]!;
 }
 
 /** The global `node_modules` directories npm uses on this machine. */

@@ -2,16 +2,23 @@
  * Asking a company's own program about the plan it is logged in to, and
  * having it do its own login.
  *
- * WHAT THIS NEVER DOES. It never opens a login page itself in a window of
- * ours, never fills one in, never sees a password, and never looks in another
- * program's files for a token. Each program is run as its maker published it
- * and asked with the command or method its maker documents:
+ * WHAT THIS NEVER DOES. It never fills a login page in, never sees a
+ * password, and never looks in another program's files for a token. Each
+ * program is run as its maker published it and asked with the command or
+ * method its maker documents:
  *
  *   Claude Code   `claude auth status --json`, `auth login`, `auth logout`
  *   Codex         its app server: `account/read`, `account/rateLimits/read`,
  *                 `model/list`, `account/login/start`, `account/logout`
- *   Copilot       `copilot login` (its status comes from its SDK, copilot.ts)
+ *   Copilot       `copilot login --device-code` (its status comes from its SDK, copilot.ts)
+ *   Grok Build    `grok login --device-auth`, `grok logout`, and ACP for the rest
  *   any other     ACP: `initialize`, `authenticate`, `auth/status`, `logout`
+ *
+ * WHERE THE PAGE OPENS. Inside LobstackOS (Brandon, 2026-12-28), so what is
+ * found out here is the page's address: Codex gives it, Copilot prints it, and
+ * the others open it with a stand-in that hands it over (loginPage.ts). Only
+ * the maker's own site is ever passed on. A program whose page can't be caught
+ * opens the person's browser, as it always did.
  *
  * What a program doesn't say stays null. Nothing here is ever logged but
  * whether it worked.
@@ -25,9 +32,10 @@ import { dirname, join } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import type { PlanFacts } from '@harness/core';
 
-import { AgentProcess, agentEnv, agentSignInMethod, needsSignIn, withTimeout, type AcpAgentLaunch } from './acp.js';
+import { AgentProcess, agentEnv, agentSignInMethod, needsSignIn, useSavedLogin, withTimeout, type AcpAgentLaunch } from './acp.js';
 import { commandFor } from './acpAgents.js';
-import { isoOf, modelOptionOf, offeredModels, type OfferedModel } from './acpPlans.js';
+import { isoOf, modelChoicesOf, type OfferedModel } from './acpPlans.js';
+import { catchPage, isPageOf } from './loginPage.js';
 
 export interface ProgramFacts extends PlanFacts {
   /** The models it lists for this account. Null when it wouldn't say. */
@@ -50,6 +58,8 @@ export interface PlanProgram {
 
 const LOGIN_MS = 15 * 60_000;
 const ASK_MS = 30_000;
+/** A program that is going to open its page has by now. Claude Code takes a second or two. */
+const PAGE_MS = 25_000;
 const OUT: ProgramFacts = { loggedIn: false, account: null, planName: null, used: null, out: false, models: null };
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -71,18 +81,27 @@ function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string
       /* Left open and empty: a program that also takes a pasted code waits on it instead of giving up. */
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      /* A group of its own, so ending it ends what it started too: Grok and Copilot run behind a launcher. */
+      detached: process.platform !== 'win32',
       ...(cmd.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     let out = '';
     /* On Windows the program can be behind cmd.exe: ending that alone would leave it waiting for the log in. */
     const stop = (): void => {
       if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
-      else child.kill();
+      else if (child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGTERM');
+        } catch {
+          child.kill();
+        }
+      }
     };
     const timer = setTimeout(stop, opts.ms);
     opts.signal?.addEventListener('abort', stop, { once: true });
     const add = (d: Buffer): void => {
-      out = (out + d.toString('utf8')).slice(-64_000);
+      /* Colors out: they sit against the words. */
+      out = (out + d.toString('utf8')).replace(/\u001b\[[0-9;]*m/g, '').slice(-64_000);
       opts.onOut?.(out);
     };
     child.stdout.on('data', add);
@@ -122,12 +141,43 @@ export interface ProgramOptions {
   launch: () => Promise<AcpAgentLaunch | null>;
   env: NodeJS.ProcessEnv;
   workDir?: string;
+  /** How long a program has to open its page. */
+  pageMs?: number;
   clientName?: string;
   clientVersion?: string;
 }
 
 abstract class Program implements PlanProgram {
   constructor(protected readonly opts: ProgramOptions) {}
+
+  /**
+   * Log in, with the page caught so it can be shown in Lobstack. If none
+   * comes, the program is stopped and run once more the way it was, with the
+   * person's own browser: a login is never left waiting on a page nobody has.
+   */
+  protected async shown(hosts: readonly string[], onStep: (step: LoginStep) => void, signal: AbortSignal, login: (extra: Record<string, string>, signal: AbortSignal) => Promise<void>): Promise<void> {
+    onStep({ url: null, code: null });
+    const c = catchPage(this.opts.env, this.opts.workDir);
+    if (c) {
+      const first = new AbortController();
+      const stop = (): void => first.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+      try {
+        const done = login(c.env, first.signal);
+        done.catch(() => undefined);
+        const url = await Promise.race([c.page(this.opts.pageMs ?? PAGE_MS, first.signal), done.then(() => null)]);
+        if (url && isPageOf(url, hosts)) onStep({ url, code: null });
+        else if (!signal.aborted) stop();
+        await done;
+        if (signal.aborted || !first.signal.aborted) return;
+      } finally {
+        signal.removeEventListener('abort', stop);
+        c.end();
+      }
+    }
+    await login({}, signal);
+  }
 
   protected async here(): Promise<{ launch: AcpAgentLaunch; env: Record<string, string> }> {
     const launch = await this.opts.launch();
@@ -144,13 +194,13 @@ abstract class Program implements PlanProgram {
    * With `session`, one is opened to read the models it offers and thrown
    * away: no prompt is sent, so nothing is spent.
    */
-  protected async ask<T>(fn: (agent: acp.ClientConnection['agent'], init: acp.InitializeResponse, dir: string) => Promise<T>, ms = ASK_MS, signal?: AbortSignal): Promise<T> {
+  protected async ask<T>(fn: (agent: acp.ClientConnection['agent'], init: acp.InitializeResponse, dir: string) => Promise<T>, ms = ASK_MS, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
     const { launch, env } = await this.here();
     if (launch.prepare) await launch.prepare();
     const base = this.opts.workDir ?? tmpdir();
     mkdirSync(base, { recursive: true });
     const dir = mkdtempSync(join(base, 'lobstack-plan-'));
-    const proc = new AgentProcess(launch, dir, withScreen(env, this.opts.env));
+    const proc = new AgentProcess(launch, dir, { ...withScreen(env, this.opts.env), ...extra });
     const conn = acp.client({ name: this.opts.clientName ?? 'lobstack' }).connect(proc.stream());
     const stop = (): void => void proc.kill();
     signal?.addEventListener('abort', stop, { once: true });
@@ -179,8 +229,7 @@ abstract class Program implements PlanProgram {
 
   protected models(): Promise<OfferedModel[] | null> {
     return this.ask(async (agent, _init, cwd) => {
-      const option = modelOptionOf(await agent.request('session/new', { cwd, mcpServers: [] }));
-      return option ? offeredModels(option) : null;
+      return modelChoicesOf(await agent.request('session/new', { cwd, mcpServers: [] }))?.models ?? null;
     }).catch(() => null);
   }
 
@@ -219,11 +268,12 @@ export class ClaudeProgram extends Program {
 
   async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
     const { launch, env } = await this.here();
-    /* It opens the person's own browser and waits there; the address it prints is for pasting a code back, which we never ask for. */
-    onStep({ url: null, code: null });
-    const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], withScreen(env, this.opts.env), { ms: LOGIN_MS, signal });
-    if (signal.aborted) return;
-    if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
+    /* The page it opens comes back to it by itself. The address it prints is for pasting a code, which we never ask for. */
+    await this.shown(['claude.ai', 'claude.com', 'anthropic.com'], onStep, signal, async (extra, stop) => {
+      const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], { ...withScreen(env, this.opts.env), ...extra }, { ms: LOGIN_MS, signal: stop });
+      if (stop.aborted) return;
+      if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
+    });
   }
 
   async logout(): Promise<void> {
@@ -385,14 +435,14 @@ export class CopilotProgram extends Program {
     const { launch, env } = await this.here();
     onStep({ url: null, code: null });
     let told = false;
-    const r = await run({ ...launch, programArgs: launch.program ? [] : (launch.programArgs ?? []) }, ['login'], withScreen(env, this.opts.env), {
+    const r = await run({ ...launch, programArgs: launch.program ? [] : (launch.programArgs ?? []) }, ['login', '--device-code'], withScreen(env, this.opts.env), {
       ms: LOGIN_MS,
       signal,
-      /* Where it can't open a browser it prints GitHub's page and a code to type there. */
+      /* It prints GitHub's page and a code to type there, and opens nothing itself. */
       onOut: (all) => {
         const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(all)?.[1];
         const url = /https:\/\/[^\s"']+\/login\/device\b/.exec(all)?.[0];
-        if (told || !code || !url) return;
+        if (told || !code || !url || !isPageOf(url, ['github.com', 'ghe.com'])) return;
         told = true;
         onStep({ url, code });
       },
@@ -407,11 +457,18 @@ export class CopilotProgram extends Program {
 
 /** Any program that logs in through ACP itself (Mistral Vibe). */
 export class AcpProgram extends Program {
+  constructor(
+    opts: ProgramOptions,
+    /** Its maker's own sites: the only ones shown as its login page. */
+    private readonly hosts: readonly string[],
+  ) {
+    super(opts);
+  }
+
   facts(): Promise<ProgramFacts> {
     return this.ask(async (agent, _init, cwd) => {
       try {
-        const option = modelOptionOf(await agent.request('session/new', { cwd, mcpServers: [] }));
-        return { ...OUT, loggedIn: true, models: option ? offeredModels(option) : null };
+        return { ...OUT, loggedIn: true, models: modelChoicesOf(await agent.request('session/new', { cwd, mcpServers: [] }))?.models ?? null };
       } catch (err) {
         if (needsSignIn(err)) return OUT;
         throw err;
@@ -420,21 +477,81 @@ export class AcpProgram extends Program {
   }
 
   async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
-    await this.ask(
-      async (agent, init) => {
-        const way = agentSignInMethod(init.authMethods ?? []);
-        if (!way) throw new Error('It has no login of its own that another app can start.');
-        onStep({ url: null, code: null });
-        await agent.request('authenticate', { methodId: way.id });
-      },
-      LOGIN_MS,
-      signal,
-    ).catch((err: unknown) => {
-      if (!signal.aborted) throw err;
-    });
+    await this.shown(this.hosts, onStep, signal, (extra, stop) =>
+      this.ask(
+        async (agent, init) => {
+          const way = agentSignInMethod(init.authMethods ?? []);
+          if (!way) throw new Error('It has no login of its own that another app can start.');
+          await agent.request('authenticate', { methodId: way.id });
+        },
+        LOGIN_MS,
+        stop,
+        extra,
+      ).catch((err: unknown) => {
+        if (!stop.aborted) throw err;
+      }),
+    );
   }
 
   async logout(): Promise<void> {
     await this.ask(async (agent) => void (await agent.request('logout', {})));
+  }
+}
+
+/** A field a program puts somewhere in its own notes about the account, wherever that is. */
+function noted(v: unknown, key: string, depth = 0): string | null {
+  if (!v || typeof v !== 'object' || depth > 4) return null;
+  const o = v as Record<string, unknown>;
+  return str(o[key]) ?? Object.values(o).reduce<string | null>((got, x) => got ?? noted(x, key, depth + 1), null);
+}
+
+/** Grok Build, xAI's own program, on a SuperGrok or X Premium+ plan. */
+export class GrokProgram extends Program {
+  facts(): Promise<ProgramFacts> {
+    return this.ask(async (agent, init, cwd) => {
+      const launch = (await this.here()).launch;
+      if (!init.authMethods?.some((m) => m.id === launch.savedLogin)) return OUT;
+      try {
+        await useSavedLogin(agent, launch, init.authMethods, ASK_MS);
+        const opened = await agent.request('session/new', { cwd, mcpServers: [] });
+        const notes = { init: init._meta, opened: opened._meta };
+        const tier = noted(notes, 'subscription_tier') ?? noted(notes, 'subscriptionTier');
+        return { ...OUT, loggedIn: true, account: noted(notes, 'email'), planName: tier ? words(tier) : null, models: modelChoicesOf(opened)?.models ?? null };
+      } catch (err) {
+        if (needsSignIn(err)) return OUT;
+        throw err;
+      }
+    });
+  }
+
+  async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
+    const { launch, env } = await this.here();
+    onStep({ url: null, code: null });
+    /* It prints its page, with the code already in the address, and also tries to open it: here that goes nowhere. */
+    const c = catchPage(this.opts.env, this.opts.workDir);
+    let told = false;
+    try {
+      const r = await run(launch, ['login', '--device-auth'], { ...withScreen(env, this.opts.env), ...(c?.env ?? {}) }, {
+        ms: LOGIN_MS,
+        signal,
+        onOut: (all) => {
+          const url = /https:\/\/[^\s"']+\/device\?[^\s"']+(?=\s)/.exec(all)?.[0];
+          if (told || !url || !isPageOf(url, ['x.ai', 'grok.com'])) return;
+          const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b(?=\s)/.exec(all.slice(all.indexOf(url) + url.length))?.[1];
+          if (!code) return;
+          told = true;
+          onStep({ url, code });
+        },
+      });
+      if (signal.aborted) return;
+      if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
+    } finally {
+      c?.end();
+    }
+  }
+
+  async logout(): Promise<void> {
+    const { launch, env } = await this.here();
+    await run(launch, ['logout'], env, { ms: ASK_MS });
   }
 }

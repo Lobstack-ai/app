@@ -46,7 +46,7 @@ export function DoneLine({ approval: a }: { approval: Approval }): JSX.Element {
       <span style={{ color: yes && a.decidedBy === 'person' ? 'var(--goldtext)' : 'var(--t2)' }}>
         <G i={yes ? 'check' : 'x'} s={14} />
       </span>
-      <span>{yes ? a.intention : `Didn’t do: ${a.intention}`}</span>
+      <span title={a.intention}>{yes ? a.intention : `Didn’t do: ${a.intention}`}</span>
       {saved && saved.kind !== 'conversation' && !back ? (
         <Link onClick={() => void actions.undoRemembered(a).then((ok) => ok && setBack(true))} title={saved.text}>
           Ask Me Again

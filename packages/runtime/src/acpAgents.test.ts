@@ -212,7 +212,7 @@ describe('what is installed', () => {
     });
     // Gemini and Copilot are npm packages we pin too; Hermes, OpenCode and Cursor say where to get them.
     expect(all['gemini']).toMatchObject({ installed: false, install: { what: '@google/gemini-cli@0.70.0' }, args: [adapterPaths(ADAPTERS['gemini']!, join(dir, 'adapters')).entry, '--acp'] });
-    expect(all['copilot']).toMatchObject({ installed: false, install: { what: '@github/copilot@1.0.114' } });
+    expect(all['copilot']).toMatchObject({ installed: false, install: { what: '@github/copilot@1.0.112' } });
     expect(all['hermes']).toMatchObject({ installed: false, installHelp: { url: 'https://hermes-agent.nousresearch.com' } });
     expect(all['hermes']!.install).toBeUndefined();
     // Whose account each runs on, for the picker; none for an agent that takes any provider.

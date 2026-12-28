@@ -4,6 +4,7 @@ import {
   MAX_CONTEXT_MESSAGE_CHARS,
   applyApprovalPolicy,
   composeConversationContext,
+  withBackground,
   isActingBrowserCall,
   ruleFor,
   type ContextMessage,
@@ -656,5 +657,24 @@ describe('a channel is a team (agent channels, step 2)', () => {
   it('says nothing of it in a DM, or without split_work', () => {
     expect(composeSystemPrompt(parts(false, ['split_work']))).not.toMatch(/ONE combined answer/);
     expect(composeSystemPrompt(parts(true, ['ask_teammate']))).not.toMatch(/ONE combined answer/);
+  });
+});
+
+describe('the message to answer', () => {
+  const asked = (bodyMd: string) => ({ authorKind: 'human' as const, authorName: null, isSelf: false, bodyMd });
+  it('comes last, after an older request nobody answered', () => {
+    const text = withBackground('Tell me about https://lobstack.ai', composeConversationContext([asked('Walk me through lobstack-x')]));
+    expect(text.indexOf('Walk me through')).toBeLessThan(text.indexOf('Tell me about'));
+    expect(text.endsWith('answer this one\n\nTell me about https://lobstack.ai')).toBe(true);
+    expect(text).toContain('do not take up an earlier request again');
+  });
+  it('is the message and nothing else when nothing came before it', () => {
+    expect(withBackground('Hello', '', composeConversationContext([]))).toBe('Hello');
+  });
+  it('every agent is told to answer it, to open a link it names, and to say what it could not do', () => {
+    const p = composeSystemPrompt({ bot: { name: 'A', role: '', systemPrompt: '', profileMd: '' }, workspace: { name: 'W', knowledgeMd: '' }, teammates: [] });
+    expect(p).toMatch(/newest message asks, and only that/);
+    expect(p).toMatch(/names a website or a link, open that page first/);
+    expect(p).toMatch(/first sentence says what you could not do/);
   });
 });

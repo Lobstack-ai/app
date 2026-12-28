@@ -546,3 +546,9 @@ button.p-prv-row {
   box-shadow: 0 -10px 0 var(--side);
 }
 
+
+/* A card for a command has the command for its words, so an empty title takes no room. */
+.lobos .p-apr-t:empty { display: none; }
+.lobos .p-card.p-done > span:nth-child(2) { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* An app's tile is drawn at its size on the desktop already. The design's sheet made it 1.65 times that, over its own name. */
+.lobos .p-di-app > span { transform: none; }

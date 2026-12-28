@@ -31,6 +31,7 @@ import {
   billToFor,
   clientTagFor,
   composeConversationContext,
+  withBackground,
   briefBlock,
   composeSystemPrompt,
   fitMemory,
@@ -145,6 +146,7 @@ import type { TriggerToolHost } from './triggers/tools.js';
 import type { Renderer } from '@harness/browser/render';
 import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
+import { inOwnCopy } from './codeCopy.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
@@ -317,6 +319,8 @@ interface ActiveRun {
    * it by hand.
    */
   startedBy: string | null;
+  /** Asked for in Lobstack Code, where its edits show one file at a time (codeCopy.ts). */
+  ownCopy: boolean;
   /** The thinking dial this run uses. */
   effort: Effort;
   /**
@@ -974,6 +978,7 @@ export class Orchestrator {
       client,
       dryRun: input.dryRun ?? false,
       replay: input.replay ?? null,
+      ownCopy: !(input.unattended ?? false) && this.handed.delete(thread.id),
       granted: new Map(),
       simulatedResults: new Set(),
       media: captureMemory(),
@@ -2149,7 +2154,7 @@ export class Orchestrator {
       .listByThread(thread.id)
       .filter((m) => !skip.has(m.id) && !m.partOf && m.bodyMd.trim())
       .map((m) => ({ authorKind: m.authorKind, authorName: m.authorKind === 'bot' ? (this.store.bots.get(m.authorId)?.name ?? null) : null, isSelf: m.authorKind === 'bot' && m.authorId === bot.id, bodyMd: m.bodyMd }));
-    return earlier.length ? `${prompt}\n\n${composeConversationContext(earlier)}` : prompt;
+    return withBackground(prompt, composeConversationContext(earlier));
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -2263,7 +2268,7 @@ export class Orchestrator {
       authorNames,
     });
     const context = composeConversationContext(turns);
-    return [instruction, brief, context].filter(Boolean).join('\n\n');
+    return withBackground(instruction, brief ?? '', context);
   }
 
   private async ensureSession(
@@ -3910,6 +3915,14 @@ export class Orchestrator {
    * place, because the permission gate and a dry run's simulated harness
    * tools (`simulateLocalTools`) must reach the same answer.
    */
+  /** Conversations whose next run was asked for in Lobstack Code, in a copy made ready for it. */
+  private readonly handed = new Set<Id>();
+  /** The next run here works in its own copy, and what it changes there is shown a file at a time. */
+  handedOver(threadId: Id, edits: boolean): void {
+    if (edits) this.handed.add(threadId);
+    else this.handed.delete(threadId);
+  }
+
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     /*
      * LAST, OVER EVERY ANSWER BELOW: A TURN THAT READ OUTSIDE CONTENT ASKS
@@ -3985,7 +3998,13 @@ export class Orchestrator {
         ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
         : {}),
     });
-    const outcome = again(active.unattended);
+    let outcome = again(active.unattended);
+    /* Lobstack Code: an edit in its own copy waits for one yes, on the finished file, not two (codeCopy.ts). */
+    if (outcome.action === 'ask' && !outcome.hard && active.ownCopy && (active.approvalPolicy ?? bot.approvalPolicy) !== 'ask_always') {
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const root = this.attachedFolders.get(`${bot.id}\u0000${active.threadId}`)?.[0];
+      if ((!rule || rule.decision === 'allow') && root && inOwnCopy(root, ask)) outcome = { action: 'auto_approve', reason: 'In its own copy of the project. You say yes to each file before it goes in.' };
+    }
     /*
      * TWO CALLS NOTHING MAY WAVE THROUGH (security review, 2026-10-27).
      *

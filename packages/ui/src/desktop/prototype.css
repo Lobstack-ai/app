@@ -4944,3 +4944,21 @@
 @keyframes p-svhit { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.75); } }
 @keyframes p-rcb { 50% { opacity: 0.35; } }
 @keyframes p-gtspin { 100% { transform: rotate(360deg); } }
+
+/* What the prototype's sheet lost on its way here: a shorthand that names a colour of ours (`border`, `background`,
+   `animation` with var()) comes out empty. Spinners were invisible and the steps list didn't move. Exactly the design's values. */
+.lobos .p-spin { border: 2px solid var(--line2); border-top-color: var(--t1); animation: p-spin .8s linear infinite; }
+.lobos .p-pl-spin { border: 2px solid var(--line2); border-top-color: var(--blue); }
+.lobos .p-jb-i.p-work { border-color: var(--line2); border-top-color: var(--blue); }
+.lobos .p-th.p-live .p-th-w,
+.lobos .p-th-l .p-on .p-th-t { background: linear-gradient(100deg, var(--t2) 38%, var(--t1) 50%, var(--t2) 62%) 100% 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: p-thsh 2.2s linear infinite; animation-delay: var(--d, 0ms); }
+.lobos .p-th-l li { animation: p-thin .3s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.lobos .p-th-l .p-end::before { animation: p-thpop .28s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.lobos .p-th-l li.p-end::after { border: solid var(--win); border-width: 0 0 1.6px 1.6px; }
+.lobos .p-th-c { animation: p-thchip .22s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+@media (prefers-reduced-motion: reduce) {
+  .lobos .p-th *, .lobos .p-th *::before, .lobos .p-th *::after { animation: none; }
+  .lobos .p-th.p-live .p-th-w, .lobos .p-th-l .p-on .p-th-t { background: none; color: var(--t1); }
+}
+.lobos.p-nomotion .p-th *, .lobos .p-nomotion .p-th *, .lobos .p-nomotion .p-th *::before, .lobos .p-nomotion .p-th *::after { animation: none; }
+.lobos.p-nomotion .p-th.p-live .p-th-w, .lobos .p-nomotion .p-th.p-live .p-th-w, .lobos .p-nomotion .p-th-l .p-on .p-th-t { background: none; color: var(--t1); }

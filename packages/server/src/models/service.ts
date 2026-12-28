@@ -63,21 +63,21 @@ const RUN_WAIT_MS = 8_000;
 const PAGE_WAIT_MS = 1_200;
 const DEFAULT_CAP_USD = 25;
 
-/** The programs that are a plan's own way in. Gemini's and Grok's are not: see `KEY_ONLY`. */
-export const PLAN_PROGRAMS: Readonly<Partial<Record<PlanId, string>>> = { claude: 'acp:claude-code', openai: 'acp:codex', mistralai: 'acp:mistral-vibe' };
+/** The programs that are a plan's own way in. Gemini's is not: see `KEY_ONLY`. */
+export const PLAN_PROGRAMS: Readonly<Partial<Record<PlanId, string>>> = { claude: 'acp:claude-code', openai: 'acp:codex', x: 'acp:grok-build', mistralai: 'acp:mistral-vibe' };
 const COPILOT_PROGRAM = 'acp:copilot';
 
 const PLAN_NAME: Readonly<Record<PlanId, string>> = { claude: 'Claude', openai: 'ChatGPT', googlegemini: 'Gemini', githubcopilot: 'GitHub Copilot', x: 'Grok', mistralai: 'Vibe', openrouter: 'OpenRouter' };
-const PROGRAM_NAME: Readonly<Partial<Record<PlanId, string>>> = { claude: 'Claude Code', openai: 'Codex', githubcopilot: 'GitHub Copilot', mistralai: 'Mistral Vibe' };
+const PROGRAM_NAME: Readonly<Partial<Record<PlanId, string>>> = { claude: 'Claude Code', openai: 'Codex', githubcopilot: 'GitHub Copilot', x: 'Grok Build', mistralai: 'Mistral Vibe' };
 
 /**
  * Why a plan is connected with a key and not its login, in the words the
- * sheet shows. Google and xAI do not let another app use a personal plan
- * (geminicli.com/docs/resources/tos-privacy; grok.com/news/grok-opencode names the apps that may).
+ * sheet shows. Google does not let another app use a personal plan
+ * (geminicli.com/docs/resources/tos-privacy). xAI does, through its own
+ * program (docs.grok.com/build/cli/headless-scripting), since Grok Build.
  */
 const KEY_ONLY: Readonly<Partial<Record<PlanId, string>>> = {
   googlegemini: 'Google doesn’t let other apps use a Google AI plan. Make a key in Google AI Studio and paste it here. Google bills what it uses.',
-  x: 'Only the apps Grok’s maker names can use a Grok plan. Make a key in its console and paste it here. It bills what the key uses.',
 };
 
 const BACKENDS: Readonly<Record<string, { label: string; note: string }>> = {

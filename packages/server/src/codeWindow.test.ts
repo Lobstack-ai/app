@@ -63,7 +63,7 @@ beforeEach(async () => {
   }) as unknown as typeof fetch;
   deps = {
     store, repos, webFetch, bus: new EventBus(), vault: { get: async (k: string) => (k === 'gh' ? { token: 'tok' } : {}) },
-    orchestrator: { astacPrograms: () => join(top, 'astac') }, connectors: { appTools: async () => [] },
+    orchestrator: { astacPrograms: () => join(top, 'astac'), handedOver: () => undefined }, connectors: { appTools: async () => [] },
   } as unknown as RpcDeps;
 });
 afterEach(() => {
