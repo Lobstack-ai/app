@@ -17,7 +17,7 @@
  * the page's host and path are printed: the rest is a one-time secret.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +32,7 @@ const top = mkdtempSync(join(tmpdir(), 'lob-plans-'));
 const home = join(top, 'home');
 mkdirSync(home);
 const windows = process.platform === 'win32';
+let standIn = true;
 const env = { ...process.env, HOME: home, USERPROFILE: home };
 if (windows) {
   /* The app's own stand-in (stand_in.rs), built alone: what it does here is what it does on somebody's computer. */
@@ -44,6 +45,12 @@ if (windows) {
   execFileSync('cargo', ['build', '--quiet'], { cwd: crate, stdio: 'inherit' });
   const exe = join(crate, 'target', 'debug', 'stand-in.exe');
   env.HARNESS_PAGE_CATCHER = exe;
+  const tries = join(top, 'tries.cjs');
+  writeFileSync(tries, "const r = require('node:child_process').spawnSync('cmd.exe', ['/c', 'echo', 'started']); console.log(r.error ? 'could not start another' : 'STARTED ANOTHER');");
+  const r = spawnSync(exe, [tries], { env: { ...process.env, LOBSTACK_RUN_ALONE: process.execPath }, encoding: 'utf8' });
+  const alone = r.stdout.trim() === 'could not start another';
+  console.log(`${alone ? 'ok  ' : 'FAIL'} the stand-in runs a program that may not start others (${alone ? 'it could not' : `exit ${r.status}: ${(r.stdout + r.stderr).trim().slice(0, 300)}`})`);
+  if (!alone) standIn = false;
 }
 /** The computer's own browser, when a program opened it anyway. */
 const browsers = () => {
@@ -105,4 +112,4 @@ for (const [name, [make, host]] of Object.entries(PLANS)) {
   }
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${page ? `${page.host}${page.pathname}${code ? ', with a code' : ''}` : `no page. ${wrong}`}${opened.length ? `. It also opened the computer's browser` : ''} (${Math.round((Date.now() - began) / 1000)} s with installing)`);
 }
-process.exit(bad ? 1 : 0);
+process.exit(bad || !standIn ? 1 : 0);
