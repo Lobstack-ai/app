@@ -30,21 +30,22 @@ execFileSync('powershell', ['-NoProfile', '-Command', 'Add-Type -TypeDefinition 
 const ps = () => execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ? { $_.Name -match "msedge|chrome|firefox|rundll32|copilot|grok" } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
 const catalog = new OutsideAgentCatalog({ env: process.env, adapterDir: join(top, 'programs') });
 const mask = (s) => s.replace(/\u001b\[[0-9;]*m/g, '').replace(/\?[^\s]+/g, '?…').replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/g, 'CODE-CODE');
-for (const [id, args] of [['copilot', ['login', '--device-code']], ['grok-build', ['login', '--device-auth']]]) {
+for (const [id, args] of [['copilot', ['login', '--device-code']]]) {
   const find = async () => (await catalog.launches()).find((a) => a.id === id);
   let l = await find();
   if (l.installed === false) { await l.install.run(); catalog.refresh(); l = await find(); }
   console.log(`\n##### ${id}: program ${l.program} command ${l.command} args ${JSON.stringify(l.programArgs)}`);
   const base = l.program ? [l.program] : [l.command, ...(l.programArgs ?? [])];
   const ssh = { SSH_CONNECTION: '127.0.0.1 22 127.0.0.1 22' };
-  for (const [name, cmd, extra] of [['plain', base, {}], ['ssh', base, ssh], ['alone', [alone, ...base], {}], ['alone+ssh', [alone, ...base], ssh]]) {
-    const home = join(top, `${id}-${name}`); mkdirSync(home);
+  const exe = join(top, 'programs', 'copilot-1.0.112', 'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe');
+  for (const [name, cmd, extra] of [['direct alone', [alone, exe], {}], ['direct', [exe], {}], ['direct alone again', [alone, exe], {}]]) {
+    const home = join(top, `${id}-${name.replaceAll(' ', '-')}`); mkdirSync(home);
     for (const l of ps().filter((x) => /msedge|chrome|firefox/.test(x))) try { execFileSync('taskkill', ['/pid', l.split(' ')[0], '/F'], { stdio: 'ignore' }); } catch {}
     const before = new Set(ps());
     const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra }; delete env.CI; delete env.GITHUB_ACTIONS;
     const child = spawn(cmd[0], [...cmd.slice(1), ...args], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = ''; child.stdout.on('data', (d) => (out += d)); child.stderr.on('data', (d) => (out += d)); let code = 'running'; child.on('exit', (c) => (code = c)); child.on('error', (e) => (out += e.message));
-    await new Promise((r) => setTimeout(r, 15000));
+    await new Promise((r) => setTimeout(r, 25000));
     const now = ps().filter((x) => !before.has(x));
     console.log(`--- ${name}: exit ${code}; new: ${now.map((x) => x.split(' ').slice(2).join(' ')).join(', ') || 'none'}\n${mask(out).slice(0, 700)}`);
     try { execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
