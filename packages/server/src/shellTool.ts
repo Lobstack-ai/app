@@ -1,5 +1,6 @@
 import type { LocalToolSpec, Repo } from '@harness/core';
 import type { ShellLive } from './terminal.js';
+import { shapeScrubber } from './secretShapes.js';
 import { envSecretsFor } from './envSecrets.js';
 import { cleanEnv, run } from './git.js';
 import { netJail, type NetJail } from './netjail.js';
@@ -308,7 +309,8 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       const scrubberNow = (): ((text: string) => string) => {
         const env = envSecretsFor(ctx.cwd, command);
         const values = scrubberFor([...Object.values(injected), ...env.values]);
-        return (text) => values(env.hide(text));
+        const shapes = shapeScrubber([...Object.values(injected), ...env.values], command);
+        return (text) => shapes(values(env.hide(text)));
       };
       /* And so is what the project's own .env files hold (envSecrets.ts). Looked for before the command, which may delete one ... */
       const scrubBefore = scrubberNow();
