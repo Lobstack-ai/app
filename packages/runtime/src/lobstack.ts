@@ -39,6 +39,7 @@
  * missing half its abilities is worse than one that says so.
  */
 
+import { approvedByPerson, MessageOrder, reachesOutside, refusal } from './messageOrder.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -540,7 +541,8 @@ class LobstackSession implements RuntimeSession {
     if (state.pending.length > 0) {
       /* Every call answered first, then one model call for the turn: the transcript needs every
          tool_call_id answered before the next request, and two follow-ups would race on it. */
-      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p)))
+      this.order.begin();
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p).finally(() => this.order.end(p.call.id, 'done'))))
         .then(() => this.finishResumedTurn())
         .then(
           () => undefined,
@@ -622,12 +624,15 @@ class LobstackSession implements RuntimeSession {
 
   /** Every event leaves through the turn watch: see TurnWatch in wire.ts. */
   private emit(event: RuntimeEvent): void {
+    if (event.type === 'tool_end') this.order.end(event.toolCallId, event.ok ? 'done' : 'failed');
     for (const e of this.watch.see(event)) this.deliver(e);
   }
 
   /** Every call's arguments are read, repaired and checked here first (toolArgs.ts). */
   private readonly args = new ToolArgsGate();
   private readonly watch = new TurnWatch();
+  /** Which calls of one message wait for which. */
+  private readonly order = new MessageOrder();
 
   private deliver(event: RuntimeEvent): void {
     if (!this.delivered) {
@@ -702,7 +707,9 @@ class LobstackSession implements RuntimeSession {
         // In parallel, deliberately: two calls the model issued together should
         // be approved together, not one after the other. That is also the case
         // the approval card's own `args` field exists for.
-        await Promise.all(result.toolCalls.map((c) => this.runToolCall(c)));
+        // What one of them may depend on is messageOrder.ts.
+        this.order.begin();
+        await Promise.all(result.toolCalls.map((c) => this.runToolCall(c).finally(() => this.order.end(c.id, 'done'))));
         if (this.cancelled) return this.finishEarly();
         /* After the WHOLE round, once every tool_call_id has been answered. */
         this.flushToolImages();
@@ -765,6 +772,8 @@ class LobstackSession implements RuntimeSession {
     const name = call.function.name;
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
+    this.order.add(call.id, name, { changes: !(local ?? remote)?.readOnly, asks: local?.asksPerson === true });
+    const outside = reachesOutside(local, remote);
 
     // Arguments that were cut off, unreadable or not what the tool's schema
     // allows never reach a tool or an approval card. The model is told exactly
@@ -825,6 +834,10 @@ class LobstackSession implements RuntimeSession {
     let shown: { detail: string } | undefined;
     let edits: Record<string, string> | undefined;
 
+    /* No card for a call that is already not going to run. */
+    const pointless = outside ? await this.order.known(call.id) : null;
+    if (pointless) return this.holdBack(call, pointless);
+
     if (needsAsk) {
       /*
        * The card's body, from the tool itself when it can say more than its
@@ -870,7 +883,10 @@ class LobstackSession implements RuntimeSession {
       this.save();
 
       const decision = await this.park(ask);
+      /* Its card stays on file while it waits, so a restart asks again rather than losing the call. */
+      const held = outside && decision.decision.startsWith('approve') ? await this.waitTurn(call, approvedByPerson(decision)) : null;
       const cleared = this.settle(ask, decision);
+      if (held) return this.holdBack(call, held);
       /* A dry run: the call is not made, and the model reads what it would have done. */
       if (decision.decision === 'simulate') {
         this.pushToolResult(call, decision.result);
@@ -878,6 +894,7 @@ class LobstackSession implements RuntimeSession {
         return;
       }
       if (!cleared) {
+        this.order.end(call.id, refusal(decision));
         this.pushToolResult(call, deniedText(decision));
         this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied', notRun: true });
         return;
@@ -886,7 +903,23 @@ class LobstackSession implements RuntimeSession {
       edits = decision.decision === 'approve_once' ? decision.edits : undefined;
     }
 
+    if (outside && !needsAsk) {
+      const held = await this.waitTurn(call, false);
+      if (held) return this.holdBack(call, held);
+    }
     await this.runCleared(call, name, local, remote, withEdits(parsed, edits), edits ? undefined : shown);
+  }
+
+  /** Wait for the changes before this call in its message; why it must not run after all, or null. */
+  private async waitTurn(call: WireToolCall, byPerson: boolean): Promise<string | null> {
+    const why = await this.order.before(call.id, byPerson);
+    return why ?? (this.cancelled ? 'Stopped before it ran.' : null);
+  }
+
+  /** A call that waited on another in its message and must not run now: the model reads why (messageOrder.ts). */
+  private holdBack(call: WireToolCall, why: string): void {
+    this.pushToolResult(call, why);
+    this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: why, notRun: true });
   }
 
   /**
@@ -1082,14 +1115,20 @@ class LobstackSession implements RuntimeSession {
       tool: remote ? remote.tool : name,
       args: p.ask.args ?? parsed,
     });
+    this.order.add(p.call.id, name, { changes: !(local ?? remote)?.readOnly, asks: false });
     const decision = await this.park(p.ask);
     if (this.closed) return;
+    const waits = reachesOutside(local, remote) && decision.decision.startsWith('approve');
+    const held = waits ? await this.waitTurn(p.call, approvedByPerson(decision)) : null;
+    if (this.closed) return;
     const cleared = this.settle(p.ask, decision);
+    if (held) return this.holdBack(p.call, held);
 
     if (decision.decision === 'simulate') {
       this.pushToolResult(p.call, decision.result);
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
     } else if (!cleared || (!local && !remote)) {
+      this.order.end(p.call.id, refusal(decision));
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : deniedText(decision));
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {

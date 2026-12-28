@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStore, type Store } from '@harness/store';
 import { DEFAULT_SHELL_NETWORK_ALLOW } from '@harness/core';
 import { RepoManager, git, cleanEnv, authedRemote, probeRemote, classifyProbeFailure } from './git.js';
+import { rememberProjectSecrets } from './envSecrets.js';
+import { forgetSecretsForRedaction, redact, redactKnown } from './vault.js';
 import { buildShellTool } from './shellTool.js';
 
 /**
@@ -442,6 +444,60 @@ describe('what a .env file holds stays out of the output', () => {
     writeFileSync(join(cwd, 'log.mjs'), "console.log('postgres is up on 4100, PORT=41000, key: none');\nconsole.log('const url = process.env.DATABASE_URL;');\nconsole.log('PAY_KEY=your-key-here1');\n");
     const out = await sh('node log.mjs');
     expect(out.stdout.trim().split(/\r?\n/)).toEqual(['postgres is up on 4100, PORT=41000, key: none', 'const url = process.env.DATABASE_URL;', 'PAY_KEY=your-key-here1']);
+  });
+
+  it('hides an everyday password where it is said to be one, and nowhere else', async () => {
+    writeFileSync(join(cwd, 'say.mjs'), "const p = 'postgres';\nconsole.log('password: ' + p);\nconsole.log(JSON.stringify({ dbPassword: p, user: p }));\nconsole.log('psql --password=' + p + ' -U ' + p);\nconsole.log('the password is ' + p);\nconsole.log('postgres is up, 3 passed');\n");
+    const out = (await sh('node say.mjs')).stdout.trim().split(/\r?\n/);
+    expect(out[0]).toBe('password: [hidden]');
+    expect(out[1]).toMatch(/^\{"dbPassword":"\[(hidden|redacted)\]","user":"postgres"\}$/);
+    expect(out[2]).toBe('psql --password=[hidden] -U postgres');
+    expect(out[3]).toBe('the password is [hidden]');
+    expect(out[4]).toBe('postgres is up, 3 passed');
+  });
+
+  it('hides one that was taken apart or written another way', async () => {
+    writeFileSync(
+      join(cwd, 'say.mjs'),
+      [
+        `const v = '${PASSWORD}';`,
+        'const b = Buffer.from(v);',
+        "const hex = b.toString('hex');",
+        'const ways = {',
+        "  spaced: [...v].join(' '), lines: [...v].join('\\n'), list: JSON.stringify([...v], null, 2), upper: v.toUpperCase(), backwards: [...v].reverse().join('-'),",
+        "  hex: hex.match(/../g).join(' '), escaped: hex.match(/../g).map((x) => '\\\\x' + x).join(''), codes: [...b].join(', '), folded: b.toString('base64').match(/.{1,6}/g).join('\\n'),",
+        '};',
+        "const all = Buffer.from('DATABASE=' + v + ' and then more');",
+        "const rows = []; for (let i = 0; i < all.length; i += 16) { const r = all.subarray(i, i + 16); rows.push(i.toString(16).padStart(8, '0') + ': ' + r.toString('hex').match(/.{1,4}/g).join(' ').padEnd(39) + '  ' + r.toString('latin1')); }",
+        "ways.dump = rows.join('\\n');",
+        'console.log(ways[process.argv[2]]);',
+      ].join('\n'),
+    );
+    for (const way of ['spaced', 'lines', 'list', 'upper', 'backwards', 'hex', 'escaped', 'codes', 'folded', 'dump']) {
+      const out = await sh(`node say.mjs ${way}`);
+      expect(out.ok, way).toBe(true);
+      expect(out.stdout, way).toContain('[redacted]');
+      expect(out.stdout.replace(/[^a-z0-9]/gi, '').toLowerCase(), way).not.toMatch(/plumotter|19rettomulp|706c756d2d6f74746572|cGx1bS1vdHRlci/i);
+    }
+  });
+
+  it('leaves other dumps, codes and long output alone, and stays quick', async () => {
+    writeFileSync(join(cwd, 'say.mjs'), "console.log('00000000: 6865 6c6c 6f20 776f 726c 6421 2121 2121  hello world!!!!!');\nconsole.log([1, 2, 3, 112, 108, 117].join(', '));\nfor (let i = 0; i < 12000; i += 1) console.log('p-l-u-m ' + '-'.repeat(60) + i);\n");
+    const started = Date.now();
+    const out = await sh('node say.mjs');
+    expect(out.stdout).toContain('6865 6c6c');
+    expect(out.stdout).toContain('1, 2, 3, 112, 108, 117');
+    expect(out.stdout).not.toContain('[redacted]');
+    expect(Date.now() - started).toBeLessThan(8000);
+  });
+
+  it('is hidden from then on in everything the app writes, whichever agent read it', () => {
+    forgetSecretsForRedaction();
+    expect(redact(`the password is ${PASSWORD}`)).toContain(PASSWORD);
+    rememberProjectSecrets(cwd);
+    expect(redact(`the password is ${PASSWORD}, on port 4100, for postgres`)).toBe('the password is [redacted], on port 4100, for postgres');
+    expect(redactKnown(`Use ${PASSWORD} with card 4242 4242 4242 4242`)).toBe('Use [redacted] with card 4242 4242 4242 4242');
+    forgetSecretsForRedaction();
   });
 
   it('hides nothing but the file’s own values from the person’s project: the file is not changed', async () => {

@@ -94,6 +94,8 @@ export interface LocalToolSpec {
    * own effect, so its name is never read for this).
    */
   irreversible?: boolean;
+  /** True when a call puts a question to the person: what the same message does next waits for the answer. */
+  asksPerson?: boolean;
   /**
    * What the approval card should call this, when "a tool ran" is not specific
    * enough to decide on.
@@ -255,9 +257,10 @@ export interface StartSessionSpec {
   /**
    * Take secrets out of text an engine hands the agent that did not come
    * through a local tool's handler (the daemon redacts those itself): a file
-   * an outside agent asks the engine to read. Absent: nothing to redact with.
+   * an outside agent asks the engine to read. `path` is that file, because a
+   * `.env` file has all its values hidden. Absent: nothing to redact with.
    */
-  redact?: (text: string) => string;
+  redact?: (text: string, path?: string) => string;
   /**
    * The project this session works in, for what an outside agent remembers
    * per project (runtime acp.ts): a person's yes to running it where the
@@ -372,8 +375,8 @@ export interface PermissionAsk {
 }
 
 export type PermissionDecision =
-  /** `edits`: arguments the person changed on the card, to put over the call's own. Only when the ask said `takesEdits`. */
-  | { decision: 'approve_once'; edits?: Record<string, string> }
+  /** `edits`: arguments the person changed on the card, to put over the call's own. Only when the ask said `takesEdits`. `by`: a person answered the card; absent, a rule did. */
+  | { decision: 'approve_once'; edits?: Record<string, string>; by?: 'person' }
   | { decision: 'approve_for_session' }
   /**
    * `by: 'person'`: a person answered the card, and `feedback` is what they
