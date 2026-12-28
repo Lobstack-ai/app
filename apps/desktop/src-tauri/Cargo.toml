@@ -70,6 +70,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
+  # Handing a program its own input and output: `alone` in src/stand_in.rs.
+  "Win32_System_Console",
   # The window's icons at the monitor's size, from the .exe's own icon
   # resource: `apply_window_icons` and `apply_tray_icon` in src/lib.rs.
   "Win32_System_LibraryLoader",

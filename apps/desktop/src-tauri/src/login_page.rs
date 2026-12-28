@@ -201,31 +201,6 @@ pub async fn login_page_close(app: tauri::AppHandle) {
     }
 }
 
-/// The environment variable that says "you are being run as the browser".
-const CATCH: &str = "LOBSTACK_PAGE_FILE";
-
-/// Claude Code opens its log-in page with whatever `BROWSER` names, one
-/// program and no arguments. On Windows that has to be an .exe, so it is this
-/// one: run that way it writes the address down for the daemon that is
-/// waiting for it (runtime/src/loginPage.ts), and is over before it is an app.
-pub fn caught() -> bool {
-    let Some(file) = std::env::var_os(CATCH) else {
-        return false;
-    };
-    let page = std::env::args()
-        .skip(1)
-        .map(|a| a.trim_matches('"').to_string())
-        .find(|a| a.starts_with("https://"));
-    if let Some(page) = page {
-        // Only ever a file the daemon made for this.
-        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).truncate(true).open(file) {
-            use std::io::Write as _;
-            let _ = f.write_all(page.as_bytes());
-        }
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

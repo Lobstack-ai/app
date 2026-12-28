@@ -5,7 +5,7 @@
  * A program that opens a page runs what `BROWSER` names, with the address as
  * its one argument. Here that is a stand-in that writes the address into a
  * file this made, and nothing else. On Windows only an .exe will do, so it is
- * Lobstack's own (`HARNESS_PAGE_CATCHER`, login_page.rs); elsewhere it is a
+ * Lobstack's own (`HARNESS_PAGE_CATCHER`, stand_in.rs); elsewhere it is a
  * two-line script. The address carries a one-time secret: the file is only
  * this user's, and is gone as soon as it is read.
  */

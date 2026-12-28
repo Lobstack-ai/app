@@ -15,6 +15,7 @@ on:
       - 'packages/runtime/src/planPrograms.ts'
       - 'packages/runtime/src/loginPage.ts'
       - 'scripts/plan-logins.mjs'
+      - 'apps/desktop/src-tauri/src/stand_in.rs'
       - 'packages/server/src/rpcOutsideAgents.ts'
       - 'packages/server/src/outsideAgents.ts'
       - 'packages/server/src/outsideAgentGuards.ts'

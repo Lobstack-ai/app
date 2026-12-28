@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 mod chrome;
 mod login_page;
+mod stand_in;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -1926,8 +1927,8 @@ fn kill_switch() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 pub fn run() {
-    // Run as a log-in program's browser: write the page down and stop. Before anything else is an app.
-    if login_page::caught() {
+    // Run as a log-in program's browser: write the page down and stop. Or run Copilot so that it can't open one. Before anything else is an app.
+    if stand_in::alone() || stand_in::caught() {
         return;
     }
     // The first thing, so the launch time counts everything after it.

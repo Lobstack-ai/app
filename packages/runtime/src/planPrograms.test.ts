@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { ADAPTERS } from './acpAdapters.js';
@@ -8,7 +8,7 @@ import type { AcpAgentLaunch } from './acp.js';
 import { OutsideAgentCatalog } from './acpAgents.js';
 import { resolveCopilotCli } from './copilot.js';
 import { catchPage, isPageOf } from './loginPage.js';
-import { ClaudeProgram, CopilotProgram, GrokProgram, type LoginStep } from './planPrograms.js';
+import { ClaudeProgram, copilotExe, CopilotProgram, GrokProgram, type LoginStep } from './planPrograms.js';
 
 const posixOnly = it.skipIf(process.platform === 'win32');
 
@@ -142,4 +142,16 @@ describe('the Copilot Lobstack can talk to', () => {
     const l = (await new OutsideAgentCatalog({ env: { PATH: bin }, adapterDir: join(bin, 'adapters') }).launches()).find((a) => a.id === 'copilot')!;
     expect(l).toMatchObject({ installed: false, install: { what: `@github/copilot@${ADAPTERS['copilot']!.version}` } });
   });
+});
+
+it('Copilot’s own .exe is found behind what npm installs, and nothing else is taken for it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cp-'));
+  const script = join(root, 'node_modules', '@github', 'copilot', 'npm-loader.js');
+  const exe = join(root, 'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe');
+  mkdirSync(dirname(exe), { recursive: true });
+  expect(copilotExe({ command: 'node', programArgs: [script] }, 'x64')).toBeNull();
+  writeFileSync(exe, '');
+  expect(copilotExe({ command: 'node', programArgs: [script] }, 'x64')).toBe(exe);
+  expect(copilotExe({ command: 'node', program: exe, programArgs: [] }, 'x64')).toBe(exe);
+  expect(copilotExe({ command: 'node', programArgs: ['other.js'] }, 'x64')).toBeNull();
 });

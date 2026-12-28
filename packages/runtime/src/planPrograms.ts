@@ -25,7 +25,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -426,6 +426,16 @@ export class CodexProgram extends Program {
 }
 
 /** Copilot's own login. What plan it is and how much is left comes from its SDK (copilot.ts `plan`). */
+/** Copilot's own .exe. What npm installs is a script that finds it and starts it, so it can't be started from one that may not start others. */
+export function copilotExe(launch: Pick<AcpAgentLaunch, 'program' | 'command' | 'programArgs'>, arch: string = process.arch): string | null {
+  const its = launch.program ?? launch.command;
+  if (/[\\/]copilot\.exe$/i.test(its)) return its;
+  const script = launch.programArgs?.[0];
+  if (!script || !/[\\/]npm-loader\.js$/.test(script)) return null;
+  const pkg = join('@github', `copilot-win32-${arch}`, 'copilot.exe');
+  return [join(dirname(script), '..', '..', pkg), join(dirname(script), 'node_modules', pkg)].find((p) => existsSync(p)) ?? null;
+}
+
 export class CopilotProgram extends Program {
   facts(): Promise<ProgramFacts> {
     return Promise.reject(new Error('Copilot is asked through its engine.'));
@@ -435,10 +445,10 @@ export class CopilotProgram extends Program {
     const { launch, env } = await this.here();
     onStep({ url: null, code: null });
     let told = false;
-    const r = await run({ ...launch, programArgs: launch.program ? [] : (launch.programArgs ?? []) }, ['login', '--device-code'], withScreen(env, this.opts.env), {
+    const log = (it: AcpAgentLaunch, more: Record<string, string> = {}): Promise<Ran> => run(it, ['login', '--device-code'], { ...withScreen(env, this.opts.env), ...more }, {
       ms: LOGIN_MS,
       signal,
-      /* It prints GitHub's page and a code to type there, and opens nothing itself. */
+      /* It prints GitHub's page and a code to type there. */
       onOut: (all) => {
         const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(all)?.[1];
         const url = /https:\/\/[^\s"']+\/login\/device\b/.exec(all)?.[0];
@@ -447,6 +457,13 @@ export class CopilotProgram extends Program {
         onStep({ url, code });
       },
     });
+    const plain = { ...launch, programArgs: launch.program ? [] : (launch.programArgs ?? []) };
+    /* On Windows it opens the person's browser too, whatever it is told, so Lobstack's own .exe runs it in a way that can't (stand_in.rs `alone`). */
+    const helper = this.opts.env['HARNESS_PAGE_CATCHER'];
+    const its = helper ? copilotExe(launch) : null;
+    let r = helper && its ? await log({ ...plain, program: helper, programArgs: [] }, { LOBSTACK_RUN_ALONE: its }) : await log(plain);
+    /* A computer that won't do that: a second browser is better than no log in. */
+    if (its && r.code !== 0 && !told && !signal.aborted) r = await log(plain);
     if (signal.aborted) return;
     if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
   }

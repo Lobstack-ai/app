@@ -10,15 +10,15 @@
  * on Windows, 2026-12-28). LobstackOS shows each company's page inside itself,
  * so it has to get the page's address from the company's own program, and that
  * program must not open the computer's browser as well. On Windows the program
- * runs an .exe for the browser; here a tiny one is compiled that does what
- * Lobstack's own does (login_page.rs `caught`): write its argument to a file.
+ * runs an .exe for the browser, and Copilot is run by one that lets it start
+ * nothing: here that part of Lobstack's own (stand_in.rs) is built alone.
  *
  * Nobody logs in. Each log-in is stopped as soon as its page is known. Only
  * the page's host and path are printed: the rest is a one-time secret.
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { register } from 'tsx/esm/api';
@@ -34,9 +34,15 @@ mkdirSync(home);
 const windows = process.platform === 'win32';
 const env = { ...process.env, HOME: home, USERPROFILE: home };
 if (windows) {
-  const exe = join(top, 'catch.exe');
-  const code = 'using System;using System.IO;public class P{public static void Main(string[] a){var f=Environment.GetEnvironmentVariable("LOBSTACK_PAGE_FILE");if(f!=null)foreach(var x in a)if(x.StartsWith("https://"))File.WriteAllText(f,x);}}';
-  execFileSync('powershell', ['-NoProfile', '-Command', 'Add-Type -TypeDefinition $env:SRC -OutputAssembly $env:OUT -OutputType ConsoleApplication'], { env: { ...process.env, SRC: code, OUT: exe }, stdio: 'inherit' });
+  /* The app's own stand-in (stand_in.rs), built alone: what it does here is what it does on somebody's computer. */
+  const crate = join(top, 'stand-in');
+  mkdirSync(join(crate, 'src'), { recursive: true });
+  const real = readFileSync(new URL('../apps/desktop/src-tauri/src/stand_in.rs', import.meta.url), 'utf8');
+  writeFileSync(join(crate, 'src', 'stand_in.rs'), real);
+  writeFileSync(join(crate, 'src', 'main.rs'), '#![windows_subsystem = "windows"]\nmod stand_in;\nfn main() {\n    let _ = stand_in::alone() || stand_in::caught();\n}\n');
+  writeFileSync(join(crate, 'Cargo.toml'), '[package]\nname = "stand-in"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n[dependencies]\nwindows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Console"] }\n');
+  execFileSync('cargo', ['build', '--quiet'], { cwd: crate, stdio: 'inherit' });
+  const exe = join(crate, 'target', 'debug', 'stand-in.exe');
   env.HARNESS_PAGE_CATCHER = exe;
 }
 /** The computer's own browser, when a program opened it anyway. */
@@ -85,9 +91,18 @@ for (const [name, [make, host]] of Object.entries(PLANS)) {
     wrong = String(err?.message ?? err).split('\n')[0].replace(/https?:\/\/\S+/g, '(a page)').slice(0, 200);
   }
   clearTimeout(late);
+  /* A browser takes a moment to appear, and one that does must not count against the next program too. */
+  if (windows) await new Promise((r) => setTimeout(r, 8_000));
   const opened = browsers().filter((id) => !before.has(id));
   const ok = page !== null && host.test(page.hostname) && opened.length === 0;
   if (!ok) bad += 1;
+  for (const id of opened) {
+    try {
+      process.kill(Number(id));
+    } catch {
+      /* It went with another. */
+    }
+  }
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${page ? `${page.host}${page.pathname}${code ? ', with a code' : ''}` : `no page. ${wrong}`}${opened.length ? `. It also opened the computer's browser` : ''} (${Math.round((Date.now() - began) / 1000)} s with installing)`);
 }
 process.exit(bad ? 1 : 0);
