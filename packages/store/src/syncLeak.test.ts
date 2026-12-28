@@ -63,6 +63,8 @@ const LOCAL_ONLY_TABLES: Record<string, string> = {
   schema_migrations: 'database bookkeeping',
   skill: 'skills do not sync in phase 1 (agents carry slugs)',
   skill_version: 'skills do not sync in phase 1',
+  space: 'the desktop’s workspaces are this computer’s own, and name its folders',
+  space_thread: 'which workspace on this computer a conversation was started in',
   sync_item: 'sync bookkeeping',
   sync_meta: 'sync bookkeeping',
   sync_outbox: 'sync bookkeeping',

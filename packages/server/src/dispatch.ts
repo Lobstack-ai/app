@@ -270,11 +270,15 @@ export class Dispatcher implements TeammateDispatcher {
    * A held relay goes on: the next agent starts (handed whatever finished), or
    * with `retry` the step that did not finish runs again.
    */
-  async continueRelay(messageId: Id, retry: boolean): Promise<Message> {
+  async continueRelay(messageId: Id, retry: boolean, skip = false): Promise<Message> {
     const message = this.requireRelayMessage(messageId);
     const relay = message.relay!;
     if (relay.state !== 'held') {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'This relay is not waiting on you.');
+    }
+    if (relay.hold === 'yes') {
+      const next = relay.steps.findIndex((s) => s.status === 'waiting');
+      if (next >= 0) this.markStep(messageId, next, skip ? { status: 'skipped' } : { ask: false });
     }
     const failed = relay.steps.findIndex((s) => s.status === 'failed');
     this.botTurns.delete(message.threadId);
@@ -287,6 +291,31 @@ export class Dispatcher implements TeammateDispatcher {
     return this.store.messages.get(messageId)!;
   }
 
+  /** Several steps the person laid out themselves, on Home: the first starts now, or waits for its yes. */
+  async startPlan(message: Message, relay: Relay): Promise<Message> {
+    this.botTurns.delete(message.threadId);
+    this.saveRelay(message.id, relay);
+    this.track(message.threadId, message.id);
+    await this.advance(message.id);
+    return this.store.messages.get(message.id)!;
+  }
+
+  /** Hold a relay where it is. The step working now is stopped, and starts again when the relay goes on. */
+  async pauseRelay(messageId: Id): Promise<Message> {
+    const message = this.requireRelayMessage(messageId);
+    const relay = message.relay!;
+    if (relay.state !== 'running') return message;
+    const working = relay.steps.find((s) => s.status === 'working');
+    this.saveRelay(messageId, {
+      ...relay,
+      state: 'held',
+      hold: 'paused',
+      steps: relay.steps.map((s) => (s === working ? { ...s, status: 'waiting' as const, runId: null } : s)),
+    });
+    if (working?.runId) await this.orchestrator.interrupt(working.runId).catch(() => undefined);
+    return this.store.messages.get(messageId)!;
+  }
+
   /** Stop a relay: the step working now is interrupted, and nothing after it starts. */
   async stopRelay(messageId: Id): Promise<Message> {
     const message = this.requireRelayMessage(messageId);
@@ -296,6 +325,8 @@ export class Dispatcher implements TeammateDispatcher {
     this.saveRelay(messageId, {
       ...relay,
       state: 'stopped',
+      hold: null,
+      endedAt: new Date().toISOString(),
       steps: relay.steps.map((s) => (s.status === 'waiting' ? { ...s, status: 'skipped' as const } : s)),
     });
     this.untrack(message.threadId, messageId);
@@ -414,6 +445,10 @@ export class Dispatcher implements TeammateDispatcher {
         this.untrack(message.threadId, messageId);
         return;
       }
+      if (relay.steps[next]!.ask) {
+        this.saveRelay(messageId, { ...relay, state: 'held', hold: 'yes' });
+        return;
+      }
       try {
         await this.startStep(messageId, next);
         return;
@@ -446,7 +481,8 @@ export class Dispatcher implements TeammateDispatcher {
   private setRelayState(messageId: Id, state: Relay['state']): void {
     const relay = this.store.messages.get(messageId)?.relay;
     if (!relay || relay.state === state) return;
-    this.saveRelay(messageId, { ...relay, state });
+    const { hold: _, ...rest } = relay;
+    this.saveRelay(messageId, { ...rest, state, ...(state === 'done' || state === 'stopped' ? { endedAt: new Date().toISOString() } : {}) });
   }
 
   private saveRelay(messageId: Id, relay: Relay): Message {

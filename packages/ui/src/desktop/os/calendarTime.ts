@@ -1,3 +1,5 @@
+import { localeNow } from '../../lib/region.js';
+import { regionPrefs } from '../prefs.js';
 import type { CalendarEvent, CalendarEventInput, CalendarRepeat } from '@harness/core';
 import { endsAt, startsAt } from '../agenda.js';
 
@@ -21,8 +23,10 @@ export function monthGrid(d: Date, first = 0): Date[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(from, i));
 }
 export function firstDay(): number {
+  const { week } = regionPrefs.get();
+  if (week !== 'auto') return week === 'mon' ? 1 : 0;
   try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const l = new Intl.Locale(localeNow() ?? navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
     const day = (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay;
     return day === undefined ? 0 : day % 7;
   } catch {
@@ -232,4 +236,74 @@ export function readSaid(raw: string, now: Date): Said {
   if (out.l !== undefined) out.l = Math.max(0.25, Math.min(12, Math.round(out.l * 4) / 4));
   out.title = s.replace(/\s+/g, ' ').replace(/\s,/g, ',').replace(/[\s,]+$/, '').trim();
   return out;
+}
+
+/** "a line in the middle of things": "10 minutes before", "Every weekday". The choices themselves are in Title Case. */
+export const asLine = (s: string): string => s.replace(/(?<=\s)[A-Z](?=[a-z])/g, (c) => c.toLowerCase());
+/** "45 min", "1 hour", "1.5 hours", in a sentence. */
+export const longFor = (l: number): string => (l < 1 ? `${Math.round(l * 60)} min` : l === 1 ? '1 hour' : `${+l.toFixed(2)} hours`);
+/** "Priya and Tom", "Priya and 3 others" */
+export const whoIn = (people: ReadonlyArray<{ name: string }>): string => {
+  const first = (n: string): string => n.split(/[\s@]/)[0] || n;
+  return people.length > 2 ? `${first(people[0]!.name)} and ${people.length - 1} others` : people.map((x) => first(x.name)).join(' and ');
+};
+
+/* ---------------- when people are free ---------------- */
+
+export interface Span {
+  from: Date;
+  to: Date;
+}
+export const during = (spans: readonly Span[], from: Date, to: Date): boolean => spans.some((s) => s.from < to && from < s.to);
+
+/**
+ * Up to three times in the working day that nobody's calendar says is taken,
+ * two a day at most, over the next two weeks. `spans` is everything known to
+ * be taken; whoever shares no calendar is in none of it, and the page says so.
+ */
+export function freeTimes(day: Date, l: number, spans: readonly Span[], wholeDays: readonly Span[], now: Date, max = 3): Array<{ day: Date; h: number }> {
+  const out: Array<{ day: Date; h: number }> = [];
+  for (let k = 0; k < 14 && out.length < max; k += 1) {
+    const d = addDays(dayStart(day), k);
+    if (d.getDay() % 6 === 0 || during(wholeDays, d, addDays(d, 1))) continue;
+    let some = 0;
+    for (let h = 9; h + l <= 17 && out.length < max && some < 2; h += 0.5) {
+      const from = new Date(wallText(d, h));
+      if (from < now || during(spans, from, new Date(wallText(d, h + l)))) continue;
+      out.push({ day: d, h });
+      some += 1;
+      h += 1.5;
+    }
+  }
+  return out;
+}
+
+/* ---------------- what an agent proposes ---------------- */
+
+export interface Proposal {
+  title: string;
+  from: Date;
+  to: Date;
+  guests: string[];
+}
+/** The event in an agent's request, when the request says when it is. */
+export function proposalIn(args: unknown): Proposal | null {
+  if (!args || typeof args !== 'object') return null;
+  const all = { ...(args as Record<string, unknown>), ...((args as { event?: object }).event ?? {}) } as Record<string, unknown>;
+  const time = (...names: string[]): Date | null => {
+    for (const [k, v] of Object.entries(all)) {
+      if (!names.includes(k.toLowerCase().replace(/_/g, ''))) continue;
+      const said = v && typeof v === 'object' ? ((v as { dateTime?: unknown }).dateTime ?? (v as { date?: unknown }).date) : v;
+      const d = typeof said === 'string' ? new Date(said) : null;
+      if (d && !Number.isNaN(d.getTime())) return d;
+    }
+    return null;
+  };
+  const from = time('start', 'starttime', 'startdatetime', 'from');
+  if (!from) return null;
+  const to = time('end', 'endtime', 'enddatetime', 'to') ?? new Date(from.getTime() + 30 * 60_000);
+  const title = [all['summary'], all['title'], all['name'], all['subject']].find((x): x is string => typeof x === 'string' && x.trim() !== '') ?? 'New event';
+  const list = [all['attendees'], all['guests'], all['invitees']].find(Array.isArray) as unknown[] | undefined;
+  const guests = (list ?? []).map((g) => (typeof g === 'string' ? g : String((g as { email?: unknown; name?: unknown })?.email ?? (g as { name?: unknown })?.name ?? ''))).filter(Boolean);
+  return { title, from, to: to > from ? to : new Date(from.getTime() + 30 * 60_000), guests };
 }

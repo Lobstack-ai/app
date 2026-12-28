@@ -8,6 +8,7 @@
  * (`$env:LOB_*`), never into the script's text.
  */
 import type { ComputerState, PowerAction, SystemSettingsPage, WifiNetwork } from '@harness/core';
+import { windowsMore } from './windowsMore.js';
 import { CantDo, level, quietly, run as realRun, type ComputerDriver, type Run } from './run.js';
 
 const HEAD = `$ErrorActionPreference = 'Stop'
@@ -116,6 +117,10 @@ Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Time
 [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false) | Out-Null
 '{}'
 `,
+  screenOff: `Add-Type -Namespace Lob -Name Screen -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+[Lob.Screen]::PostMessage([IntPtr]0xffff, 0x0112, [IntPtr]0xF170, [IntPtr]2) | Out-Null
+'{}'
+`,
   hello: `${HEAD}[Windows.Security.Credentials.UI.UserConsentVerifier, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerifierAvailability, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerificationResult, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
@@ -132,6 +137,11 @@ export function windowsSays(message: string): string {
   if (message.includes('LOB_WIFI_NONE')) return 'This computer has no Wi-Fi.';
   if (message.includes('LOB_WIFI_GONE')) return 'That network is out of range now.';
   if (message.includes('LOB_RADIO_NONE')) return 'This computer doesn’t have that.';
+  if (message.includes('LOB_SCREEN_NO')) return 'Windows didn’t take that for this screen.';
+  if (message.includes('LOB_ONE_EAR')) return 'What sound plays on now has only one side.';
+  if (message.includes('LOB_PRINTER_GONE')) return 'That printer isn’t there any more.';
+  if (message.includes('LOB_SCANNER_GONE')) return 'That scanner isn’t answering. Check that it’s on.';
+  if (/LOB_(SPEED|EASE)_NO/.test(message)) return 'Windows isn’t letting LobstackOS change that.';
   if (message.includes('LOB_BRIGHTNESS_NONE')) return 'This screen’s brightness is set on the screen itself.';
   return message;
 }
@@ -150,6 +160,16 @@ const PAGES: Record<SystemSettingsPage, string> = {
   sound: 'ms-settings:sound',
   display: 'ms-settings:display',
   power: 'ms-settings:powersleep',
+  battery: 'ms-settings:batterysaver-usagedetails',
+  printers: 'ms-settings:printers',
+  vpn: 'ms-settings:network-vpn',
+  firewall: 'windowsdefender://network',
+  people: 'ms-settings:otherusers',
+  reader: 'ms-settings:easeofaccess-narrator',
+  captions: 'ms-settings:easeofaccess-closedcaptioning',
+  voice: 'ms-settings:easeofaccess-speechrecognition',
+  language: 'ms-settings:regionlanguage',
+  apps: 'ms-settings:startupapps',
 };
 
 export function windowsComputer(run: Run = realRun): ComputerDriver {
@@ -170,6 +190,7 @@ export function windowsComputer(run: Run = realRun): ComputerDriver {
     if (status !== 'Allowed') throw new CantDo('Windows isn’t letting LobstackOS change that. You can still change it in Windows Settings.');
   };
   return {
+    more: windowsMore(ps, run, HEAD, WIFI),
     deviceCheck: 'Windows Hello',
     async state() {
       const s = await ps<Partial<ComputerState>>(SCRIPTS.state, undefined, 30_000);
@@ -205,6 +226,9 @@ export function windowsComputer(run: Run = realRun): ComputerDriver {
     async openSettings(page) {
       await run('cmd.exe', ['/d', '/c', 'start', '', PAGES[page]]);
     },
+    screenOff: async () => void (await ps(SCRIPTS.screenOff)),
+    /* Its lock screen lists everybody with an account here. */
+    switchPerson: async () => void (await run('rundll32.exe', ['user32.dll,LockWorkStation'])),
     async checkPerson(why) {
       const r = await ps<{ can: string; result: string }>(SCRIPTS.hello, { LOB_WHY: why }, 120_000);
       if (r.can !== 'Available') throw new CantDo('Windows Hello isn’t set up on this computer.');

@@ -18,7 +18,7 @@ export interface MailLogin {
 export type ImapClient = Pick<
   ImapFlow,
   | 'connect' | 'logout' | 'close' | 'list' | 'status' | 'search' | 'fetchAll' | 'fetchOne' | 'download' | 'append' | 'mailboxCreate' | 'mailboxOpen'
-  | 'messageFlagsAdd' | 'messageFlagsRemove' | 'messageMove' | 'messageDelete' | 'getMailboxLock' | 'on' | 'usable' | 'mailbox'
+  | 'messageFlagsAdd' | 'messageFlagsRemove' | 'messageMove' | 'messageDelete' | 'getMailboxLock' | 'noop' | 'on' | 'usable' | 'mailbox'
 >;
 
 export interface MailWire {
@@ -113,6 +113,13 @@ export async function composed(mail: SendMailOptions, bcc: ReadonlyArray<{ addre
 export const isRefusedLogin = (err: unknown): boolean => {
   const e = err as { authenticationFailed?: boolean; code?: string; responseCode?: number } | null;
   return e?.authenticationFailed === true || e?.code === 'EAUTH' || e?.responseCode === 535;
+};
+
+/** The server was never reached, so nothing can have gone through. A send that broke halfway is not this. */
+export const neverReached = (err: unknown): boolean => {
+  const e = err as { code?: string; command?: string } | null;
+  const code = e?.code ?? '';
+  return /^(ENOTFOUND|EAI_AGAIN|EDNS|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/.test(code) || (e?.command === 'CONN' && /^(ETIMEDOUT|ECONNECTION|ESOCKET|ECONNRESET)$/.test(code));
 };
 
 /** What went wrong, in words, with nothing a server said repeated. */

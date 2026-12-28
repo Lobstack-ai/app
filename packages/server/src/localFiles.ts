@@ -26,6 +26,12 @@
  * engine answers the model without spending a person's click, and the handler
  * checks again before it reads a byte.
  *
+ * SAVING (`save_local_file`) goes the same way with one difference: the only
+ * standing yes is "Read and Save", given in Files (core `AccessLevel`). A
+ * folder allowed for reading, or attached to the agent, is not a yes to
+ * writing in it. What was there is kept as a version (fileVersions.ts), and
+ * a program, a hidden settings file or an odd kind of file is never written.
+ *
  * WHAT COMES BACK is somebody else's words: the tools are in
  * UNTRUSTED_LOCAL_TOOLS (core review.ts), and the text is framed as untrusted
  * data here as well, for the engine that frames nothing.
@@ -33,12 +39,13 @@
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import {
   baseName,
   isEnvFileName,
   isEditableText,
   isInsideFolder,
+  isProgram,
   localFileTarget,
   MAX_DOC_BYTES,
   NAMED_FOLDERS,
@@ -48,6 +55,7 @@ import {
   type LocalToolSpec,
 } from '@harness/core';
 import { ExtractionFailed, runWorker, type ExtractableKind, type Extractor } from './extract.js';
+import { writeWhole, type FileVersions } from './fileVersions.js';
 import { READ_CHUNK_CHARS } from './libraryTools.js';
 import { redact } from './vault.js';
 
@@ -71,6 +79,8 @@ export interface LocalFilesContext {
   /** The folders attached to this agent, for this conversation. */
   attached?: () => readonly string[];
   extract?: Extractor;
+  /** Where what a file said before is kept, and whose save it is. Without it nothing can be saved. */
+  saving?: { botId: string; versions: FileVersions };
 }
 
 export class LocalFileRefused extends Error {}
@@ -187,14 +197,26 @@ export function neverReadReason(path: string, ctx: { home: string; protectedRoot
  */
 export function localFilesDecision(
   target: string,
-  ctx: { home: string; protectedRoots?: readonly string[]; attached: readonly string[]; allowedFor: (path: string) => boolean },
+  ctx: { home: string; protectedRoots?: readonly string[]; attached: readonly string[]; allowedFor: (path: string) => boolean; maySave?: (path: string) => boolean },
 ): { allowed: boolean; refused?: string | null } {
   const t = parseLocalFileTarget(target);
   if (!t) return { allowed: false, refused: 'That is not a path on this computer.' };
   const refused = neverReadReason(t.path, { home: ctx.home, protectedRoots: ctx.protectedRoots, attached: ctx.attached });
   if (refused) return { allowed: false, refused };
+  if (t.kind === 'save') {
+    const why = neverSaveReason(t.path);
+    return why ? { allowed: false, refused: why } : { allowed: ctx.maySave?.(t.path) ?? false };
+  }
   if (t.kind === 'file' && isEnvFileName(baseName(t.path))) return { allowed: false };
   return { allowed: ctx.attached.some((d) => isInsideFolder(t.path, d)) || ctx.allowedFor(t.path) };
+}
+
+/** Why a path is never written by an agent, or null: what the computer runs or reads by itself. */
+export function neverSaveReason(path: string): string | null {
+  const flat = path.replace(/\\/g, '/');
+  if (flat.split('/').some((s) => s.startsWith('.'))) return 'That is a hidden file or in a hidden folder. Programs read those by themselves, so agents never write them.';
+  if (isProgram(flat)) return 'That is a file this computer runs, so agents never write one here.';
+  return isEditableText('', baseName(flat)) ? null : 'Only text can be saved this way: .txt, .md, .csv, .json, code. For a Word, Excel or PDF file, post it in the conversation.';
 }
 
 /** A `.env` file's values hidden, its names and comments kept: enough to know what it sets. */
@@ -229,6 +251,28 @@ function targetPath(raw: unknown, home: string, platform: NodeJS.Platform): stri
     return expandLocalPath(str(raw), home, platform) || str(raw);
   }
 }
+
+/** Where a save goes: the file as it really is, or a new name in a folder as it really is. */
+function savePath(raw: unknown, home: string, platform: NodeJS.Platform): string {
+  const asked = expandLocalPath(str(raw), home, platform);
+  if (!asked || asked.includes('\0')) throw new LocalFileRefused('Say where: pass "path", like "Documents/Plan.md".');
+  try {
+    return realpathSync.native(asked);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(asked)), basename(asked));
+    } catch {
+      throw new LocalFileRefused(`There is no folder at ${placeOf(dirname(asked), home).rel}. Look with list_local_folder.`);
+    }
+  }
+}
+const saveTarget = (raw: unknown, home: string, platform: NodeJS.Platform): string => {
+  try {
+    return savePath(raw, home, platform);
+  } catch {
+    return expandLocalPath(str(raw), home, platform) || str(raw);
+  }
+};
 
 function documentKind(name: string): ExtractableKind | null {
   if (/\.pdf$/i.test(name)) return 'pdf';
@@ -407,5 +451,52 @@ export function buildLocalFileTools(ctx: LocalFilesContext): LocalToolSpec[] {
         };
       },
     },
+    ...(ctx.saving ? [saveTool(ctx.saving)] : []),
   ];
+
+  function saveTool({ botId, versions }: NonNullable<LocalFilesContext['saving']>): LocalToolSpec {
+    const checkedSave = (args: unknown): { real: string; text: string; had: number | null } => {
+      const real = savePath(meant(obj(args).path), home, platform);
+      const why = neverReadReason(real, { home, protectedRoots: ctx.protectedRoots, attached: attached() }) ?? neverSaveReason(real);
+      if (why) throw new LocalFileRefused(why);
+      const text = obj(args).text;
+      if (typeof text !== 'string') throw new LocalFileRefused('Pass "text": the whole of what the file should say.');
+      if (Buffer.byteLength(text) > MAX_TEXT_BYTES) throw new LocalFileRefused('That is more than one file can hold here.');
+      const st = existsSync(real) ? statSync(real) : null;
+      if (st?.isDirectory()) throw new LocalFileRefused(`${placeOf(real, home).rel} is a folder.`);
+      return { real, text, had: st?.size ?? null };
+    };
+    return {
+      name: 'save_local_file',
+      description:
+        'Save a text file on the person\'s computer: "Documents/Plan.md", "~/Desktop/notes.txt". Pass the whole text; what was ' +
+        'there before is kept as an earlier version. Where the person let you read and save, it just saves; anywhere else they ' +
+        'are asked first. Text, Markdown, CSV, JSON and code only. To give the person a document in this conversation, post it instead.',
+      readOnly: false,
+      kind: 'files',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'The file: "Documents/Plan.md", "~/Desktop/notes.txt" or a full path. Its folder must exist.' },
+          text: { type: 'string', description: 'Everything the file should say.' },
+          what: { type: 'string', description: 'What changed, in a few words, for the file\'s history: "Added 14 rows from November".' },
+        },
+        required: ['path', 'text'],
+      },
+      targetFor: (args) => localFileTarget('save', saveTarget(meant(obj(args).path), home, platform)),
+      intentionFor: (args) => `${ctx.botName} wants to save ${placeOf(saveTarget(meant(obj(args).path), home, platform), home).rel}`,
+      detailFor: (args) => {
+        const { real, text, had } = checkedSave(args);
+        const start = text.length > 1500 ? `${text.slice(0, 1500)}\n…` : text;
+        return `${real}\n${had === null ? 'A new file' : `In place of what is there now (${kbOf(had)}). That is kept as an earlier version`}\n\n${start}`;
+      },
+      handler: async (args) => {
+        const { real, text, had } = checkedSave(args);
+        const what = str(obj(args).what).replace(/\s+/g, ' ').trim().slice(0, 120) || (had === null ? 'Made this file' : 'Changed this file');
+        await versions.change(real, { botId, what }, () => writeWhole(real, text));
+        const { place, rel } = placeOf(real, home);
+        return { name: baseName(real), place, path: rel, saved: true, bytes: Buffer.byteLength(text), new: had === null };
+      },
+    };
+  }
 }

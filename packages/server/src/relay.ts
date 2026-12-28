@@ -313,6 +313,7 @@ export function relayPrompt(input: {
   const step = relay.steps[index]!;
   const total = relay.steps.length;
   const ask = (relay.ask ?? message.bodyMd).trim();
+  if (total === 1) return step.part || ask;
 
   const lines: string[] = [ask, '', '---', ''];
   lines.push(

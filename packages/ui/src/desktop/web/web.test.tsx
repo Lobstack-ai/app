@@ -1,3 +1,5 @@
+import { knownAs } from './sites.js';
+import { strongPassword } from './strong.js';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { WebDownload, WebVisit } from '@harness/core';
@@ -7,7 +9,7 @@ import { FixtureTransport } from '../../client/fixtures.js';
 import { BrowserApp } from '../os/BrowserApp.js';
 import { browserKey, desktopKey, pageKey } from './keys.js';
 import { stepZoom } from './WebPage.js';
-import { byDay, downloadNote, shortAddress, topSites } from './webText.js';
+import { byDay, downloadNote, shortAddress, topSites, isProgram } from './webText.js';
 
 const key = (k: string, held: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>> = {}, graph = false): Parameters<typeof browserKey>[0] => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...held, getModifierState: (m: string) => graph && m === 'AltGraph' });
 
@@ -63,6 +65,24 @@ describe('words in the Browser', () => {
   });
 });
 
+describe('logins and files', () => {
+  it('calls a site by its company, or by its own name and not the door it came in by', () => {
+    expect(knownAs('dashboard.stripe.com')).toEqual({ name: 'Stripe', brand: 'stripe' });
+    expect(knownAs('fly.io').name).toBe('Fly.io');
+    expect(knownAs('https://portal.oakline.example/log-in').name).toBe('Oakline');
+    expect(knownAs('http://192.168.1.1')).toEqual({ name: '192.168.1.1', brand: null });
+  });
+  it('makes a strong password a person can type, another each time', () => {
+    const all = Array.from({ length: 50 }, strongPassword);
+    for (const p of all) expect(p).toMatch(/^[A-Z][a-z]{5}-[A-Z][a-z]{5}-\d\d-[A-Z][a-z]{5}$/);
+    expect(new Set(all).size).toBe(50);
+  });
+  it('knows a program from a document, whatever is in front of its ending', () => {
+    for (const p of ['setup.EXE', 'invoice.pdf.exe', 'run.command', 'app.AppImage']) expect(isProgram(p), p).toBe(true);
+    for (const d of ['invoice.pdf', 'exe.txt', 'photos.zip']) expect(isProgram(d), d).toBe(false);
+  });
+});
+
 describe('the Browser window', () => {
   it('draws before anything has answered', async () => {
     const store = new Store();
@@ -74,7 +94,8 @@ describe('the Browser window', () => {
         <BrowserApp front />
       </RuntimeProvider>,
     );
-    expect(html).toContain('New Tab');
+    expect(html).toContain('aria-label="New tab"');
+    expect(html).toContain('p-btabs');
     expect(html).not.toMatch(/sign in/i);
   });
 });

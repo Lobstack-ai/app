@@ -30,6 +30,8 @@ export interface TriggerHubOptions {
   userAgent: string;
   /** The daemon's own address for a GitHub hook (server mode), or null. */
   eventUrl: (triggerId: Id) => string | null;
+  /** Every agent paused by the person (pause.ts). */
+  paused?: () => boolean;
   fetch?: typeof fetch;
   /** Tests: no timers, a fake file system, a fake page. */
   engine?: { tickMs?: number; fs?: FolderFs; fetchPage?: (url: string) => Promise<FetchedText>; now?: () => Date };
@@ -116,6 +118,7 @@ export class TriggerHub {
       orchestrator: ws.orchestrator,
       secretFor: async (trigger) => (await this.opts.vault.get(trigger.secretRef)).secret ?? null,
       limiter,
+      ...(this.opts.paused ? { paused: this.opts.paused } : {}),
     });
     const engine = new TriggerEngine({
       store: ws.store,
@@ -124,6 +127,7 @@ export class TriggerHub {
       vault: this.opts.vault,
       limiter,
       ingress,
+      ...(this.opts.paused ? { paused: this.opts.paused } : {}),
       callConnector: (connectorId, tool, args) => ws.connectors.callReadOnlyTool(connectorId, tool, args),
       fetchPage: this.opts.engine?.fetchPage ?? fetchPageText,
       ...(this.opts.engine?.tickMs !== undefined ? { tickMs: this.opts.engine.tickMs } : {}),

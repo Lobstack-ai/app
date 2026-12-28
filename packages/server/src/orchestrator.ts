@@ -17,7 +17,10 @@ import {
   wantsReasoning,
   type Effort,
   type TurnOptions,
+  ACCESS_PLACES,
+  accessRefusal,
   applyApprovalPolicy,
+  cleanAccess,
   checkoutPolicy,
   isActingBrowserCall,
   TOOL_IMAGES,
@@ -66,8 +69,13 @@ import {
   type RuntimeImage,
   type RuntimeSession,
   type RuntimeCapabilities,
+  type RouteInfo,
+  type WayStop,
   engineRouteKey,
   engineModel,
+  isOutsideAgentModel,
+  OUT_OF_CREDIT,
+  OWN_CHOICE,
   type Run,
   type RunStatus,
   type TextAttachment,
@@ -96,6 +104,19 @@ import {
   astacProgram,
   astacRunsDays,
   botRuntime,
+  MAIN_SPACE,
+  outsideSpace,
+  overSpaceBudget,
+  paymentOnCard,
+  spaceRefusal,
+  parsePrintTarget,
+  MAX_EDITED,
+  editableWords,
+  editedArgs,
+  withEdits,
+  type Approval,
+  newId,
+  type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -125,9 +146,14 @@ import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
+import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import { spaceFor } from './spaces.js';
+import { buildPrintTool, type Printing } from './printAgents.js';
+import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
 import { buildPaymentTools } from './payments/tools.js';
 import type { PaymentService } from './payments/service.js';
@@ -138,6 +164,8 @@ import type { SecretVault } from './vault.js';
 import type { MaybePromise } from './serial.js';
 import { redact, redactValue } from './vault.js';
 import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
+import type { ModelsService } from './models/service.js';
+import type { Way } from './models/resolver.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -248,6 +276,8 @@ interface LiveSession {
    * session id, or the ids being cleared, starts clean.
    */
   taint: string | null;
+  /** A new engine session that hasn't been sent anything: it knows none of the conversation (`withEarlier`). */
+  fresh: boolean;
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -268,7 +298,7 @@ export interface JobHooks {
 
 /** Where the orchestrator records feedback (taste.ts `TasteService`), kept to an interface like `JobHooks`. */
 export interface FeedbackSink {
-  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string }): unknown;
+  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string; before?: string; after?: string }): unknown;
 }
 
 interface ActiveRun {
@@ -382,6 +412,16 @@ interface ActiveRun {
    * OUTSIDE_APP_MODEL). Null for every other run.
    */
   engine: string | null;
+  /**
+   * What runs and pays for this run, chosen from the person's plans as it
+   * started (models/resolver.ts), and the ways still left if this one turns
+   * out to be used up. Null: the plans have no say, and the agent's own
+   * setting is read as it always was.
+   */
+  way: Way | null;
+  waysLeft: Way[];
+  /** The way in force said it can't serve this turn; `execute` takes the next one. */
+  wayStop: { stop: WayStop; message: string } | null;
 }
 
 /**
@@ -646,6 +686,8 @@ export class Orchestrator {
   private shuttingDown: Promise<void> | null = null;
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
+  /** Letters an agent wrote that wait for a yes with no engine behind them, by approval (`proposeSend`). */
+  private letters = new Map<Id, { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void; busy: boolean }>();
   private stopping = false;
   /**
    * Who decides whether one bot may address another.
@@ -670,6 +712,8 @@ export class Orchestrator {
        * The agent's own working folder inside it is still its own.
        */
       protectedDirs?: string[];
+      /** What a file on the computer said before an agent saved over it. Without it, agents can't save there. */
+      fileVersions?: FileVersions;
       /** The person's home folder, for read_local_file's "Documents/…". Tests give their own; else the real one. */
       home?: string;
       /**
@@ -721,6 +765,8 @@ export class Orchestrator {
        * delivery tools post what needs no browser and say so.
        */
       renderer?: Renderer | null;
+      /** This computer's printers. Absent: no way to print, and no tool that says there is. */
+      printing?: Printing;
       /**
        * The live browser view (E8.1). Used here for one thing: a picture of a
        * bot's browser after each step that acted on it, for the timeline.
@@ -737,6 +783,8 @@ export class Orchestrator {
        * tools too. Granted keys go into its commands' and connectors' environment.
        */
       credentials?: CredentialVault | null;
+      /** The owner's own Mail and Calendar, for an agent they let in. `mine`: whether the owner started this run. */
+      ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
       /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
       terminal?: TerminalHub | null;
       /**
@@ -824,6 +872,8 @@ export class Orchestrator {
       }
     }
 
+    if (bot.paused) throw new ProtocolError(ErrorCodes.CONFLICT, `${bot.name} is paused. Resume it on its page in Agents.`);
+
     // Budget check before anything is spent. Pausing is better than a surprise.
     const presence = this.store.presence().find((p) => p.botId === bot.id);
     if (presence?.budgetPaused) {
@@ -833,6 +883,11 @@ export class Orchestrator {
           `Raise or clear the cap in the agent's settings to continue.`,
       );
     }
+
+    /* The workspace it belongs to can only narrow: who works in it, its budget, its folder (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const refused = spaceRefusal(space, bot, isOutsideAgentModel(botRuntime(bot)));
+    if (refused) throw new ProtocolError(space.budgetUsd > 0 && space.spentUsd >= space.budgetUsd ? ErrorCodes.BUDGET_EXCEEDED : ErrorCodes.CONFLICT, refused);
   }
 
   async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
@@ -841,6 +896,8 @@ export class Orchestrator {
     const thread = this.store.threads.require(input.threadId);
     const bot = this.store.bots.require(input.botId);
     this.checkCanStart(thread, bot);
+    /* A job stays with the workspace it was started in, even if who works where changes later. */
+    if (this.store.spaces.put(thread.id, spaceFor(this.store, thread.id, bot.id).id)) this.bus.emit('spaces.updated', {});
 
     // A replay changes what the bot is told; outside a Dry Run that would be a
     // real run on words nobody saved.
@@ -922,6 +979,9 @@ export class Orchestrator {
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
       taint: input.engine ? TAINT_REASONS.outside : initialTaint(input.initiator ?? 'person'),
       engine: input.engine ?? null,
+      way: null,
+      waysLeft: [],
+      wayStop: null,
     };
     this.runs.set(run.id, active);
     /* The clock for time-to-first-token and the run's total starts here, where the person's wait does (core perf.ts). */
@@ -962,6 +1022,8 @@ export class Orchestrator {
     via?: { kind: 'phone' | 'telegram'; label: string },
     /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
     choice: 'turn_on' | null = null,
+    /** The words the person changed on the card (core approvalEdit.ts). */
+    edited: EditedWords | null = null,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -1018,6 +1080,29 @@ export class Orchestrator {
       if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
     }
 
+    const edits = edited && decision !== 'deny' ? this.editsFor(approval, edited) : null;
+    /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
+    if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
+
+    /*
+     * A letter goes before the yes is written down: if the mail server refuses
+     * it, the card is still there, with the reason, and nothing says it went.
+     */
+    const letter = this.letters.get(approvalId);
+    if (letter) {
+      if (letter.busy) throw new ProtocolError(ErrorCodes.CONFLICT, 'It is on its way.');
+      if (decision !== 'deny') {
+        const args = withEdits(allOfDetail(approval.detailJson).args, edits?.args ?? {}) as { subject?: string; body?: string };
+        letter.busy = true;
+        try {
+          await letter.send({ subject: String(args.subject ?? ''), body: String(args.body ?? '') });
+        } finally {
+          letter.busy = false;
+        }
+      } else letter.no?.();
+      this.letters.delete(approvalId);
+    }
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1034,19 +1119,22 @@ export class Orchestrator {
       by?.name ?? null,
       via ?? null,
     );
+    if (edits) this.keepEdits(approval, edits);
     this.pendingAsks.delete(approval.requestId);
     /*
      * The answer is feedback on the bot's work (bots that learn, phase 1).
      * Here, in the one function every answer goes through -- the window and a
-     * paired phone alike -- so neither can skip it. Nothing can be edited on
-     * an approval card, so a yes is always the call sent exactly as drafted.
+     * paired phone alike -- so neither can skip it. A yes is the call sent
+     * exactly as drafted, unless the person changed its words on the card.
      */
     const reason = feedback?.trim() ?? '';
     try {
       this.feedback?.record(
         decision === 'deny'
           ? { kind: reason ? 'deny_reason' : 'deny', botId: approval.botId, runId: approval.runId, ...(reason ? { text: reason } : {}) }
-          : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
+          : edits
+            ? { kind: 'edit', botId: approval.botId, runId: approval.runId, before: Object.keys(edits.args).map((k) => String((edits.was as Record<string, unknown>)[k] ?? '')).join('\n'), after: Object.values(edits.args).join('\n') }
+            : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
       );
     } catch (err) {
       log().warn('orchestrator', 'could not record the answer to an approval as feedback', { err });
@@ -1060,6 +1148,12 @@ export class Orchestrator {
         ? this.store.approvals.setChoice(approvalId, choice)
         : updated;
     this.bus.emit('approval.resolved', { approval: decided });
+    if (letter) {
+      const run = this.store.runs.finish(approval.runId, 'done', null);
+      this.bus.emit('run.updated', { run });
+      this.emitPresence();
+      return;
+    }
 
     if (rule && live) live.sessionRules.add(rule);
     /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
@@ -1120,9 +1214,79 @@ export class Orchestrator {
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', by: 'person', ...(feedback ? { feedback } : {}) }
-        : { decision: 'approve_once' },
+        : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /**
+   * A letter an agent wrote, put to the person like any other request to send
+   * as them: the same row, the same card, the same record. No engine waits on
+   * the answer, so `send` is what a yes does.
+   */
+  proposeSend(input: { botId: Id; threadId: Id; said: string; intention: string; to: string; subject: string; body: string; send: (words: { subject: string; body: string }) => Promise<void> }): Approval {
+    const args = { to: input.to, subject: input.subject, body: input.body };
+    return this.propose({ ...input, target: 'send_email', irreversible: true, detail: JSON.stringify(args, null, 2), args, edit: editableWords('send_email', args) }, { send: input.send });
+  }
+  /** The same for a job the person showed once (shown.ts). The service does its steps after a yes, and they can be put back. */
+  proposeJob(input: { /** Email, or files. */ mail: boolean; botId: Id; threadId: Id; said: string; intention: string; detail: string; yes: () => Promise<void>; no: () => void }): Approval {
+    return this.propose({ ...input, target: 'shown_job', irreversible: false, args: { mail: input.mail }, edit: null }, { send: input.yes, no: input.no });
+  }
+  /** Work the service did for an agent, on its record like any other. */
+  noteJob(input: { botId: Id; threadId: Id; prompt: string; said: string; error: string | null }): void {
+    const run = this.saidBy(input.botId, input.threadId, input.said, input.prompt);
+    this.bus.emit('run.updated', { run: this.store.runs.finish(run.id, input.error ? 'failed' : 'done', input.error) });
+    this.emitPresence();
+  }
+  private saidBy(botId: Id, threadId: Id, said: string, prompt: string): Run {
+    const message = this.store.messages.create({ threadId, authorKind: 'bot', authorId: botId, bodyMd: said, parentId: null, triggerDepth: 0 });
+    this.bus.emit('message.created', { message });
+    return this.store.runs.create({ messageId: message.id, threadId, botId, prompt, routineId: null, initiator: 'event' });
+  }
+  private propose(input: { botId: Id; threadId: Id; said: string; intention: string; target: string; irreversible: boolean; detail: string; args: Record<string, unknown>; edit: ReturnType<typeof editableWords> }, then: { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void }): Approval {
+    const { target, args } = input;
+    const run = this.store.runs.setStatus(this.saidBy(input.botId, input.threadId, input.said, input.intention).id, 'awaiting_approval');
+    this.bus.emit('run.updated', { run });
+    const approval = this.store.approvals.create({
+      runId: run.id,
+      threadId: input.threadId,
+      botId: input.botId,
+      requestId: newId('apr'),
+      initiator: 'event',
+      startedBy: null,
+      irreversible: input.irreversible,
+      kind: 'custom_tool',
+      intention: redact(input.intention),
+      target,
+      detail: redact(input.detail),
+      detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target, readOnly: false, canRememberForSession: false, movesMoney: false, publishes: false, fingerprint: null, args, novelty: null, towardAskingLess: null, edit: input.edit }),
+    });
+    this.letters.set(approval.id, { ...then, busy: false });
+    this.bus.emit('approval.requested', { approval });
+    this.emitPresence();
+    return approval;
+  }
+
+  /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */
+  private editsFor(approval: Approval, edited: EditedWords): { args: Record<string, string>; was: unknown } | null {
+    for (const v of [edited.subject, edited.body]) {
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || v.length > MAX_EDITED) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long to send.');
+      if (!v.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing in it to send.');
+    }
+    const kept = allOfDetail(approval.detailJson);
+    const words = kept.edit ? editableWords(approval.target, kept.args) : null;
+    if (!words) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing on this one can be changed here. Say not now, and tell the agent what to change.');
+    const args = editedArgs(words, kept.args, edited);
+    return args ? { args, was: kept.args } : null;
+  }
+
+  /** The record says what was really sent: on the approval, and on the call. */
+  private keepEdits(approval: Approval, edits: { args: Record<string, string>; was: unknown }): void {
+    const now = redactValue(withEdits(edits.was, edits.args));
+    const kept = allOfDetail(approval.detailJson);
+    this.store.approvals.setDetail(approval.id, JSON.stringify(now, null, 2), JSON.stringify({ ...kept, args: now, editedFrom: edits.was }));
+    if (typeof kept.toolCallId === 'string') this.store.toolCalls.setArgs(kept.toolCallId, now);
   }
 
   async interrupt(runId: Id): Promise<void> {
@@ -1527,6 +1691,11 @@ export class Orchestrator {
     }
   }
 
+  /** Where this workspace keeps its Astac agents' programs. */
+  astacPrograms(): string {
+    return astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+  }
+
   /** Delete past runs of Astac agents that are older than the person keeps them, or whose agent is gone. */
   sweepPastRuns(now = new Date()): number {
     const here = new Set(this.store.bots.list().filter((b) => !b.archived).flatMap((b) => astacProgram(botRuntime(b)) ?? []));
@@ -1564,7 +1733,7 @@ export class Orchestrator {
    * once the workspace is up and its schedules are starting.
    */
   async carryOn(now = new Date()): Promise<Id[]> {
-    return carryOnRuns({ store: this.store, bus: this.bus, dir: astacDir(this.opts.attachmentDir ?? this.opts.workDir), start: (input) => this.startRun(input), now });
+    return carryOnRuns({ store: this.store, bus: this.bus, dir: this.astacPrograms(), start: (input) => this.startRun(input), now });
   }
 
   /* ================================================================ */
@@ -1581,7 +1750,8 @@ export class Orchestrator {
     this.bus.emit('run.updated', { run });
     this.emitPresence();
 
-    const live = await this.ensureSession(thread, bot, active, input.toolAllowlist);
+    await this.chooseWay(active, bot);
+    const live = await this.openOnWay(thread, bot, active, input.toolAllowlist);
     /*
      * Stopped while its session was opening -- by Stop, or by its workspace
      * closing (shutdown). It is already settled; sending its prompt now would
@@ -1618,12 +1788,27 @@ export class Orchestrator {
     const back = toolsBackNote(this.toolsBackFor(thread, bot, live));
     const prompt = back ? `${recalled}\n\n${back}` : recalled;
     /* A program reads the message itself, not the notes put around it for a model. */
-    const { images, prompt: withAttachments } = !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
+    const attached = (): { images: RuntimeImage[]; prompt: string } => !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
+    const { images, prompt: withAttachments } = attached();
     try {
       /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
-      const turn = active.engine ? undefined : await this.turnOptions(bot, active.effort);
-      await live.session.send(withAttachments, images, turn);
+      let turn = active.engine ? undefined : await this.turnOptions(bot, active);
       let liveNow = live;
+      await live.session.send(this.withEarlier(withAttachments, thread, bot, active, input, live), images, turn);
+      /*
+       * The plan behind it had run out, before anything was done: the next way
+       * to pay takes the same turn. Bounded by the ways there are.
+       */
+      while (active.wayStop && !active.cancelled) {
+        const next = await this.nextWay(active);
+        if (!next) return;
+        liveNow = await this.openOnWay(thread, bot, active, input.toolAllowlist);
+        if (active.cancelled) return;
+        if (liveNow.taint) this.taintRun(active, liveNow.taint);
+        turn = await this.turnOptions(bot, active);
+        const again = attached();
+        await liveNow.session.send(this.withEarlier(again.prompt, thread, bot, active, input, liveNow), again.images, turn);
+      }
       /*
        * A setup card's yes (a repository, connector writes, the screen) changed
        * what this run can do. The session keeps the tools it opened with, so it
@@ -1764,7 +1949,7 @@ export class Orchestrator {
       }
     }
 
-    const canSeeImages = this.capabilitiesOf(this.store.bots.get(active.botId)).images;
+    const canSeeImages = this.capabilitiesOf(this.store.bots.get(active.botId), active).images;
     if (images.length > 0 && !canSeeImages) {
       // In the thread, not only in a log. The person is about to read an answer
       // and needs to know it was written without looking at their picture.
@@ -1795,7 +1980,8 @@ export class Orchestrator {
    * What the thinking dial asks of the engine for one turn. Nothing on an
    * engine that picks its own model (Copilot): the dial is not offered there.
    */
-  private async turnOptions(bot: Bot, effort: Effort): Promise<TurnOptions | undefined> {
+  private async turnOptions(bot: Bot, active: ActiveRun): Promise<TurnOptions | undefined> {
+    const { effort, way } = active;
     /*
      * The routing limits: the workspace's, tightened by the agent's. None at
      * all is today's behaviour, and costs nothing -- the catalogue is only
@@ -1807,17 +1993,19 @@ export class Orchestrator {
         `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › Advanced › Model routing.`,
       );
     }
-    const engine = this.runtime.engine;
+    const engine = way?.engine ?? this.runtime.engine;
     const route = limits ? callRouteFor(limits, await this.runtime.models().catch(() => []), engine) : null;
-    if (!this.capabilitiesOf(bot).effort) {
+    const model = way ? way.model : engineModel(bot);
+    if (!this.capabilitiesOf(bot, active).effort) {
       /* Copilot: one model per session, the agent's Main. Checked here, because the engine takes no limits of its own. */
-      if (limits && !isAllowed(engineModel(bot), limits)) {
-        throw new Error(`${prettyModelName(engineModel(bot))} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
+      if (limits && way?.model !== OWN_CHOICE && !isAllowed(model, limits)) {
+        throw new Error(`${prettyModelName(model)} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
       }
       return undefined;
     }
     return {
-      model: modelForEffort(bot.modelPolicy, effort),
+      /* One pick for everything it does, when the plans chose; the agent's Fast, Main and Thorough otherwise. */
+      model: way ? way.model : modelForEffort(bot.modelPolicy, effort),
       reasoning: wantsReasoning(effort),
       ...(route ? { route } : {}),
     };
@@ -1852,8 +2040,106 @@ export class Orchestrator {
   }
 
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
-  private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
-    return (bot && this.runtime.capabilitiesFor?.(engineModel(bot))) || this.runtime.capabilities;
+  private capabilitiesOf(bot: Bot | undefined, active: ActiveRun): RuntimeCapabilities {
+    return (bot && this.runtime.capabilitiesFor?.(active.way?.engineModel ?? engineModel(bot))) || this.runtime.capabilities;
+  }
+
+  /* ---------------- which plan pays ---------------- */
+
+  /** The person's plans, when this daemon has them (RuntimeHost.plans). */
+  private get plans(): ModelsService | null {
+    return (this.runtime as { plans?: ModelsService | null }).plans ?? null;
+  }
+
+  /**
+   * What runs this agent now: worked out once, before anything else looks at
+   * the agent, so every later decision (its tools, its project, its approval
+   * cards) is made for the program or engine that will really do the work.
+   */
+  private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
+    if (active.engine || !this.plans) return;
+    const found = await this.plans.waysForBot(bot);
+    if (!found) return;
+    const [first, ...rest] = found.ways;
+    if (!first) throw new Error(found.none);
+    active.way = first;
+    active.waysLeft = rest;
+  }
+
+  /** Its session, on the way chosen; a way that can't even be opened (its program gone, its key taken back) gives its place to the next. */
+  private async openOnWay(thread: Thread, bot: Bot, active: ActiveRun, toolAllowlist?: string[]): Promise<LiveSession> {
+    for (;;) {
+      try {
+        return await this.ensureSession(thread, bot, active, toolAllowlist);
+      } catch (err) {
+        const next = active.way && !this.stopping && !active.cancelled ? active.waysLeft.shift() : undefined;
+        if (!next) throw err;
+        log().warn('orchestrator', 'a way to pay could not be opened; taking the next', { runId: active.runId, way: active.way!.key, next: next.key, err });
+        active.way = next;
+      }
+    }
+  }
+
+  /** The agent as this run runs it: its program when a plan's own program does the work, else none. */
+  private asRun(bot: Bot, active: ActiveRun): Bot {
+    const way = active.way;
+    if (!way) return bot;
+    return { ...bot, runtime: isOutsideAgentModel(way.engineModel) ? way.engineModel : null };
+  }
+
+  /** Its engine, for a session's key: a different way is a different session. */
+  private engineKeyOf(bot: Bot, active: ActiveRun): string {
+    if (active.engine) return active.engine;
+    return active.way && this.plans ? this.plans.revision(active.way) : engineRouteKey(engineModel(bot));
+  }
+
+  /**
+   * The way in force can't serve this run. With nothing done yet the next one
+   * takes the turn, and what the first one said is cleared; with work already
+   * done it is never started again from the top, so the run ends saying what
+   * happened and the next message goes the new way.
+   */
+  private async nextWay(active: ActiveRun): Promise<Way | null> {
+    const was = active.way!;
+    const { stop, message } = active.wayStop!;
+    active.wayStop = null;
+    await this.plans?.stopped(was, stop);
+    const next = active.waysLeft.shift();
+    const began = this.store.toolCalls.listByRun(active.runId).length > 0;
+    if (!next || began || active.cancelled) {
+      if (active.cancelled) return null;
+      const say = began ? (this.plans?.sentence(was, stop, next) ?? message) : `${message.replace(/[.\s]*$/, '')}. Nothing else you’ve connected can run this. Add a way to pay in Settings › Models and Plans.`;
+      const step = this.store.steps.create({ runId: active.runId, kind: 'error', summary: firstLine(say) });
+      this.bus.emit('step.created', { step, toolCall: null });
+      this.finishRun(active, 'failed', say);
+      return null;
+    }
+    this.closeThinking(active);
+    if (this.store.messages.get(active.messageId)?.bodyMd) {
+      const cleared = this.store.messages.setBody(active.messageId, '');
+      this.bus.emit('message.updated', { message: cleared });
+    }
+    const step = this.store.steps.create({ runId: active.runId, kind: 'think', summary: `${was.paid.label} ${stop.why === 'ran_out' ? (was.paid.way === 'credits' ? 'have run out' : 'has run out') : stop.why === 'logged_out' ? 'is logged out' : 'doesn’t have this model'}. Using ${next.paid.label.replace(/^Your/, 'your')}` });
+    this.bus.emit('step.created', { step, toolCall: null });
+    active.way = next;
+    return next;
+  }
+
+  /**
+   * A new engine session has none of the conversation, and an agent that
+   * moved to another plan must not forget what was said. So its first turn
+   * carries the recent messages, as a channel's does.
+   */
+  private withEarlier(prompt: string, thread: Thread, bot: Bot, active: ActiveRun, input: StartRunInput, live: LiveSession): string {
+    if (!active.way || !live.fresh) return prompt;
+    live.fresh = false;
+    if (this.store.channels.get(thread.channelId)?.kind === 'channel') return prompt;
+    const skip = new Set([input.trigger?.messageId, active.messageId]);
+    const earlier = this.store.messages
+      .listByThread(thread.id)
+      .filter((m) => !skip.has(m.id) && !m.partOf && m.bodyMd.trim())
+      .map((m) => ({ authorKind: m.authorKind, authorName: m.authorKind === 'bot' ? (this.store.bots.get(m.authorId)?.name ?? null) : null, isSelf: m.authorKind === 'bot' && m.authorId === bot.id, bodyMd: m.bodyMd }));
+    return earlier.length ? `${prompt}\n\n${composeConversationContext(earlier)}` : prompt;
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -2241,6 +2527,9 @@ export class Orchestrator {
       .sort()
       .map((id) => `${id}:${this.store.connectors.get(id)?.status ?? 'gone'}`)
       .join(',');
+    /* Where the session may look, and what it was told the workspace is. */
+    const space = spaceFor(this.store, active.threadId, bot.id);
+    const place = space.id === MAIN_SPACE ? 'main' : JSON.stringify([space.id, space.name, space.folder, space.keep]);
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
@@ -2256,8 +2545,8 @@ export class Orchestrator {
     /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
-    const engineKey = active.engine ?? engineRouteKey(engineModel(current));
-    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
+    const engineKey = this.engineKeyOf(current, active);
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`, `space:${place}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2320,7 +2609,7 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds, {
+    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds.filter((id) => this.filesInReach(id, thread.id, bot.id)), {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       // Tools the person turned off for this agent are not in its toolset (migration 48).
       ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
@@ -2431,9 +2720,12 @@ export class Orchestrator {
        a bot that can run a command can always change a file with a diff. */
     let repoTools: LocalToolSpec[] = [];
     let worktree: { path: string; branch: string } | null = null;
+    /* A workspace that keeps its agents in one folder: a repository somewhere else isn't theirs here (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const inReach = (path: string): boolean => outsideSpace(space, path, null) === null;
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
-      if (repo && repo.state === 'ready') {
+      if (repo && repo.state === 'ready' && (repo.kind !== 'local' || inReach(repo.remoteUrl))) {
         try {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
@@ -2665,10 +2957,15 @@ export class Orchestrator {
     // prefix. A mismatch here silently strips every local tool from every
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
-    localTools.push(...repoTools);
+    /* What the person lets it use on this computer (core agentAccess.ts): a tool it may not use is not there. */
+    const may = cleanAccess(bot.access);
+    if (may.code === 'read') repoTools = repoTools.filter((t) => t.readOnly);
+    localTools.push(...(may.code === 'none' ? [] : repoTools));
+    const ownApps = this.opts.ownApps;
+    if (ownApps?.mine(active.startedBy)) localTools.push(...buildOwnAppTools(ownApps, () => cleanAccess(this.store.bots.get(bot.id)?.access)));
     /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
     const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
-    const own = [workspaceDir, ...(boundRepo?.kind === 'local' ? [boundRepo.remoteUrl] : [])].map((d) => {
+    const own = [workspaceDir, ...(boundRepo?.kind === 'local' && inReach(boundRepo.remoteUrl) ? [boundRepo.remoteUrl] : [])].map((d) => {
       try {
         return realpathSync.native(d);
       } catch {
@@ -2676,8 +2973,8 @@ export class Orchestrator {
       }
     });
     this.attachedFolders.set(`${bot.id}\u0000${thread.id}`, own);
-    localTools.push(
-      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own }),
+    if (may.files !== 'none') localTools.push(
+      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own, ...(this.opts.fileVersions ? { saving: { botId: bot.id, versions: this.opts.fileVersions } } : {}) }),
     );
     /*
      * One-click fixes for what this run lacks (setupTools.ts). Never with
@@ -2717,9 +3014,13 @@ export class Orchestrator {
         }),
       );
     }
+    /* Paper (printAgents.ts). Never with nobody there: every print is a card. */
+    if (this.opts.printing && !active.unattended) {
+      localTools.push(buildPrintTool({ botName: bot.name, printing: this.opts.printing, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], own: () => own }));
+    }
     /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
     const payments = this.payments;
-    if (payments?.enabled()) {
+    if (payments?.enabled() && may.money !== 'none') {
       localTools.push(
         ...buildPaymentTools({
           payments,
@@ -2772,7 +3073,7 @@ export class Orchestrator {
     }
 
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
-    const programs = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+    const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors }));
     if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
 
@@ -2812,6 +3113,7 @@ export class Orchestrator {
     const systemPrompt = composeSystemPrompt({
       bot,
       workspace,
+      ...(space.id === MAIN_SPACE ? {} : { space }),
       teammates,
       inChannel: channel?.kind === 'channel',
       skills,
@@ -2835,7 +3137,8 @@ export class Orchestrator {
       botId: bot.id,
       systemPrompt,
       // What its engine is handed: an outside agent's `acp:<id>` routes it there (agentRuntime.ts).
-      model: active.engine ?? engineModel(bot),
+      model: active.engine ?? active.way?.engineModel ?? engineModel(bot),
+      ...(active.way?.agentModel !== undefined ? { agentModel: active.way.agentModel } : {}),
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
@@ -2853,7 +3156,7 @@ export class Orchestrator {
       /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
       redact: (text: string) => redact(text),
       /* What an outside agent remembers per project, and its sign-in in the terminal panel (outsideAgentGuards.ts). */
-      ...this.outsideAgentExtras(bot, thread.id, workspaceDir),
+      ...this.outsideAgentExtras(this.asRun(bot, active), thread.id, workspaceDir),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store
@@ -2925,6 +3228,7 @@ export class Orchestrator {
       capabilityKey: openedWith,
       /* The same session resumed carries what it read; a new one starts clean. */
       taint: session.sessionId === resumeId ? this.store.history.taintFor(thread.id, bot.id, session.sessionId) : null,
+      fresh: session.sessionId !== resumeId,
     };
     this.liveSessions.set(key, live);
     try {
@@ -3009,7 +3313,7 @@ export class Orchestrator {
       costUsd: cost,
       // Which model answered and why: the engine's account, or just the model
       // from an engine that gives none. The last call's is the reply's.
-      route: u.route ?? (u.model ? { engine: this.runtime.engine, model: u.model } : null),
+      route: this.paidRoute(runId, u),
     });
     // A replay's model calls are the app testing a change, not the bot working:
     // a side call on Spend, and inside the bot's daily learning budget.
@@ -3017,6 +3321,13 @@ export class Orchestrator {
     this.store.usage.record({ source, botId, runId, stepId: step.id, ...ledgerFields({ ...u, costUsd: cost }) });
     this.bus.emit('step.updated', { step: completed, toolCall: null });
     this.bus.emit('run.updated', { run });
+  }
+
+  /** The engine's account of the call, with which way paid when the plans decided it. */
+  private paidRoute(runId: Id, u: UsageDelta): RouteInfo | null {
+    const way = this.runs.get(runId)?.way;
+    const route = u.route ?? (u.model ? { engine: way?.engine ?? this.runtime.engine, model: u.model } : null);
+    return route && way ? { ...route, paid: way.paid } : route;
   }
 
   private onRuntimeEvent(key: string, event: RuntimeEvent): void {
@@ -3290,6 +3601,12 @@ export class Orchestrator {
         // headers included. Redaction happens on write, so this path needs it
         // exactly as much as the happy one does.
         const message = redact(event.message);
+        const stop = event.stop ?? (message.startsWith(OUT_OF_CREDIT) ? { why: 'ran_out' as const, until: null } : undefined);
+        if (stop && active.way) {
+          /* `send` returns next, and `execute` takes the next way to pay. */
+          active.wayStop = { stop, message };
+          return;
+        }
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'error',
@@ -3505,7 +3822,7 @@ export class Orchestrator {
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3529,6 +3846,8 @@ export class Orchestrator {
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
+        /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
+        ...(ask.takesEdits && !money && (ask.kind === 'mcp' || ask.kind === 'custom_tool') && editableWords(ask.target, args) ? { edit: editableWords(ask.target, args) } : {}),
         ...callLink,
       }),
     });
@@ -3592,6 +3911,21 @@ export class Orchestrator {
 
   private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
+    /* Before everything: a place the person took away is refused, whatever the engine still offered (core agentAccess.ts). */
+    const refused = accessRefusal(cleanAccess(bot.access), ask, bot.repoId !== null);
+    if (refused) return { action: 'auto_deny', reason: refused };
+    const kept = this.keptOut(botId, active, ask);
+    if (kept) return { action: 'auto_deny', reason: kept };
+    /* Paper can't be taken back: it asks every time, whatever the agent is set to, and the file has to be one it may read. */
+    const paper = parsePrintTarget(ask.target);
+    if (paper) {
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const strict = rule ? strictRuleOutcome(rule, active.unattended, (s) => this.serverLabel(bot, s)) : null;
+      if (strict?.action === 'auto_deny') return strict;
+      if (active.unattended) return { action: 'auto_deny', reason: 'Printing asks the person first, and nobody is here.' };
+      const files = this.filesPolicy(bot.id, active.threadId, `file:${paper.path}`);
+      return files.refused ? { action: 'auto_deny', reason: files.refused } : { action: 'ask' };
+    }
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*
@@ -3609,7 +3943,14 @@ export class Orchestrator {
       const rule = matchApprovalRule(bot.approvalRules, ask);
       const strict = rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null;
       if (strict) return strict;
-      return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      const outcome: PolicyOutcome = this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      if (outcome.action !== 'auto_approve') return outcome;
+      /* Small enough for the agent's own rules, but past the budget of the job it is for: the person is asked. */
+      const space = spaceFor(this.store, active.threadId, bot.id);
+      const amount = paymentOnCard(ask)?.amountUsd;
+      const over = space.budgetUsd > 0 && amount === undefined ? `This doesn’t say what it costs, and ${space.name} has a budget` : overSpaceBudget(space, amount ?? 0);
+      if (!over) return outcome;
+      return active.unattended ? { action: 'auto_deny', reason: `${over}, and nobody is here to ask.` } : { action: 'ask' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     const again = (unattended: boolean): PolicyOutcome => applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
@@ -3671,6 +4012,7 @@ export class Orchestrator {
       protectedRoots: this.opts.protectedDirs ?? [],
       attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
       allowedFor: (path) => this.store.folderGrants.covers(botId, path),
+      maySave: (path) => this.store.folderGrants.level(botId, path) === 'save',
     });
   }
 
@@ -3696,8 +4038,35 @@ export class Orchestrator {
     }
   }
 
+  /** A Files connector reads its own folder without the gate above seeing which file, so its whole folder has to be in reach. */
+  private filesInReach(connectorId: Id, threadId: Id, botId: Id): boolean {
+    const c = this.store.connectors.get(connectorId);
+    if (c?.kind !== 'filesystem') return true;
+    let root = '';
+    try {
+      root = String((JSON.parse(c.configJson) as { root?: unknown }).root ?? '');
+    } catch {
+      /* A config nobody can read reaches nothing. */
+    }
+    return outsideSpace(spaceFor(this.store, threadId, botId), root, null) === null;
+  }
+
+  /** Why this file is out of reach in the workspace the run is in, or null (core space.ts). Read from the path the tool resolved. */
+  private keptOut(botId: Id, active: ActiveRun, ask: PermissionAsk): string | null {
+    if (ask.kind !== 'files' && ask.kind !== 'read' && ask.kind !== 'write') return null;
+    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : parsePrintTarget(ask.target) ? parsePrintTarget(ask.target)!.path : isAbsolute(ask.target) ? ask.target : undefined;
+    if (!path) return null;
+    const own = this.attachedFolders.get(`${botId}\u0000${active.threadId}`)?.[0] ?? null;
+    return outsideSpace(spaceFor(this.store, active.threadId, botId), path, own);
+  }
+
   /** A command that gets saved keys, or an action on a page a card was just filled on. */
   private mustAsk(botId: Id, active: ActiveRun, ask: PermissionAsk): boolean {
+    /* A command, or an app on the screen, can open any file. Where agents are kept in one folder, a person sees each one. */
+    if (ask.kind === 'shell' || ask.kind === 'computer') {
+      const space = spaceFor(this.store, active.threadId, botId);
+      if (space.keep && space.folder) return true;
+    }
     if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
     return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
   }
@@ -3921,6 +4290,9 @@ export class Orchestrator {
       botId: target.id,
       title: truncate(input.task, 60),
     });
+    /* Work handed on is the same job: the same budget, the same folder, the same agents. */
+    const startedIn = this.store.spaces.of(input.fromThreadId);
+    if (startedIn) this.store.spaces.put(thread.id, startedIn);
     this.bus.emit('thread.updated', { thread });
 
     const body =
@@ -4016,11 +4388,11 @@ export class Orchestrator {
    * Put back the files a finished run changed. Files changed again since are
    * left. Said in the thread, so the conversation records it.
    */
-  async undoRun(runId: Id): Promise<UndoResult> {
+  async undoRun(runId: Id, how: { only?: readonly string[] | undefined; toss?: ((path: string) => Promise<unknown>) | undefined } = {}): Promise<UndoResult> {
     const run = this.store.runs.require(runId);
     if (this.runs.has(runId)) throw new Error('This run is still working. Stop it first, then undo its changes.');
     if (!this.opts.checkpoints) throw new Error('There is nothing to undo for this run.');
-    const result = await this.opts.checkpoints.undo(runId);
+    const result = await this.opts.checkpoints.undo(runId, how);
     const bot = this.store.bots.get(run.botId);
     const n = (k: number): string => `${k} file${k === 1 ? '' : 's'}`;
     this.bus.emit('notice', {
@@ -4030,6 +4402,13 @@ export class Orchestrator {
         (result.skipped.length ? ` Left ${n(result.skipped.length)} that changed since: ${result.skipped.slice(0, 3).join(', ')}${result.skipped.length > 3 ? '…' : ''}.` : ''),
     });
     return result;
+  }
+
+  /** Take that back: the files as they were just before `undoRun`. */
+  async redoRun(runId: Id): Promise<{ files: number }> {
+    this.store.runs.require(runId);
+    if (!this.opts.checkpoints) throw new Error('There is nothing to take back here.');
+    return { files: await this.opts.checkpoints.redo(runId) };
   }
 
   private finishRun(
@@ -4249,6 +4628,15 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
 }
 
 /** The `detailJson` fields a comparison reads. Tolerant: old rows differ. */
+function allOfDetail(json: string | null): Record<string, unknown> {
+  try {
+    const d: unknown = JSON.parse(json ?? '{}');
+    return d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function parseDetail(json: string | null): { server: string | null; args: unknown } {
   try {
     const d = JSON.parse(json ?? '{}') as { server?: unknown; args?: unknown };

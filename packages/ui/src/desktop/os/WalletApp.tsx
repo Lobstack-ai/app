@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { BotWalletView, ChainPayment, MoneyMove, MyMoneyView, SavedBankAccount, SavedCard } from '@harness/core';
+import { explorerTx, type ApprovedPayee, type BotWalletView, type MoneyMove, type MyMoneyView } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { BotWallet } from '../../components/BotWallet.js';
 import { formatCents, formatRelative } from '../../lib/format.js';
+import { openUrl } from '../../lib/openUrl.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
+import { useLock } from '../machine.js';
 import { AppIcon, G, p } from '../p.js';
-import { Body, Btn, Cap, Head, Link, Nav, Nothing, Older, Side, Two } from '../parts.js';
+import { Body, Btn, Head, Link, Nav, Nothing, Side, Two } from '../parts.js';
+import { AgentWallet } from './wallet/AgentWallet.js';
+import { left, PAID, PaidRow, type Paid } from './wallet/Paid.js';
+import { useWalletAt, walletAt } from './wallet/walletAt.js';
 import { AddMoney, MoveMoney, moneyText, placeName, Unfreeze, type Wallets } from './wallet/Money.js';
 
 /**
@@ -17,8 +21,7 @@ import { AddMoney, MoveMoney, moneyText, placeName, Unfreeze, type Wallets } fro
 const FROST = 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9';
 const WALLET = 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5M16 13.5h.01';
 
-type At = 'home' | 'cards' | 'activity' | { botId: string };
-type Paid = ChainPayment & { botId: string };
+const PEOPLE = 'M9 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20a6 6 0 0 1 12 0M16 8l2 2 4-4';
 
 /** Money in a balance string from the chain; nothing when it could not be read. */
 export const usdOf = (v: BotWalletView): number | null => {
@@ -26,17 +29,15 @@ export const usdOf = (v: BotWalletView): number | null => {
   return v.balances.error || !Number.isFinite(n) ? null : n;
 };
 
-const STATUS: Record<ChainPayment['status'], string> = { planned: 'Waiting', refused: 'Refused', sent: 'Sent', verified: 'Paid', mismatch: 'Didn’t match', failed: 'Failed', expired: 'Expired' };
-/** What left a wallet, or is on its way. */
-const left = (p: Pick<ChainPayment, 'status'>): boolean => p.status === 'sent' || p.status === 'verified';
-
 export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [at, setAt] = useState<At>('home');
+  const lock = useLock();
+  const { page: at } = useWalletAt();
+  const setAt = walletAt.set;
+  const [payees, setPayees] = useState<ApprovedPayee[]>([]);
+  const [openMove, setOpenMove] = useState<string | null>(null);
   const [wallets, setWallets] = useState<BotWalletView[] | null>(null);
-  const [cards, setCards] = useState<SavedCard[]>([]);
-  const [banks, setBanks] = useState<SavedBankAccount[]>([]);
   const [only, setOnly] = useState<string | null>(null);
   const [mine, setMine] = useState<MyMoneyView | null>(null);
   const [sheet, setSheet] = useState<'add' | 'move' | 'thaw' | null>(null);
@@ -45,16 +46,14 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const ids = bots.map((b) => b.id).join();
 
   const load = useCallback(async (): Promise<void> => {
-    const [all, c, b, m] = await Promise.all([
+    const [all, m, ok] = await Promise.all([
       Promise.all((ids ? ids.split(',') : []).map((botId) => actions.transport.request('wallet.get', { botId }).catch(() => null))),
-      actions.transport.request('card.list', {}).catch(() => []),
-      actions.transport.request('bank.list', {}).catch(() => []),
       actions.transport.request('money.get', {}).catch(() => null),
+      actions.transport.request('money.approved', {}).catch(() => null),
     ]);
+    setPayees(ok?.payees ?? []);
     setMine(m);
     setWallets(all.filter((w) => w !== null));
-    setCards(c);
-    setBanks(b);
   }, [actions, ids]);
   /* Read again on the way back from an agent's page, where its limits may have changed. */
   const one = typeof at === 'object' ? bots.find((b) => b.id === at.botId) : undefined;
@@ -102,51 +101,45 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const own = mine?.address ? mine : null;
   const inMine = own && own.balances.usd !== null ? Number(own.balances.usd) : null;
 
-  const moved = (m: MoneyMove): JSX.Element => (
-    <div key={m.id} className={p('wl-a')}>
-      <div className={p('gl-r')} title={m.note ?? undefined}>
-        <span className={p('wl-ic')}>
-          <G i={m.to.who === 'me' ? 'dl' : 'up'} s={20} />
-        </span>
-        <Two grow note={m.note ?? `From ${placeName(m.from, nameOf)}`}>
-          {m.to.who === 'me' ? 'Moved to your wallet' : `Moved to ${placeName(m.to, nameOf)}`}
-        </Two>
-        <span className={p('two wl-r')}>
-          <b className={p('num')}>{moneyText(m)}</b>
-          <small style={{ color: 'var(--t3)' }}>
-            {m.status === 'done' ? 'You' : m.status === 'sent' ? 'On its way' : 'Didn’t go through'} · {formatRelative(m.createdAt)}
-          </small>
-        </span>
+  const net = mine?.network ?? withMoney[0]?.network;
+  const moved = (m: MoneyMove): JSX.Element => {
+    const open = openMove === m.id;
+    return (
+      <div key={m.id} className={p('wl-a', open && 'open')}>
+        <button type="button" className={p('gl-r')} aria-expanded={open} onClick={() => setOpenMove(open ? null : m.id)}>
+          <span className={p('wl-ic')}>
+            <G i={m.to.who === 'me' ? 'dl' : 'up'} s={20} />
+          </span>
+          <Two grow note={`From ${placeName(m.from, nameOf)}`}>
+            {m.to.who === 'me' ? 'Moved to your wallet' : `Moved to ${placeName(m.to, nameOf)}`}
+          </Two>
+          <span className={p('two wl-r')}>
+            <b className={p('num', m.to.who === 'me' && 'wl-plus')}>
+              {m.to.who === 'me' ? '+' : m.to.who === 'address' ? '−' : ''}
+              {moneyText(m)}
+            </b>
+            <small style={{ color: 'var(--t3)' }}>
+              {m.status === 'done' ? 'You' : m.status === 'sent' ? 'On its way' : 'Didn’t go through'} · {formatRelative(m.createdAt)}
+            </small>
+          </span>
+        </button>
+        {open ? (
+          <div className={p('wl-d')}>
+            <span>{m.note ?? (m.status === 'done' ? `${m.to.who === 'me' ? 'Arrived in your wallet' : 'It arrived'}${net ? `, on ${net.name}` : ''}` : 'It has left. The network hasn’t confirmed it yet')}</span>
+            {m.txHash && net ? <Btn onClick={() => void openUrl(explorerTx(net, m.txHash!))}>See It on the Chain</Btn> : null}
+          </div>
+        ) : null}
       </div>
-    </div>
-  );
-
-  const row = (x: Paid): JSX.Element => (
-    <div key={x.id} className={p('wl-a')}>
-      <button type="button" className={p('gl-r')} onClick={() => setAt({ botId: x.botId })}>
-        <BotSigil id={x.botId} name={nameOf(x.botId)} size={28} />
-        <Two grow note={nameOf(x.botId)}>
-          {x.host ?? 'A payment'}
-        </Two>
-        <span className={p('two wl-r')}>
-          <b className={p('num')}>
-            {left(x) ? '−' : ''}
-            {formatCents(x.amountUsd)}
-          </b>
-          <small style={{ color: 'var(--t3)' }}>
-            {STATUS[x.status]} · {formatRelative(x.createdAt)}
-          </small>
-        </span>
-      </button>
-    </div>
-  );
+    );
+  };
+  const row = (x: Paid): JSX.Element => <PaidRow key={x.id} x={x} who={nameOf(x.botId)} net={withMoney.find((w) => w.botId === x.botId)!.network} />;
 
   /* What agents paid and what you moved, together. */
   const recent = [...payments.map((x) => ({ at: x.createdAt, botId: x.botId as string | null, show: row(x) })), ...(mine?.moves ?? []).map((m) => ({ at: m.createdAt, botId: null, show: moved(m) }))].sort((a, b) => b.at.localeCompare(a.at));
 
   const save = (): void => {
     const cell = (v: string): string => (/^[=+\-@\t\r]/.test(v) ? `"'${v.replace(/"/g, '""')}"` : `"${v.replace(/"/g, '""')}"`);
-    const lines = [['When', 'Agent', 'To', 'Amount in dollars', 'Status'], ...payments.map((x) => [new Date(x.createdAt).toISOString(), nameOf(x.botId), x.host ?? '', String(x.amountUsd), STATUS[x.status]])];
+    const lines = [['When', 'Agent', 'To', 'Amount in dollars', 'Status'], ...payments.map((x) => [new Date(x.createdAt).toISOString(), nameOf(x.botId), x.host ?? '', String(x.amountUsd), PAID[x.status]])];
     void saveBytesAs('payments.csv', new TextEncoder().encode(lines.map((l) => l.map(cell).join(',')).join('\r\n')), 'text/csv');
   };
 
@@ -155,22 +148,12 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
       <Nav d={WALLET} on={at === 'home'} onClick={() => setAt('home')}>
         Home
       </Nav>
-      <Nav i="card" on={at === 'cards'} onClick={() => setAt('cards')}>
-        Cards and Accounts
+      <Nav d={PEOPLE} on={at === 'approved'} onClick={() => setAt('approved')}>
+        Approved
       </Nav>
       <Nav i="list" on={at === 'activity'} onClick={() => setAt('activity')}>
         Activity
       </Nav>
-      {bots.length > 0 ? (
-        <>
-          <Cap>Agents’ Wallets</Cap>
-          {bots.map((b) => (
-            <Nav key={b.id} className="agent" on={one?.id === b.id} icon={<BotSigil id={b.id} name={b.name} size={24} />} onClick={() => setAt({ botId: b.id })}>
-              {b.name}
-            </Nav>
-          ))}
-        </>
-      ) : null}
       {mine && withMoney.length > 0 ? (
         <>
           <span className={p('grow')} />
@@ -205,7 +188,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
           </div>
         </Body>
         {sheet === 'add' && own ? <AddMoney view={own} onClose={() => (setSheet(null), void load())} /> : null}
-        {sheet === 'move' && mine ? <MoveMoney view={mine} wallets={ways} onClose={() => (setSheet(null), void load())} /> : null}
+        {sheet === 'move' && mine ? <MoveMoney view={mine} wallets={ways} to={one?.id ?? null} onClose={() => (setSheet(null), void load())} /> : null}
         {sheet === 'thaw' ? <Unfreeze onClose={() => (setSheet(null), void load())} /> : null}
       </div>
     </>
@@ -214,43 +197,51 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   if (one) {
     return pane(
       `${one.name}’s Wallet`,
-      <Older className="os-page">
-        <BotWallet key={one.id} botId={one.id} />
-      </Older>,
+      <AgentWallet key={one.id} bot={one} onMove={own ? () => setSheet('move') : null} />,
     );
   }
   if (wallets === null) return pane('Wallet', <p className={p('muted')}>Reading your wallets…</p>);
 
-  if (at === 'cards') {
+  if (at === 'approved') {
     return pane(
-      'Cards and Accounts',
+      'Approved',
       <>
-        <section>
-          <div className={p('gl')}>
-            {cards.length + banks.length === 0 ? <div className={p('gl-r muted')}>Nothing saved yet. Add a card or a bank account and agents can ask to use it</div> : null}
-            {cards.map((c) => (
-              <div key={c.id} className={p('gl-r')}>
-                <G i="card" s={18} />
-                <Two grow note={`Ends in ${c.last4} · expires ${String(c.expMonth).padStart(2, '0')}/${String(c.expYear).slice(-2)}`}>
-                  {c.nickname}
-                </Two>
-                <small className={p('muted')}>{c.lastUsedAt ? `Used ${formatRelative(c.lastUsedAt)}` : 'Not used yet'}</small>
-              </div>
-            ))}
-            {banks.map((b) => (
-              <div key={b.id} className={p('gl-r')}>
-                <G i="coin" s={18} />
-                <Two grow note={`Ends in ${b.last4}`}>
-                  {b.nickname}
-                </Two>
-                <small className={p('muted')}>{b.lastUsedAt ? `Used ${formatRelative(b.lastUsedAt)}` : 'Not used yet'}</small>
-              </div>
-            ))}
-          </div>
-          <small className={p('muted gl-n')}>Agents never see a number. Every payment with one of these asks you first</small>
-        </section>
-        <div>
-          <Btn onClick={() => actions.store.openSettings('vault')}>Add or Change</Btn>
+        <p className={p('muted wl-p')}>
+          People and services you’ve said yes to. Agents still ask before each payment, unless you set auto approve on the agent’s page. Anyone not on this list always asks, and so does a service that raises its price
+        </p>
+        <div className={p('gl')}>
+          {payees.map((x) => (
+            <div key={x.id} className={p('gl-r')}>
+              <span className={p('wl-ini')}>{x.name.charAt(0).toUpperCase() || '?'}</span>
+              <Two grow note={`${x.name === x.id ? '' : `${x.id} · `}Up to ${formatCents(x.mostUsd)} each`}>
+                {x.name || x.id}
+              </Two>
+              <span className={p('two wl-r wl-hide')}>
+                <small className={p('muted')}>Last paid</small>
+                <small>{x.lastPaidAt ? formatRelative(x.lastPaidAt) : 'Not yet'}</small>
+              </span>
+              <Btn
+                kind="ghost"
+                onClick={() =>
+                  void actions.ask('money.unapprove', { id: x.id }).then((done) => {
+                    if (!done) return;
+                    setPayees(done.payees);
+                    // Back with one press, unless saying yes takes a PIN here.
+                    actions.store.toast('info', `Agents will ask before paying ${x.name || x.id} again`, lock?.hasPin ? undefined : { label: 'Undo', run: () => void actions.ask('money.approve', { payee: x.id, name: x.name, mostUsd: x.mostUsd }).then((r) => r && setPayees(r.payees)) });
+                  })
+                }
+              >
+                Remove
+              </Btn>
+            </div>
+          ))}
+          {payees.length === 0 ? <div className={p('gl-r muted')}>Nobody yet. The first time an agent wants to pay someone, it asks you</div> : null}
+          <button type="button" className={p('gl-r')} onClick={() => actions.store.set({ view: { kind: 'apps' }, apps: { filter: 'all', shelf: 'services' } })}>
+            <G i="plus" s={18} />
+            <span className={p('grow')}>Find services agents can pay for</span>
+            <small className={p('muted')}>Opens the Store</small>
+            <G i="chev_r" s={14} />
+          </button>
         </div>
       </>,
     );
@@ -357,7 +348,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
           </small>
         </div>
         <div className={p('row g8')}>
-          {ways.mine || ways.agents.length > 0 ? <Btn onClick={() => setSheet('move')}>Move Money</Btn> : null}
+          {ways.mine || ways.agents.length > 0 ? <Btn onClick={() => setSheet('move')}>Move Money Out</Btn> : null}
           {own ? (
             <Btn kind="white" onClick={() => setSheet('add')}>
               Add Money
@@ -392,7 +383,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
               const used = w.spent.todayUsd;
               const auto = w.wallet!.rules.autoApproveUsd;
               return (
-                <button key={w.botId} type="button" className={p('gl-r')} onClick={() => setAt({ botId: w.botId })}>
+                <button key={w.botId} type="button" className={p('gl-r')} onClick={() => actions.setView({ kind: 'agent', botId: w.botId, focus: 'budget' })}>
                   <BotSigil id={w.botId} name={nameOf(w.botId)} size={32} />
                   <Two grow note={auto > 0 ? `Auto approve: up to ${formatCents(auto)} each` : 'Auto approve: off'}>
                     {nameOf(w.botId)}

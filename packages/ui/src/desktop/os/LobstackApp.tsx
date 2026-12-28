@@ -1,37 +1,52 @@
-import { useMemo, type ReactNode } from 'react';
-
+import { useMemo } from 'react';
+import type { Bot } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { activeBotId, botById, channelById, realChannels, totalPending } from '../../state/store.js';
 import { displayChannelName } from '../../lib/channel.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { CanvasHost } from '../../components/Canvas.js';
-import { SharedBanner } from '../../components/SharedBanner.js';
-import { TopBarSlot } from '../../components/TopBar.js';
-import { needsSignIn } from '../../views/NotSignedIn.js';
 import { doing, jobsNow, useOverview } from '../agentsNow.js';
-import { G, p } from '../p.js';
-import { Body, Cap, Grow, Head, Nav, Older, Side } from '../parts.js';
+import { CONTENT_ID } from '../../lib/keyboardNav.js';
+import { p } from '../p.js';
+import { Body, Cap, Head, Nav, Side } from '../parts.js';
+import { Approvals } from '../lob/Approvals.js';
+import { Chat } from '../lob/Chat.js';
+import { PlanSheet } from '../lob/Plan.js';
+import { NewCompany, NewTeam, TeamPage } from '../lob/Team.js';
+import { VoiceView } from '../lob/Voice.js';
+import { useHere, worksHere } from '../spaces.js';
 import { HomePage, homeLine } from './HomePage.js';
 import { ReceiptsPage } from './ReceiptsPage.js';
 
-const SHIELD = 'M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z';
-
 /** Lobstack: talk to agents, answer them, and see what they did. */
-export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }): JSX.Element {
+export function LobstackApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const overview = useOverview();
   const jobs = useMemo(() => jobsNow(overview?.working ?? []), [overview]);
   const view = state.view;
   const bots = state.bots.filter((b) => !b.archived);
+  const space = useHere();
+  const mine = bots.filter((b) => worksHere(space, b.id));
+  const others = bots.filter((b) => !worksHere(space, b.id));
+  const few = space.botIds !== null && mine.length > 0;
   const teams = realChannels(state);
   const pending = totalPending(state) + useDelegatedWaiting().length;
   const channel = view.kind === 'channel' ? channelById(state, view.channelId) : view.kind === 'thread' ? channelById(state, state.thread?.channelId) : undefined;
   const team = channel?.kind === 'channel' ? channel : undefined;
   const talking = view.kind === 'thread' && !team ? botById(state, activeBotId(state) ?? undefined) : undefined;
-  const signIn = needsSignIn(state.auth);
 
+  const row = (b: Bot): JSX.Element => {
+    const now = doing(state, b, jobs.get(b.id));
+    return (
+      <Nav key={b.id} className="agent" on={talking?.id === b.id} title={`${b.name}: ${now.words}`} icon={<BotSigil id={b.id} name={b.name} size={28} state={now.dot} />} onClick={() => void actions.openBot(b.id)}>
+        <span className={p('two')}>
+          <span className={p('clip')}>{b.name}</span>
+          <small>{now.words}</small>
+        </span>
+      </Nav>
+    );
+  };
   const side = (
     <Side label="Lobstack">
       <Nav i="home" on={view.kind === 'home'} onClick={() => actions.setView({ kind: 'home' })}>
@@ -54,18 +69,15 @@ export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }
       <Nav i="receipt" on={view.kind === 'receipts' || view.kind === 'run'} onClick={() => actions.setView({ kind: 'receipts' })}>
         Receipts
       </Nav>
-      <Cap>Agents</Cap>
-      {bots.map((b) => {
-        const now = doing(state, b, jobs.get(b.id));
-        return (
-          <Nav key={b.id} className="agent" on={talking?.id === b.id} title={`${b.name}: ${now.words}`} icon={<BotSigil id={b.id} name={b.name} size={28} state={now.dot} />} onClick={() => void actions.openBot(b.id)}>
-            <span className={p('two')}>
-              <span className={p('clip')}>{b.name}</span>
-              <small>{now.words}</small>
-            </span>
-          </Nav>
-        );
-      })}
+      {/* A workspace that picked its agents shows them first, under its own name. */}
+      <Cap>{few ? <span className={p('clip')}>{space.name}</span> : 'Agents'}</Cap>
+      {(few ? mine : bots).map(row)}
+      {few && others.length > 0 ? (
+        <>
+          <Cap>Other Agents</Cap>
+          {others.map(row)}
+        </>
+      ) : null}
       <Nav i="plus" on={view.kind === 'first_bot'} onClick={() => actions.setView({ kind: 'first_bot' })}>
         New Agent
       </Nav>
@@ -82,65 +94,36 @@ export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }
     </Side>
   );
 
-  const now = talking ? doing(state, talking, jobs.get(talking.id)) : null;
   const inside = ((): JSX.Element => {
-    if (talking && now) {
-      return (
-        <>
-          <header className={p('mh ch-h')}>
-            <BotSigil id={talking.id} name={talking.name} size={30} state={now.dot} />
-            <span className={p('two')} style={{ minWidth: 0 }}>
-              <b>{talking.name}</b>
-              <small className={p('muted clip')}>{now.words}</small>
-            </span>
-            <Grow />
-            <TopBarSlot className="os-slot os-old" />
-            <button type="button" className={p('btn ghost sm')} onClick={() => actions.setView({ kind: 'agent', botId: talking.id })}>
-              <G d={SHIELD} s={14} />
-              <span>Manage</span>
-            </button>
-          </header>
-          <Body front={front} className="scroll">
-            <Older className="os-chat centre__view">{page}</Older>
-          </Body>
-        </>
-      );
-    }
-    if (view.kind === 'receipts') return <ReceiptsPage front={front} />;
-    const title =
-      view.kind === 'home' ? 'Home' : view.kind === 'approvals' ? 'Approvals' : view.kind === 'run' ? 'Receipt' : view.kind === 'first_bot' ? 'New Agent' : view.kind === 'new_channel' ? 'New Team' : view.kind === 'new_workspace' ? 'Add Another Company' : team ? displayChannelName(team.name) : 'Lobstack';
+    if (view.kind === 'thread') return <Chat job={talking ? jobs.get(talking.id) : undefined} {...(team ? { onManageTeam: () => actions.openChannelHome(team.id) } : {})} />;
+    if (view.kind === 'receipts' || view.kind === 'run') return <ReceiptsPage front={front} {...(view.kind === 'run' ? { runId: view.runId } : view.botId ? { botId: view.botId } : {})} />;
+    if (view.kind === 'approvals') return <Approvals front={front} focus={view.focus} />;
+    if (view.kind === 'channel' && team) return <TeamPage key={team.id} channel={team} front={front} />;
+    if (view.kind === 'new_channel') return <NewTeam front={front} />;
+    if (view.kind === 'new_workspace') return <NewCompany front={front} />;
     return (
       <>
-        <Head title={title}>
-          {view.kind === 'home' && !signIn ? (
-            <span className={p('muted')} style={{ marginLeft: 'auto' }}>
-              {homeLine(state.workspace?.name ?? '', bots.length, overview?.spendTodayUsd ?? null)}
-            </span>
-          ) : (
-            <Grow />
-          )}
-          <TopBarSlot className="os-slot os-old" />
+        <Head title="Home">
+          <span className={p('muted')} style={{ marginLeft: 'auto' }}>
+            {homeLine(state.workspace?.name ?? '', bots.length, overview?.spendTodayUsd ?? null)}
+          </span>
         </Head>
-        {view.kind === 'home' && !signIn ? (
-          <Body front={front} className="scroll home">
-            <SharedBanner />
-            <HomePage overview={overview} />
-          </Body>
-        ) : (
-          <Body front={front} className="scroll">
-            <SharedBanner />
-            <Older className={`centre__view os-${view.kind}`}>{page}</Older>
-          </Body>
-        )}
+        <Body front={front} className="scroll home">
+          <HomePage overview={overview} />
+        </Body>
       </>
     );
   })();
 
   return (
     <div className={p('lobin')}>
+      {/* First, so the page's own margins, which every sibling after the side gets, are not put on it. */}
+      <VoiceView />
       {side}
-      <div className={p('lobmain')}>{inside}</div>
-      <CanvasHost />
+      <div className={p('lobmain')} {...(front && view.kind === 'thread' ? { id: CONTENT_ID, tabIndex: -1 } : {})}>
+        {inside}
+      </div>
+      <PlanSheet onHome={() => actions.setView({ kind: 'home' })} />
     </div>
   );
 }

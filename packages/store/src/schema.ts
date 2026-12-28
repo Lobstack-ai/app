@@ -7,6 +7,8 @@
  * ships a bad migration fixes it with another migration, not a rollback.
  */
 
+import { chmodSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DEFAULT_SHELL_NETWORK_ALLOW, normalizeBotRuntime, UNTRUSTED_LOCAL_TOOLS, type ModelPolicy } from '@harness/core';
 import type { Database } from 'better-sqlite3';
 import { backfillMemory } from './repos/memory.js';
@@ -2270,6 +2272,59 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE workspace ADD COLUMN astac_runs_days INTEGER NOT NULL DEFAULT 30');
     },
   },
+  {
+    version: 64,
+    name: 'agent_access_and_pause',
+    /* Agents › Access and Pause (core agentAccess.ts). Null reads as what every agent already had. */
+    up: (db) => {
+      db.exec('ALTER TABLE bot ADD COLUMN access_json TEXT');
+      db.exec('ALTER TABLE bot ADD COLUMN paused INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+  {
+    version: 65,
+    name: 'folder_grant_level',
+    /*
+     * Files, "Agents who can see it": read, read and save, or a file kept out
+     * of a folder an agent may otherwise read (core localFiles.ts
+     * `FileLevel`). Every row there was is a read, which is what it was.
+     */
+    up: (db) => {
+      db.exec("ALTER TABLE folder_grant ADD COLUMN level TEXT NOT NULL DEFAULT 'read' CHECK (level IN ('none', 'read', 'save'))");
+    },
+  },
+  {
+    version: 66,
+    name: 'desktop_spaces',
+    /*
+     * The desktop's workspaces (core space.ts), and which one a conversation
+     * was started in. A conversation with no row is judged by its agent
+     * (`homeSpaceOf`), so work from before this says what it always did.
+     * Kept when a workspace is closed: its jobs stay with it.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE space (
+          id         TEXT PRIMARY KEY,
+          name       TEXT NOT NULL,
+          wall       TEXT NOT NULL,
+          folder     TEXT,
+          bot_ids    TEXT,
+          budget_usd REAL NOT NULL DEFAULT 0,
+          keep       INTEGER NOT NULL DEFAULT 0,
+          hush       TEXT NOT NULL DEFAULT 'all',
+          closed_at  TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE space_thread (
+          thread_id TEXT PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+          space_id  TEXT NOT NULL REFERENCES space(id)
+        );
+        CREATE INDEX space_thread_idx ON space_thread(space_id);
+      `);
+      db.prepare("INSERT INTO space (id, name, wall, created_at) VALUES ('main', 'Everyday', 'fold', ?)").run(new Date().toISOString());
+    },
+  },
 ];
 
 /**
@@ -2304,6 +2359,36 @@ export function currentVersion(db: Database): number {
     | { v: number | null }
     | undefined;
   return row?.v ?? 0;
+}
+
+/** How long the copy made before an upgrade is kept. Short: what a person deletes should not live on in it. */
+const COPY_DAYS = 7;
+
+/**
+ * Before an upgrade changes a file that has something in it, a copy goes
+ * beside it (`harness.db.before-66`). The upgrade is one transaction, so this
+ * is not for a failed one: it is the way back to the version before. A disk
+ * too full for a copy does not stop the app from opening.
+ */
+export function copyBefore(db: Database, file: string, migrations: Migration[] = MIGRATIONS, now = Date.now()): string | null {
+  if (file === ':memory:' || file === '') return null;
+  const name = `${basename(file)}.before-`;
+  for (const old of readdirSync(dirname(file)).filter((x) => x.startsWith(name) && /^\d+$/.test(x.slice(name.length)))) {
+    const at = join(dirname(file), old);
+    if (now - statSync(at).mtimeMs > COPY_DAYS * 86_400_000) rmSync(at, { force: true });
+  }
+  const from = currentVersion(db);
+  const to = Math.max(...migrations.map((m) => m.version));
+  if (from === 0 || from >= to) return null;
+  const copy = `${file}.before-${to}`;
+  if (existsSync(copy)) return copy;
+  try {
+    db.prepare('VACUUM INTO ?').run(copy);
+    chmodSync(copy, 0o600);
+    return copy;
+  } catch {
+    return null;
+  }
 }
 
 /**

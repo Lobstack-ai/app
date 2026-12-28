@@ -426,13 +426,6 @@
   font-size: var(--t-sm);
 }
 
-.os-you {
-  width: 64px;
-  height: 64px;
-  background: var(--you);
-  font-size: var(--t-xl);
-}
-
 /* Plans, one list. */
 .lobos .rt--plans > .rt-sub {
   margin: 0 0 16px;
@@ -496,19 +489,6 @@
 
 .lobos .os-settings .rt--plans .sx-group__head {
   margin: 28px 0 8px;
-}
-
-/* Setup: the design's own ground, with the app's log in and plans on it. */
-.ob-old {
-  width: 100%;
-}
-
-.lobos #oobe .os-wall {
-  position: absolute;
-}
-
-.lobos #oobe .p-ob-tr .tbar__win {
-  height: 36px;
 }
 
 /* A receipt's line under a reply. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryItem, ToolCall } from '@harness/core';
 import { memoryMatches, memoryOrder, metaLine, readable } from './MemoryList.js';
-import { KNOWLEDGE_PLACEHOLDER, knowledgeCostHint } from './settings/MemorySection.js';
+import { KNOWLEDGE_PLACEHOLDER, knowledgeCostHint } from '../lib/settingsWords.js';
 import { rememberedBy } from '../components/RunCard.js';
 
 describe('the Memory page', () => {

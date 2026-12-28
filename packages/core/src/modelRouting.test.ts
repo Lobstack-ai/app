@@ -30,7 +30,7 @@ const m = (id: string, tier: ModelDescriptor['tier'], i: number, o: number, name
   cachedInputUsdPerMTok: i / 10,
 });
 
-const NEX: ModelDescriptor = { ...m('auto', 'balanced', 0, 0, 'Auto'), router: true };
+const NEX: ModelDescriptor = { ...m('auto', 'balanced', 0, 0, 'Astacor'), router: true };
 const CAT: ModelDescriptor[] = [
   NEX,
   m('claude-opus-5-5', 'heavy', 4, 20, 'Claude Opus 5.5'),
@@ -53,9 +53,9 @@ describe('companies', () => {
     expect(companyOf('qwen3-max')).toBeNull();
   });
 
-  it('never keeps a non-US company or model from the wire', () => {
+  it('keeps the companies it knows, and any maker’s model the person listed', () => {
     const c = cleanConstraints({ companies: ['anthropic', 'deepseek', 'moonshot'], models: ['qwen3', 'gpt-6-sol'] });
-    expect(c).toEqual({ companies: ['anthropic'], models: ['gpt-6-sol'] });
+    expect(c).toEqual({ companies: ['anthropic'], models: ['qwen3', 'gpt-6-sol'] });
     expect(cleanConstraints({ companies: ['deepseek'] })).toBeNull();
     expect(cleanConstraints({ maxCallUsd: -1, overLimit: 'explode' })).toBeNull();
     expect(cleanConstraints({ maxCallUsd: '0.05', overLimit: 'refuse' })).toEqual({ maxCallUsd: 0.05, overLimit: 'refuse' });
@@ -298,7 +298,7 @@ describe('why this model', () => {
   });
 
   it('never calls the router a model', () => {
-    expect(prettyModelName('auto')).toBe('Auto');
+    expect(prettyModelName('auto')).toBe('Astacor');
     const w = describeRoute({ engine: 'lobstack', model: 'claude-haiku-4-5', requested: 'auto', routed: true, tier: 'small' }, nameOf);
     expect(`${w.headline} ${w.reason}`).not.toMatch(/Auto .*model|model Auto/i);
   });

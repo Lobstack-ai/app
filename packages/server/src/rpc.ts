@@ -72,6 +72,8 @@ import {
   type Message,
   type RouteDecision,
   cleanSpendingRules,
+  looserSpending,
+  cleanAccess,
   sanitizeApprovalRules,
   sanitizeToolsOff,
 } from '@harness/core';
@@ -79,6 +81,7 @@ import { createPrompt, personRoute, routeFor } from './router.js';
 import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { Trash } from './trash.js';
 import { readdir } from 'node:fs/promises';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -108,6 +111,7 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
+import { planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -148,6 +152,8 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { spaceHandlers } from './rpcSpaces.js';
+import { printHandlers } from './rpcPrint.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -157,6 +163,8 @@ import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
 import { credentialHandlers } from './rpcCredentials.js';
 import { designHandlers } from './rpcDesign.js';
+import { modelsHandlers } from './rpcModels.js';
+import { KEY_PLACES } from './models/keys.js';
 import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import type { LoginVault } from './logins.js';
@@ -165,14 +173,18 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
-import { moneyHandlers } from './rpcMoney.js';
+import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
+import { setupHandlers } from './rpcSetup.js';
 import { mailHandlers } from './rpcMail.js';
-import { calendarHandlers } from './rpcCalendar.js';
+import { shownHandlers } from './rpcShown.js';
+import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
-import type { WebBrowser } from './webBrowser.js';
+import type { WebBrowsers } from './webBrowsers.js';
+import type { AgentDownloads } from './agentDownloads.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -235,6 +247,8 @@ import type { PhoneRelay, TelegramApprovals } from './relay/index.js';
 import { SharedHttpError, SharedOffline } from './sync/client.js';
 import { SharingError, type SharedSync } from './sync/engine.js';
 import type { LocalModels } from './llama/index.js';
+import type { LocalPullsView } from '@harness/core';
+import { isLibraryModel } from './llama/pulls.js';
 
 /**
  * Method dispatch.
@@ -254,6 +268,8 @@ export interface RpcDeps {
    * a tool call.
    */
   relayPlanTimeoutMs?: number;
+  /** How Lobstack Code reaches GitHub and the package lists. Absent: the real one. */
+  webFetch?: typeof fetch;
   /**
    * How long a channel's pick waits for the lead's light model
    * (channelPick.ts). Absent: its default. 0 skips the model -- the lead
@@ -282,7 +298,9 @@ export interface RpcDeps {
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
   /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
-  webBrowser?: WebBrowser;
+  webBrowser?: WebBrowsers;
+  /** Files agents want to download, waiting for the person (agentDownloads.ts). */
+  agentDownloads?: AgentDownloads;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
@@ -297,6 +315,16 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
   computer?: import('./computer/index.js').ComputerDriver | null;
+  /** What this computer is running and where its space went (computer/load.ts). */
+  machineWatch?: import('./computer/load.js').MachineWatch;
+  /** Pages, and which printers agents may ask to use (print.ts, printAgents.ts). */
+  printing?: import('./printAgents.js').Printing;
+  /** What LobstackOS calls this computer. */
+  names?: { name: string | null; set(name: string): void };
+  /** Agents and the battery (energy.ts). */
+  energy?: import('./energy.js').Energy;
+  /** Copies of the person's files and agents (backup.ts). */
+  backups?: import('./backup.js').Backups;
   /** The person's own wallet and the freeze switch (payments/mine.ts). */
   money?: import('./payments/mine.js').MyMoney;
   /** The Privacy Report's switch (privacy.ts). */
@@ -305,8 +333,22 @@ export interface RpcDeps {
   storeRatings?: import('./storeRatings.js').StoreRatings;
   /** The lock screen. Absent on a daemon without one. */
   lock?: import('./lock.js').ScreenLock;
+  /** Every agent on this computer, paused or not. */
+  /** What money is worth today (rates.ts). */
+  rates?: import('./rates.js').Rates;
+  agentPause?: import('./pause.js').AgentPause;
+  /** First setup, a model for this computer, and moving things in from another one (rpcSetup.ts). */
+  setup?: import('./rpcSetup.js').SetupFile;
+  modelGetter?: import('./llama/models.js').ModelGetter;
+  moveIn?: import('./moveIn.js').MoveIn;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
+  /** Mail rules and what agents write into the box (mail/desk.ts). */
+  mailDesk?: import('./mail/desk.js').MailDesk;
+  /** Jobs the person showed once (shown.ts). */
+  shown?: import('./shown.js').ShownJobs;
+  /** Meeting Notes (calendar/notes.ts). */
+  meetingNotes?: import('./calendar/notes.js').MeetingNotesDesk;
   calendar?: import('./calendar/service.js').CalendarStore;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
@@ -460,6 +502,16 @@ function billToOrRefuse(raw: unknown): string | null {
 
 function callerName(deps: RpcDeps): string | null {
   return deps.caller?.name ?? null;
+}
+
+const libraryModel = (name: unknown): string => {
+  if (!isLibraryModel(name)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t a model from the library.');
+  return name;
+};
+async function pullsView(deps: RpcDeps, ask: readonly unknown[]): Promise<LocalPullsView> {
+  const pulls = localModelsOf(deps).pulls;
+  const names = ask.filter(isLibraryModel).slice(0, 40);
+  return { pulls: pulls.list(), sizes: Object.fromEntries(await Promise.all(names.map(async (n) => [n, await pulls.size(n)] as const))) };
 }
 
 function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove people.'): void {
@@ -678,6 +730,20 @@ function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
   return bot;
 }
 
+/** Money leaves only for the person at this computer: their PIN, or the computer's own check, when a PIN is set. Phones have their own keys. */
+async function payerIsHere(p: MethodParams['approval.decide'], deps: RpcDeps): Promise<void> {
+  if (!deps.lock?.hasPin || (deps.caller !== undefined && deps.caller.kind !== 'owner')) return;
+  if (deps.store.approvals.get(p.approvalId)?.kind !== 'payment') return;
+  if (p.device && deps.computer?.deviceCheck) {
+    if (await deps.computer.checkPerson('Approve a payment').catch(() => false)) return;
+    throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, `${deps.computer.deviceCheck} didn’t recognize you. Use your PIN`);
+  }
+  const tried = await deps.lock.tryPin(String(p.pin ?? ''));
+  if (tried.ok) return;
+  if (tried.reason === 'wait') throw new ProtocolError(ErrorCodes.CONFLICT, `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds. Nothing was paid`);
+  throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, 'That PIN isn’t right. Nothing was paid');
+}
+
 export const handlers: HandlerMap = {
   'system.bootstrap': (p, deps) => {
     rememberPersonZone(p?.timeZone);
@@ -692,8 +758,20 @@ export const handlers: HandlerMap = {
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */
   ...historyHandlers,
+  /* What pays for the agents, and which model each uses: see rpcModels.ts and models/. */
+  ...modelsHandlers({
+    forget: async (deps, vendor) => void (await handlers['provider.forgetKey']({ vendor }, deps)),
+    replaced: async (deps, plan) => {
+      const settings = readProviderSettings(deps.config.providerFile);
+      const vendor = KEY_PLACES[plan as keyof typeof KEY_PLACES]?.vendor;
+      if (!vendor || deps.runtime.engine !== 'byok' || settings.byok.vendor !== vendor) return;
+      refuseWhileBusy(deps);
+      await swapEngine(deps, await resolveProvider(settings, deps.vault, deps.config.engineOverride));
+    },
+  }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
+  ...planHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -717,20 +795,26 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  ...fileWorkHandlers,
   /* Wi-Fi, sound, power and the lock screen, owner only. See rpcComputer.ts. */
   ...computerHandlers,
   /* The person's own wallet, owner only. See rpcMoney.ts. */
   ...moneyHandlers,
   /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
   ...reportHandlers,
+  ...setupHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
+  ...shownHandlers,
   ...calendarHandlers,
+  ...notesHandlers,
   ...webHandlers,
   ...codeHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...spaceHandlers,
+  ...printHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
@@ -753,7 +837,7 @@ export const handlers: HandlerMap = {
     return bot;
   },
 
-  'bot.update': (p, deps) => {
+  'bot.update': async (p, deps) => {
     // Now that the column is actually written, a stale id would surface as a
     // raw foreign-key error; say what happened instead.
     if (p.patch.repoId && !deps.store.repos.get(p.patch.repoId)) {
@@ -788,7 +872,11 @@ export const handlers: HandlerMap = {
       }
       patch.learningBudgetUsd = Math.round(usd * 100) / 100;
     }
+    if (patch.access !== undefined) patch.access = cleanAccess(patch.access, cleanAccess(deps.store.bots.require(p.botId).access));
+    if (patch.paused !== undefined) patch.paused = patch.paused === true;
     const bot = deps.store.bots.update(p.botId, patch);
+    /* Paused is stopped: what it was doing ends too. */
+    if (patch.paused) for (const run of deps.store.runs.active()) if (run.botId === bot.id) await deps.orchestrator.interrupt(run.id).catch(() => undefined);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
@@ -1067,11 +1155,17 @@ export const handlers: HandlerMap = {
         'That agent is not a member of this channel.',
       );
     }
+    /* The workspace it is started in, checked before there is a conversation. Only the owner has any. */
+    const space = p.spaceId !== undefined && (deps.caller === undefined || deps.caller.kind === 'owner') ? deps.store.spaces.get(String(p.spaceId)) : undefined;
+    if (space && (space.closedAt || (space.botIds && !space.botIds.includes(p.botId)))) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, space.closedAt ? `The ${space.name} workspace is closed.` : `That agent isn’t in the ${space.name} workspace.`);
+    }
     const thread = deps.store.threads.create({
       channelId: p.channelId,
       botId: p.botId,
       ...(p.title ? { title: p.title } : {}),
     });
+    if (space && deps.store.spaces.put(thread.id, space.id)) deps.bus.emit('spaces.updated', {});
     deps.bus.emit('thread.updated', { thread });
     return thread;
   },
@@ -1544,11 +1638,16 @@ export const handlers: HandlerMap = {
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
   'run.undo': async (p, deps) => {
-    const result = await deps.orchestrator.undoRun(p.runId);
+    const result = await deps.orchestrator.undoRun(p.runId, {
+      only: p.paths,
+      toss: (path) => new Trash(join(deps.config.dataDir, 'trash')).put(path),
+    });
     // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
     deps.nexShare?.undone(p.runId);
     return result;
   },
+
+  'run.redo': (p, deps) => deps.orchestrator.redoRun(p.runId),
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
@@ -1560,6 +1659,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    if (p.decision !== 'deny') await payerIsHere(p, deps);
     /* The answer -- a yes, a no, a reason -- is recorded as feedback in `decideApproval` itself, so the phone's answers count too. */
     await deps.orchestrator.decideApproval(
       p.approvalId,
@@ -1568,6 +1668,7 @@ export const handlers: HandlerMap = {
       deps.caller,
       undefined,
       p.choice === 'turn_on' ? 'turn_on' : null,
+      p.edited && typeof p.edited === 'object' ? { ...(p.edited.subject !== undefined ? { subject: p.edited.subject } : {}), ...(p.edited.body !== undefined ? { body: p.edited.body } : {}) } : null,
     );
     return { ok: true };
   },
@@ -3025,6 +3126,22 @@ export const handlers: HandlerMap = {
     requireAdmin(deps, 'Only an admin can stop the local model.');
     return localModelsOf(deps).turnOff();
   },
+  'local.pulls': async (p, deps) => pullsView(deps, Array.isArray(p.sizes) ? p.sizes : []),
+  'local.pull': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can get a model for this computer.');
+    localModelsOf(deps).pulls.start(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.pullStop': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can stop getting a model.');
+    localModelsOf(deps).pulls.stop(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.remove': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can take a model off this computer.');
+    await localModelsOf(deps).pulls.remove(libraryModel(p.model)).catch(badRequest);
+    return pullsView(deps, []);
+  },
 
   'provider.set': async (p, deps) => {
     // The engine and its key belong to the install, and every person's runs
@@ -3503,7 +3620,7 @@ export const handlers: HandlerMap = {
   'wallet.create': async (p, deps) => {
     requireAdmin(deps, 'Only an admin can give an agent a wallet.');
     const payments = paymentsFor(deps);
-    if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Turn on Payments in Settings → Labs first.');
+    if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Agent payments are off. Turn them on in Settings, under Advanced.');
     try {
       await payments.create(p.botId);
     } catch (err) {
@@ -3516,7 +3633,10 @@ export const handlers: HandlerMap = {
     requireAdmin(deps, 'Only an admin can change what an agent may spend.');
     const payments = paymentsFor(deps);
     if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent has no wallet yet.');
-    payments.setRules(p.botId, cleanSpendingRules(p.rules));
+    const next = cleanSpendingRules(p.rules);
+    const was = payments.wallet(p.botId)!.rules;
+    if (looserSpending(was, next)) await pinFor(deps, p.pin, 'Nothing changed');
+    payments.setRules(p.botId, next);
     return payments.view(p.botId);
   },
 
@@ -3528,7 +3648,7 @@ export const handlers: HandlerMap = {
 
 /** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
 function paymentsFor(deps: RpcDeps): PaymentService {
-  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
+  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true, (usd, except) => deps.money?.overDay(usd, except) ?? null);
 }
 
 /** The provider panel's data, assembled from settings + vault + live engine. */

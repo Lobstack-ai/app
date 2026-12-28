@@ -237,6 +237,7 @@ class AstacSession implements RuntimeSession {
           said.push(`It stopped: ${at.problem.msg}${at.problem.line ? ` (line ${at.problem.line})` : ''}`);
           break;
         }
+        await this.spec.hold?.();
         if (at.state === 'do') at = await did(await hands.do(at.want, at.permanent));
         else at = await this.answerAsk(at, program, tell, did, hands, askInstall);
       }
@@ -366,6 +367,7 @@ class AstacSession implements RuntimeSession {
       model: this.spec.astac!.model(),
       mcpServers: [],
       localTools: [],
+      ...(this.spec.hold ? { hold: this.spec.hold } : {}),
       ...(this.spec.clientTag ? { clientTag: this.spec.clientTag } : {}),
       ...(this.spec.runId ? { runId: this.spec.runId } : {}),
       ...(this.spec.teamId ? { teamId: this.spec.teamId } : {}),

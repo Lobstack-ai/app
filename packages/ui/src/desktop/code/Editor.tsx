@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { paint, monaco as M } from './monaco.js';
+import { p } from '../p.js';
+import { lineHeight, type Look } from './look.js';
 import type { CodeSession, Doc } from './session.js';
 
 /** Monaco itself. Loaded on its own, the first time a file opens (CodeIde.tsx). */
@@ -7,19 +9,20 @@ import type { CodeSession, Doc } from './session.js';
 type Code = ReturnType<typeof M.editor.create>;
 export type EditorHandle = Code;
 
+/** The colors are the design's: read from its own classes, so they follow the theme. */
+const INKS = { word: p('lk'), text: p('ls'), type: p('lt'), inside: p('li'), money: p('lm'), number: p('ln2'), comment: p('lc'), permanent: p('lbang') };
+
 const OPTIONS: Parameters<typeof M.editor.create>[1] = {
   theme: 'lobstack',
   automaticLayout: true,
-  fontSize: 13,
-  lineHeight: 21,
   fontLigatures: false,
-  minimap: { enabled: true, renderCharacters: false, showSlider: 'mouseover' },
   scrollBeyondLastLine: true,
   smoothScrolling: false,
-  padding: { top: 8 },
-  renderLineHighlight: 'line',
+  padding: { top: 12 },
+  lineDecorationsWidth: 6,
+  renderLineHighlight: 'none',
   bracketPairColorization: { enabled: false },
-  guides: { indentation: true, bracketPairs: false },
+  guides: { indentation: false, bracketPairs: false },
   // Right-click opens the design's own menu (CodeIde.tsx).
   contextmenu: false,
   fixedOverflowWidgets: true,
@@ -47,48 +50,69 @@ function over(): HTMLElement {
 }
 
 /** The editor follows the design's colors, and the theme when it changes. */
-function usePaint(host: { current: HTMLElement | null }): void {
+function usePaint(host: { current: HTMLElement | null }, theme: string): void {
   useEffect(() => {
     const el = host.current;
     if (!el) return undefined;
-    const again = (): void => paint(el);
+    const again = (): void => paint(el, INKS);
+    // After the window has taken on its new look.
+    const soon = requestAnimationFrame(again);
     const watch = new MutationObserver(() => requestAnimationFrame(again));
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
     const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     mq?.addEventListener?.('change', again);
     return () => {
+      cancelAnimationFrame(soon);
       watch.disconnect();
       mq?.removeEventListener?.('change', again);
     };
-  }, [host]);
+  }, [host, theme]);
 }
 const mono = (el: HTMLElement): string => getComputedStyle(el).getPropertyValue('--mono').trim() || 'monospace';
 
-export function CodeEditor({ session, doc, onReady, onCursor, onMenu }: { session: CodeSession; doc: Doc; onReady: (e: Code | null) => void; onCursor: (at: { line: number; col: number; picked: number }) => void; onMenu: (x: number, y: number) => void }): JSX.Element {
+const shape = (l: Look): Parameters<Code['updateOptions']>[0] => ({ fontSize: l.fs, lineHeight: lineHeight(l), minimap: { enabled: l.mini, renderCharacters: false, showSlider: 'mouseover', size: 'proportional' } });
+
+export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCursor, onMenu, onGutter }: { session: CodeSession; doc: Doc; look: Look; /** The second half of a split. */ readOnly?: boolean; onReady?: (e: Code | null) => void; onCursor?: (at: { line: number; col: number; picked: number }) => void; onMenu?: (x: number, y: number) => void; /** A line's number was pressed. */ onGutter?: () => void }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState<Code | null>(null);
   const cursor = useRef(onCursor);
   cursor.current = onCursor;
-  usePaint(host);
+  usePaint(host, look.theme);
+  const gutter = useRef(onGutter);
+  gutter.current = onGutter;
 
   useEffect(() => {
     const el = host.current!;
-    paint(el);
-    const e = M.editor.create(el, { ...OPTIONS, model: null, fontFamily: mono(el), ariaLabel: 'Code editor', overflowWidgetsDomNode: over() });
+    paint(el, INKS);
+    const e = M.editor.create(el, { ...OPTIONS, ...shape(look), readOnly, model: null, fontFamily: mono(el), ariaLabel: 'Code editor', overflowWidgetsDomNode: over() });
     const say = (): void => {
       const s = e.getSelection();
       const m = e.getModel();
-      if (s && m) cursor.current({ line: s.positionLineNumber, col: s.positionColumn, picked: s.isEmpty() ? 0 : m.getValueInRange(s).length });
+      if (s && m) cursor.current?.({ line: s.positionLineNumber, col: s.positionColumn, picked: s.isEmpty() ? 0 : m.getValueInRange(s).length });
     };
-    const subs = [e.onDidChangeCursorSelection(say), e.onDidChangeModel(say)];
+    const subs = [e.onDidChangeCursorSelection(say), e.onDidChangeModel(say), e.onMouseDown((x) => x.target.type === M.editor.MouseTargetType.GUTTER_LINE_NUMBERS && gutter.current?.())];
     setCode(e);
-    onReady(e);
+    onReady?.(e);
     return () => {
       subs.forEach((s) => s.dispose());
-      onReady(null);
+      onReady?.(null);
       e.dispose();
     };
   }, []);
+
+  useEffect(() => code?.updateOptions(shape(look)), [code, look]);
+  useEffect(() => {
+    doc.model?.updateOptions({ tabSize: look.tab, indentSize: look.tab });
+  }, [doc.model, look.tab]);
+
+  /* Where Debug is stopped. */
+  const paused = session.bench.paused?.path === doc.path ? session.bench.paused.line : null;
+  useEffect(() => {
+    if (!code || paused === null) return undefined;
+    const marks = code.createDecorationsCollection([{ range: new M.Range(paused, 1, paused, 1), options: { isWholeLine: true, className: 'os-here', lineNumberClassName: 'os-here-n' } }]);
+    code.revealLineInCenter(paused);
+    return () => marks.clear();
+  }, [code, paused, doc.model]);
 
   /* One editor, a model for each file: each keeps its own undo, and where it was scrolled to. */
   const last = useRef<Doc | null>(null);
@@ -96,19 +120,20 @@ export function CodeEditor({ session, doc, onReady, onCursor, onMenu }: { sessio
     if (!code) return undefined;
     if (code.getModel() !== doc.model) {
       code.setModel(doc.model);
-      if (doc.view) code.restoreViewState(doc.view);
-      last.current = doc;
+      if (doc.view && !readOnly) code.restoreViewState(doc.view);
+      last.current = readOnly ? null : doc;
+      if (readOnly) return undefined;
       const at = document.activeElement;
       if (!at || at === document.body || at.closest('.p-lmain, .p-itree, .p-ipal, .p-vtabs')) code.focus();
     }
     return () => {
       if (last.current?.model && !last.current.model.isDisposed()) last.current.view = code.saveViewState();
     };
-  }, [code, doc, doc.model]);
+  }, [code, doc, doc.model, readOnly]);
 
   const { reveal } = session;
   useEffect(() => {
-    if (!code || !reveal || reveal.path !== doc.path) return;
+    if (!code || readOnly || !reveal || reveal.path !== doc.path) return;
     const line = Math.min(reveal.line, code.getModel()?.getLineCount() ?? 1);
     code.setSelection({ startLineNumber: line, startColumn: reveal.col, endLineNumber: line, endColumn: reveal.col + reveal.length });
     code.revealLineInCenter(line);
@@ -119,7 +144,7 @@ export function CodeEditor({ session, doc, onReady, onCursor, onMenu }: { sessio
     // The menu is about what was pressed: the cursor goes there, unless it was on the words already picked.
     const to = code?.getTargetAtClientPoint(x, y)?.position;
     if (to && !code?.getSelection()?.containsPosition(to)) code?.setPosition(to);
-    onMenu(x, y);
+    onMenu?.(x, y);
   };
   return (
     <div
@@ -131,45 +156,4 @@ export function CodeEditor({ session, doc, onReady, onCursor, onMenu }: { sessio
       }}
     />
   );
-}
-
-/** A file against itself as it was in the last commit: side by side where there is room, one above the other where there isn't. The file's own side can be edited here too. */
-export function CodeDiff({ session, path, before, language }: { session: CodeSession; path: string; before: string; language: string }): JSX.Element {
-  const host = useRef<HTMLDivElement>(null);
-  const doc = session.docs.get(path);
-  usePaint(host);
-  useEffect(() => {
-    const el = host.current!;
-    paint(el);
-    const was = M.editor.createModel(before, language);
-    was.updateOptions({ bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false } });
-    const now = doc?.model ?? M.editor.createModel('', language);
-    const e = M.editor.createDiffEditor(el, {
-      theme: 'lobstack',
-      automaticLayout: true,
-      fontSize: 13,
-      lineHeight: 21,
-      fontFamily: mono(el),
-      renderSideBySide: true,
-      useInlineViewWhenSpaceIsLimited: true,
-      renderSideBySideInlineBreakpoint: 720,
-      originalEditable: false,
-      minimap: { enabled: false },
-      hideUnchangedRegions: { enabled: true },
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
-      contextmenu: false,
-      fixedOverflowWidgets: true,
-      overflowWidgetsDomNode: over(),
-    });
-    e.setModel({ original: was, modified: now });
-    return () => {
-      e.dispose();
-      // The worker may still be comparing these two. Taken away under it, Monaco throws.
-      setTimeout(() => {
-        was.dispose();
-        if (now !== doc?.model) now.dispose();
-      }, 5000);
-    };
-  }, [path, before, language, doc?.model]);
-  return <div ref={host} className="os-monaco" />;
 }

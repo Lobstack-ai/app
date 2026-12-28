@@ -176,6 +176,12 @@ export function cleanSpendingRules(raw: unknown): SpendingRules {
   };
 }
 
+/** Whether these rules let an agent spend more, more at once, more alone, or to more people than the ones before. */
+export function looserSpending(was: SpendingRules, next: SpendingRules): boolean {
+  if (next.perPaymentUsd > was.perPaymentUsd || next.dailyUsd > was.dailyUsd || next.autoApproveUsd > was.autoApproveUsd || next.unattendedDailyUsd > was.unattendedDailyUsd) return true;
+  return was.allowedPayees.length > 0 && (next.allowedPayees.length === 0 || next.allowedPayees.some((p) => !was.allowedPayees.includes(p)));
+}
+
 /** `0xAbC…` to lower case, `https://API.example.com/x` to `api.example.com`; null if neither. */
 export function normalisePayee(raw: string): string | null {
   const s = raw.trim();
@@ -196,6 +202,8 @@ export interface SpendRequest {
   host?: string | null;
   network: string;
   unattended: boolean;
+  /** False: the person never said yes to paying them, or not this much. It asks, whatever the limits are. Absent: not asked about. */
+  known?: boolean;
 }
 
 export interface SpentSoFar {
@@ -238,6 +246,13 @@ export function evaluateSpend(rules: SpendingRules, req: SpendRequest, spent: Sp
     const ok = rules.allowedPayees.some((p) => p === to || (host !== null && (host === p || host.endsWith(`.${p}`))));
     if (!ok) return { verdict: 'refuse', why: `${host ?? to} is not on this agent's list of payees.` };
   }
+  /* PAYING SOMEONE NEW ALWAYS ASKS (Brandon, 2026-12-24): auto approve is for people and services the person approved before. */
+  if (req.known === false) {
+    const who = req.host ?? req.payTo;
+    return req.unattended
+      ? { verdict: 'refuse', why: `${who} is new, so the person approves it first, and nobody is watching this run.` }
+      : { verdict: 'ask', why: `${who} is new, or asks for more than before, so it needs a yes.` };
+  }
   if (req.unattended) {
     if (rules.unattendedDailyUsd <= 0) return { verdict: 'refuse', why: 'Scheduled runs of this agent may not pay. The person can allow it in the agent’s Wallet settings.' };
     if (amount > rules.autoApproveUsd) {
@@ -251,7 +266,7 @@ export function evaluateSpend(rules: SpendingRules, req: SpendRequest, spent: Sp
   if (amount <= rules.autoApproveUsd) {
     return { verdict: 'allow', why: `At or under ${usd(rules.autoApproveUsd)}, which goes ahead without asking.` };
   }
-  return { verdict: 'ask', why: `Over ${usd(rules.autoApproveUsd)}, so the person approves it.` };
+  return { verdict: 'ask', why: `Over ${usd(rules.autoApproveUsd)}, so it needs a yes.` };
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,6 +304,8 @@ export interface PaymentPlanDetail {
   gasLimit?: string;
   /** The wallet nonce a transfer was signed with, written when it is sent: how one that can never land is told from one still on its way. */
   nonce?: number;
+  /** What the agent said it is for, on one line. Its words, never a reason to pay. */
+  why?: string;
   /** For x402: the resource and what the seller said it is. */
   resource?: { url: string; description?: string };
   /**

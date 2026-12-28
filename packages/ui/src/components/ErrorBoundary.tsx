@@ -1,7 +1,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
-import { LobstackMark } from './LobstackMark.js';
+import { Recovery } from '../desktop/shell/Starting.js';
 import { CornerButtons } from './TitleBar.js';
 import { bootDetails, windowSystem } from '../lib/bootDetails.js';
 import { copyText } from '../lib/clipboard.js';
@@ -40,10 +40,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 /**
  * The screen instead of the app. Exported for its test.
  *
- * The same shape as a start that failed (BootFailure.tsx, approved design
- * 2026-12-15): what happened, that nothing is lost, the way out (Reload),
- * Copy details -- the error and where it happened, cleaned like a report --
- * and "Still stuck? Send a report".
+ * The same screen as a start that failed (BootFailure.tsx): what happened,
+ * that nothing is lost, and the ways out.
  */
 export function Broken({ error, componentStack }: { error: Error; componentStack: string }): JSX.Element {
   const [report, setReport] = useState<ReportContext | null>(null);
@@ -54,46 +52,38 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
   const message = `${error.name}: ${error.message}`;
 
   return (
-    <div className="app app--booting">
-      <CornerButtons />
-      <div className="boot boot--failed">
-        <LobstackMark size={64} className="boot__resting" />
-        <div className="boot__words">
-          <h1 className="boot__title">Something on this screen stopped working</h1>
-          <p className="boot__lead">Your agents and conversations are safe. Reloading the window usually fixes this.</p>
-        </div>
-        <div className="boot__actions">
-          <button type="button" className="btn btn--primary btn--tall" onClick={() => globalThis.location?.reload()}>
-            Reload
-          </button>
-          <button
-            type="button"
-            className="btn btn--tall"
-            onClick={() =>
-              void copyText(
-                bootDetails({
-                  title: 'Something on this screen stopped working',
-                  what: message,
-                  version: uiPackage.version,
-                  system: windowSystem(),
-                  output: stack,
-                  outputLabel: 'Where it happened',
-                }),
-              ).then(setCopied)
-            }
-          >
-            {copied ? 'Copied' : 'Copy details'}
-          </button>
-        </div>
-        <button
-          type="button"
-          className="linkish boot__report"
-          onClick={() => setReport({ kind: 'screen', what: 'The window stopped working', message, stack: stack || null })}
-        >
-          Still stuck? Send a report
-        </button>
-      </div>
+    <Recovery
+      title="Something on this screen stopped working"
+      line="Loading it again usually fixes this"
+      safe={[
+        ['check', 'Your files, agents and receipts are safe'],
+        ['check', 'Agents keep working'],
+        ['lock', 'What went wrong stays here unless you send it'],
+      ]}
+      ways={[
+        { name: 'Load It Again', note: 'What you were typing may be gone. Nothing else is', i: 'restart', run: () => globalThis.location?.reload() },
+        {
+          name: copied ? 'Copied' : 'Copy What Happened',
+          note: 'For somebody who can help. No keys or email',
+          i: 'copy',
+          run: () =>
+            void copyText(
+              bootDetails({
+                title: 'Something on this screen stopped working',
+                what: message,
+                version: uiPackage.version,
+                system: windowSystem(),
+                output: stack,
+                outputLabel: 'Where it happened',
+              }),
+            ).then(setCopied),
+        },
+        { name: 'Send a Report', note: 'You read it first, and nothing goes until you press Send', i: 'flag', run: () => setReport({ kind: 'screen', what: 'The window stopped working', message, stack: stack || null }) },
+      ]}
+      foot={<span>If it happens again, send a report</span>}
+      corner={<CornerButtons />}
+    >
       {report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null}
-    </div>
+    </Recovery>
   );
 }

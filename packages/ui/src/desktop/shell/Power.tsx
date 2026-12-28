@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { PowerAction } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -6,20 +6,18 @@ import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { isDesktopShell, windowAction } from '../../lib/platform.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
-import { jobsNow, useOverview } from '../agentsNow.js';
-import { lockNow, powerLater, powerNow, useLock, useMachine, usePowerLater } from '../machine.js';
+import { doing, jobsNow, useOverview } from '../agentsNow.js';
+import { lockNow, powerLater, useLock, useMachine, usePowerLater } from '../machine.js';
 import type { Glyph } from '../glyphs.js';
 import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
+import { DrawnLogo } from './Starting.js';
 
 /** The power button's menu. Each choice says what it means for your agents. */
 
-const RESTART = 'M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5';
 const VERB: Record<PowerAction, string> = { sleep: 'Sleep', restart: 'Restart', shutdown: 'Shut Down' };
 const SOON: Record<PowerAction, string> = { sleep: 'Sleeps', restart: 'Restarts', shutdown: 'Shuts down' };
 
-/** Where these go: `stage()` is the lock screen's own while it is up. */
-const over = stage;
 
 let ask: ((action: PowerAction) => void) | null = null;
 
@@ -38,13 +36,14 @@ export function PowerMenu({ at, locked = false, onClose }: { at: DOMRect; locked
     return () => globalThis.removeEventListener('pointerdown', away, true);
   }, [onClose]);
 
-  const rows: Array<{ name: string; note: string; i?: Glyph; d?: string; run: () => void }> = [
+  const rows: Array<{ name: string; note: string; i?: Glyph; run: () => void }> = [
     ...(!locked && lock ? [{ name: 'Lock', note: 'Agents keep working', i: 'lock' as const, run: () => void lockNow(actions) }] : []),
     ...(able
       ? [
+          { name: 'Turn Off the Screen', note: 'Agents keep working', i: 'scr' as const, run: () => void goDark(actions, 'screen') },
           { name: 'Sleep', note: 'Agents pause until you’re back', i: 'moon' as const, run: () => ask?.('sleep') },
-          { name: 'Restart', note: 'The whole computer', d: RESTART, run: () => ask?.('restart') },
-          { name: 'Shut Down', note: 'The whole computer', i: 'power' as const, run: () => ask?.('shutdown') },
+          { name: 'Restart', note: 'Agents stop until it’s back', i: 'restart' as const, run: () => ask?.('restart') },
+          { name: 'Shut Down', note: 'Agents stop until you turn it on', i: 'power' as const, run: () => ask?.('shutdown') },
         ]
       : []),
     ...(isDesktopShell() && !locked
@@ -84,7 +83,7 @@ export function PowerMenu({ at, locked = false, onClose }: { at: DOMRect; locked
             r.run();
           }}
         >
-          <G {...(r.i ? { i: r.i } : {})} {...(r.d ? { d: r.d } : {})} s={18} />
+          <G {...(r.i ? { i: r.i } : {})} s={18} />
           <span className={p('two grow')}>
             <span>{r.name}</span>
             <small className={p('muted')}>{r.note}</small>
@@ -92,7 +91,7 @@ export function PowerMenu({ at, locked = false, onClose }: { at: DOMRect; locked
         </button>
       ))}
     </div>,
-    over(),
+    stage(),
   );
 }
 
@@ -109,7 +108,7 @@ export function PowerAsk(): JSX.Element {
   /* "When they finish": the last one has. */
   const idle = overview !== null && working.length === 0;
   useEffect(() => {
-    if (later && idle) void powerNow(actions, later);
+    if (later && idle) void goPower(actions, later);
   }, [later, idle, actions]);
   return (
     <>
@@ -119,7 +118,7 @@ export function PowerAsk(): JSX.Element {
           <span>
             {SOON[later]} when {busy.length === 1 ? `${busy[0]!.name} finishes` : 'your agents finish'}
           </span>
-          <Btn kind="sm" onClick={() => void powerNow(actions, later)}>
+          <Btn kind="sm" onClick={() => void goPower(actions, later)}>
             Do It Now
           </Btn>
           <Btn kind="sm ghost" onClick={() => powerLater(null)}>
@@ -141,7 +140,7 @@ export function PowerQuestion({ busy, count }: { /** Empty on the lock screen, w
   const [on, setOn] = useState<PowerAction | null>(null);
   useEffect(() => {
     const mine = (action: PowerAction): void => {
-      if (action === 'sleep' && count === 0) void powerNow(actions, 'sleep');
+      if (action === 'sleep' && count === 0) void goPower(actions, 'sleep');
       else setOn(action);
     };
     ask = mine;
@@ -161,7 +160,7 @@ export function PowerQuestion({ busy, count }: { /** Empty on the lock screen, w
   const title = count > 0 ? (count === 1 ? '1 agent is still working' : `${count} agents are still working`) : `${VERB[on]} this computer?`;
   const go = (): void => {
     setOn(null);
-    void powerNow(actions, on);
+    void goPower(actions, on);
   };
   const close = 'Your other programs close too, so save what you have open in them first';
   return createPortal(
@@ -206,6 +205,101 @@ export function PowerQuestion({ busy, count }: { /** Empty on the lock screen, w
         </div>
       </div>
     </div>,
-    over(),
+    stage(),
+  );
+}
+
+/* ---- the screens while it happens ---- */
+
+type Dark = { why: 'sleep' | 'screen' | 'off'; working: number } | { why: 'restart' | 'shutdown'; working: number };
+let dark: Dark | null = null;
+const heard = new Set<() => void>();
+export const showDark = (d: Dark | null): void => {
+  dark = d;
+  heard.forEach((h) => h());
+};
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const running = (actions: ReturnType<typeof useActions>): number => {
+  const s = actions.store.getSnapshot();
+  return s.bots.filter((b) => !b.archived && doing(s, b).dot === 'working').length;
+};
+
+/** Asleep, or only the screen off: dark, and locked by the time somebody is back. */
+export async function goDark(actions: ReturnType<typeof useActions>, why: 'sleep' | 'screen'): Promise<void> {
+  showDark({ why, working: running(actions) });
+  await lockNow(actions);
+  try {
+    if (why === 'sleep') await actions.transport.request('machine.power', { action: 'sleep' });
+    else await actions.transport.request('machine.screenOff', {});
+  } catch (err) {
+    showDark(null);
+    actions.store.toast('warn', err instanceof Error ? err.message : String(err));
+  }
+}
+async function goPower(actions: ReturnType<typeof useActions>, action: PowerAction): Promise<void> {
+  powerLater(null);
+  if (action === 'sleep') return goDark(actions, 'sleep');
+  const working = running(actions);
+  showDark({ why: action, working });
+  await wait(1_500);
+  try {
+    await actions.transport.request('machine.power', { action });
+    showDark({ why: 'off', working });
+  } catch (err) {
+    showDark(null);
+    actions.store.toast('warn', err instanceof Error ? err.message : String(err));
+  }
+  return undefined;
+}
+
+/** Over everything, the lock screen too. */
+export function PowerScreens(): JSX.Element | null {
+  const now = useSyncExternalStore(
+    (h) => {
+      heard.add(h);
+      return () => heard.delete(h);
+    },
+    () => dark,
+    () => null,
+  );
+  const wakes = now?.why === 'sleep' || now?.why === 'screen' || now?.why === 'off';
+  useEffect(() => {
+    if (!wakes) return undefined;
+    const since = Date.now();
+    const wake = (e: Event): void => {
+      if (Date.now() - since < 500 || (e.type === 'pointermove' && now?.why !== 'screen')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      showDark(null);
+    };
+    const kinds = ['keydown', 'pointerdown', 'pointermove'] as const;
+    for (const k of kinds) globalThis.addEventListener(k, wake, true);
+    return () => {
+      for (const k of kinds) globalThis.removeEventListener(k, wake, true);
+    };
+  }, [wakes, now?.why]);
+  if (!now) return null;
+  const n = now.working;
+  return (
+    <div className="lobos os-power">
+      {now.why === 'restart' || now.why === 'shutdown' ? (
+        <div id="pw-scr" className={p('boot stop')} role="status">
+          <DrawnLogo size={132} how="out" />
+          <div className={p('bt-f')}>
+            <span>{now.why === 'restart' ? 'Restarting' : 'Shutting Down'}</span>
+            <small>{n ? `${n} ${n === 1 ? 'agent' : 'agents'} stopped. What they did is in their receipts` : 'Everything is saved'}</small>
+          </div>
+        </div>
+      ) : (
+        <div id="pw-scr" className={p('black')} role="status">
+          {now.why === 'off' ? null : (
+            <>
+              <p className={p('pw-hint')}>{now.why === 'sleep' ? 'Asleep. Agents are paused' : `Screen off. ${n ? `${n} ${n === 1 ? 'agent keeps' : 'agents keep'} working` : 'The computer stays on'}`}</p>
+              <small className={p('pw-hint')}>Press any key to wake it</small>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

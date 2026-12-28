@@ -1088,7 +1088,7 @@ function GenericApprovalCard({
       <ApprovalHead
         botId={approval.botId}
         name={bot?.name}
-        ask={checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}
+        ask={checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : approval.kind === 'files' && approval.target.startsWith('save:') ? 'Wants to save a file on your computer' : KIND_ASK[approval.kind]}
         when={formatRelative(approval.createdAt)}
         grouped={grouped}
       />

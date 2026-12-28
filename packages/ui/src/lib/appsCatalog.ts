@@ -73,6 +73,9 @@ export interface AppsOpen {
   query?: string;
   page?: AppsPage | null;
   sheet?: AppsSheet | null;
+  /** LobstackOS: which of the Store's shelves to open on, and the listing on it. */
+  shelf?: string;
+  item?: string | null;
 }
 
 /** The old Skills page's tabs; both land on the Skills chip now. */

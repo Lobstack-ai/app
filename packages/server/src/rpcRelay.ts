@@ -14,9 +14,10 @@ type Handler<M extends MethodName> = (
   deps: RpcDeps,
 ) => Promise<MethodResults[M]> | MethodResults[M];
 
-type Methods = 'relay.continue' | 'relay.stop';
+type Methods = 'relay.continue' | 'relay.pause' | 'relay.stop';
 
 export const relayHandlers: { [M in Methods]: Handler<M> } = {
-  'relay.continue': (p, deps) => deps.dispatcher.continueRelay(p.messageId, Boolean(p.retry)),
+  'relay.continue': (p, deps) => deps.dispatcher.continueRelay(p.messageId, Boolean(p.retry), Boolean(p.skip)),
+  'relay.pause': (p, deps) => deps.dispatcher.pauseRelay(p.messageId),
   'relay.stop': (p, deps) => deps.dispatcher.stopRelay(p.messageId),
 };

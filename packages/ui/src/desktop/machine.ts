@@ -44,10 +44,10 @@ export function setLock(s: LockState | null): void {
   say();
 }
 
-export const useLock = (): LockState | null => useSyncExternalStore(hear, () => lock);
+export const useLock = (): LockState | null => useSyncExternalStore(hear, () => lock, () => lock);
 export function useMachine(): ComputerState | null {
   const actions = useActions();
-  const now = useSyncExternalStore(hear, () => machine);
+  const now = useSyncExternalStore(hear, () => machine, () => machine);
   useEffect(() => {
     if (!machine) void readMachine(actions);
   }, [actions]);
@@ -109,15 +109,6 @@ export async function lockNow(actions: Actions): Promise<void> {
   }
 }
 
-/** Sleep, restart or shut down, now. */
-export async function powerNow(actions: Actions, action: PowerAction): Promise<void> {
-  powerLater(null);
-  try {
-    await actions.transport.request('machine.power', { action });
-  } catch (err) {
-    actions.store.toast('warn', err instanceof Error ? err.message : String(err));
-  }
-}
 /** What happens when the agents finish. */
 export function powerLater(action: PowerAction | null): void {
   pending = action;

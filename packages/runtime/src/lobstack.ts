@@ -133,6 +133,8 @@ import {
   servedOutsideLimits,
   type RouteInfo,
   trimTrailing,
+  withEdits,
+  ROUTER_NAME,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -673,6 +675,7 @@ class LobstackSession implements RuntimeSession {
   private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.opts.maxToolRounds; round += 1) {
+        await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
 
@@ -735,6 +738,7 @@ class LobstackSession implements RuntimeSession {
     this.save();
     let text = '';
     try {
+      await this.spec.hold?.();
       const result = await this.callModel({ tools: false });
       if (this.cancelled) return this.finishEarly();
       text = result.text.trim();
@@ -819,6 +823,7 @@ class LobstackSession implements RuntimeSession {
     /* What the person approved, handed to the tool so it can refuse to do
        anything else. See `handler` on LocalToolSpec. */
     let shown: { detail: string } | undefined;
+    let edits: Record<string, string> | undefined;
 
     if (needsAsk) {
       /*
@@ -856,6 +861,7 @@ class LobstackSession implements RuntimeSession {
         server: remote?.server ?? null,
         toolCallId: call.id,
         args: parsed,
+        takesEdits: true,
       };
       // Written before it is emitted, and synchronously: a process killed
       // between the two would otherwise lose an approval the user can still see
@@ -877,9 +883,10 @@ class LobstackSession implements RuntimeSession {
         return;
       }
       shown = { detail: ask.detail };
+      edits = decision.decision === 'approve_once' ? decision.edits : undefined;
     }
 
-    await this.runCleared(call, name, local, remote, parsed, shown);
+    await this.runCleared(call, name, local, remote, withEdits(parsed, edits), edits ? undefined : shown);
   }
 
   /**
@@ -896,6 +903,14 @@ class LobstackSession implements RuntimeSession {
     parsed: unknown,
     shown: { detail: string } | undefined,
   ): Promise<void> {
+    try {
+      await this.spec.hold?.();
+    } catch {
+      /* Stopped while it waited: the model's transcript still needs an answer to its call. */
+      this.pushToolResult(call, 'Stopped before it ran.');
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'Stopped before it ran.', notRun: true });
+      return;
+    }
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
@@ -1085,7 +1100,8 @@ class LobstackSession implements RuntimeSession {
         this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
       } else {
         // The ask survived the restart, so what the person saw did too.
-        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
+        await this.runCleared(p.call, name, local, remote, withEdits(fresh.args, edits), edits ? undefined : { detail: p.ask.detail });
         this.flushToolImages();
       }
     }
@@ -1724,11 +1740,15 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     },
 
     async models(): Promise<ModelDescriptor[]> {
+      return (await this.offered!()) ?? MODEL_CATALOG;
+    },
+
+    async offered(): Promise<ModelDescriptor[] | null> {
       try {
         const res = await listModels();
-        if (!res.ok) return MODEL_CATALOG;
+        if (!res.ok) return null;
         const body = (await res.json()) as { data?: Partial<GatewayModel>[] };
-        if ((body.data ?? []).length === 0) return MODEL_CATALOG;
+        if ((body.data ?? []).length === 0) return null;
         // The Gateway is the authority on what it will accept; the local
         // catalogue is the authority on price. Anything it serves that we
         // cannot price is still offered, at zero, rather than hidden — an
@@ -1748,7 +1768,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             const isRouter = m.tier === ROUTER_TIER;
             return {
               id: m.id,
-              name: m.label ?? known?.name ?? m.id,
+              name: isRouter ? ROUTER_NAME : (m.label ?? known?.name ?? m.id),
               tier: TIER_MAP[m.tier ?? ''] ?? known?.tier ?? 'balanced',
               ...(isRouter ? { router: true as const } : {}),
               // The Gateway's price wins over ours for the same model. When
@@ -1762,7 +1782,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             };
           });
       } catch {
-        return MODEL_CATALOG;
+        return null;
       }
     },
 

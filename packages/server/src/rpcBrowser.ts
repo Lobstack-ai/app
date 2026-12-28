@@ -5,6 +5,9 @@
 import { ErrorCodes, ProtocolError, type KeyModifier, type LiveBrowserInput, type MethodName, type MethodParams, type MethodResults, type PagePoint } from '@harness/core';
 import { log } from './logger.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { LoginVault } from './logins.js';
+import { provePerson } from './rpcLogins.js';
+import { loginIsFor } from './webBrowsers.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
@@ -155,8 +158,34 @@ export function checkBrowserInput(raw: unknown): LiveBrowserInput {
   }
 }
 
-type Methods = Methods0 | 'browser.view' | 'browser.continueHelp' | 'browser.window' | 'browser.checkNotes' | 'browser.dismissCheckNote';
+type Methods = Methods0 | 'browser.field' | 'browser.fill' | 'browser.view' | 'browser.continueHelp' | 'browser.window' | 'browser.checkNotes' | 'browser.dismissCheckNote';
+/** Their own passwords, in an agent's browser they have taken over: only from the computer they are saved on. */
+function mine(deps: RpcDeps): LoginVault {
+  if (deps.caller !== undefined && deps.caller.kind !== 'owner') refuse('Saved logins are filled in only on the computer they are saved on.');
+  if (!deps.logins) refuse('Saved logins are not available on this daemon.');
+  return deps.logins;
+}
+
 export const browserHandlers: { [M in Methods]: Handler<M> } = {
+  'browser.field': async (p, deps) => {
+    const logins = mine(deps);
+    const at = await hub(deps).field(bot(deps, p.botId));
+    if (!at?.kind || !at.box) return { kind: null, asking: at?.asking === true };
+    return { kind: at.kind, box: at.box, logins: logins.list(deps.caller ?? null).filter((l) => loginIsFor(l, at.url)) };
+  },
+  /* The agent sees neither this call nor the password: it is typed for the person, while they hold the browser. */
+  'browser.fill': async (p, deps) => {
+    const logins = mine(deps);
+    const botId = bot(deps, p.botId);
+    const login = logins.list(deps.caller ?? null).find((l) => l.id === p.loginId);
+    if (!login) refuse('That login is not in your list.');
+    await provePerson(deps, p.pin);
+    const password = await logins.secret(login.id);
+    if (!password) refuse('That password can’t be read any more. Type it again in Passwords');
+    const out = await hub(deps).fill(botId, { site: login.site, includeSubdomains: login.includeSubdomains, username: login.username, password, submit: false, person: true });
+    if (out?.ok) logins.touch(login.id);
+    return { ok: out?.ok === true, text: out?.ok ? '' : 'That page has no log-in form for this login' };
+  },
   /* Human checks (humanCheck.ts): Continue on the card, and the notes unattended runs left. */
   'browser.continueHelp': (p, deps) => ({ ok: hub(deps).help.proceed(bot(deps, p.botId)) }),
   /* The person's "Open in a window" / "Keep it in the canvas" (browser session.ts `moveBrowser`). */

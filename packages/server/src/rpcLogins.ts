@@ -9,7 +9,7 @@ import { ErrorCodes, ProtocolError, type MethodName, type MethodParams, type Met
 import type { LoginVault } from './logins.js';
 import type { RpcDeps } from './rpc.js';
 
-type Methods = 'login.list' | 'login.save' | 'login.remove' | 'login.reveal' | 'login.requests' | 'login.submit' | 'login.skip';
+type Methods = 'login.list' | 'login.save' | 'login.remove' | 'login.deleted' | 'login.restore' | 'login.check' | 'login.reveal' | 'login.requests' | 'login.submit' | 'login.skip';
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
 function vaultOf(deps: RpcDeps): LoginVault {
@@ -22,11 +22,36 @@ const idOf = (v: unknown): string => {
   return v.trim();
 };
 
+/**
+ * Whoever is at the keyboard is the person: their PIN, when the lock screen
+ * has one. Good for a minute, so filling a form after looking a password up
+ * does not ask twice. Without a PIN there is nothing to prove with.
+ */
+const proved = new WeakMap<object, number>();
+export async function provePerson(deps: Pick<RpcDeps, 'lock' | 'caller'>, pin: unknown): Promise<void> {
+  const { lock } = deps;
+  if (!lock?.hasPin || (deps.caller !== undefined && deps.caller.kind !== 'owner')) return;
+  if (typeof pin !== 'string' || !pin) {
+    if (Date.now() - (proved.get(lock) ?? 0) < 60_000) return;
+    throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Type your PIN first');
+  }
+  const got = await lock.tryPin(pin);
+  if (got.ok) proved.set(lock, Date.now());
+  else throw new ProtocolError(ErrorCodes.FORBIDDEN, got.reason === 'wait' ? `Too many tries. Wait ${Math.ceil(got.waitMs / 1000)} seconds` : `That isn’t your PIN. ${got.left} ${got.left === 1 ? 'try' : 'tries'} left`);
+}
+
 export const loginHandlers: { [M in Methods]: Handler<M> } = {
   'login.list': (_p, deps) => vaultOf(deps).list(deps.caller ?? null),
   'login.save': (p, deps) => vaultOf(deps).save(deps.caller ?? null, p ?? { site: '', username: '' }),
-  'login.remove': async (p, deps) => ({ ok: await vaultOf(deps).remove(deps.caller ?? null, idOf(p?.id)) }),
-  'login.reveal': async (p, deps) => ({ password: await vaultOf(deps).reveal(deps.caller ?? null, idOf(p?.id)) }),
+  'login.remove': async (p, deps) => ({ ok: await vaultOf(deps).remove(deps.caller ?? null, idOf(p?.id), p?.keep === true) }),
+  'login.deleted': (_p, deps) => vaultOf(deps).deleted(deps.caller ?? null),
+  'login.restore': (p, deps) => vaultOf(deps).restore(deps.caller ?? null, idOf(p?.id)),
+  'login.check': (_p, deps) => vaultOf(deps).check(deps.caller ?? null),
+  'login.reveal': async (p, deps) => {
+    const id = idOf(p?.id);
+    await provePerson(deps, p?.pin);
+    return { password: await vaultOf(deps).reveal(deps.caller ?? null, id) };
+  },
   'login.requests': (_p, deps) => deps.logins?.requests() ?? [],
   'login.submit': async (p, deps) => {
     if (!p || typeof p.requestId !== 'string') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Which request?');
@@ -41,5 +66,5 @@ export const loginHandlers: { [M in Methods]: Handler<M> } = {
       }),
     };
   },
-  'login.skip': (p, deps) => ({ ok: vaultOf(deps).skip(deps.caller ?? null, idOf(p?.requestId)) }),
+  'login.skip': (p, deps) => ({ ok: vaultOf(deps).skip(deps.caller ?? null, idOf(p?.requestId), p?.done === true) }),
 };

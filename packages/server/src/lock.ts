@@ -9,8 +9,9 @@
  *
  * The PIN is kept as a scrypt hash with its own salt, in a file only this
  * account can read. A wrong one costs time: five tries, then a wait that
- * doubles, which also survives a restart. Forgotten: delete `lock.json` in
- * the data folder, which only somebody with the computer's own account can.
+ * doubles, which also survives a restart. Forgotten: the recovery words make a
+ * new one (rpcSetup.ts). Without those either, delete `lock.json` in the data
+ * folder, which only somebody with the computer's own account can.
  */
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -109,14 +110,24 @@ export class ScreenLock {
       const tried = await this.tryPin(current ?? '');
       if (!tried.ok) return tried;
     }
-    if (pin === null) this.save({ salt: '', hash: '' });
-    else {
-      const salt = randomBytes(16);
-      this.save({ salt: salt.toString('hex'), hash: (await derive(pin, salt)).toString('hex') });
-    }
+    await this.write(pin);
     return { ok: true };
+  }
+  private async write(pin: string | null): Promise<void> {
+    if (pin === null) return this.save({ salt: '', hash: '' });
+    const salt = randomBytes(16);
+    this.save({ salt: salt.toString('hex'), hash: (await derive(pin, salt)).toString('hex') });
+  }
+
+  /** A new PIN for whoever proved it is them another way (the recovery words). Doesn't open the screen. */
+  async newPin(pin: string): Promise<'ok' | 'digits' | 'weak'> {
+    if (!PIN_RE.test(pin)) return 'digits';
+    if (weakPin(pin)) return 'weak';
+    await this.write(pin);
+    this.save({ wrong: 0, waitUntil: 0 });
+    return 'ok';
   }
 }
 
 /** What the window may ask while locked: the lock screen's own needs, and turning the computer off. */
-export const LOCKED_ALLOWS: ReadonlySet<string> = new Set(['lock.state', 'lock.unlock', 'machine.state', 'machine.power']);
+export const LOCKED_ALLOWS: ReadonlySet<string> = new Set(['lock.state', 'lock.unlock', 'lock.forgot', 'machine.state', 'machine.power', 'machine.screenOff', 'machine.people', 'machine.switchPerson', 'machine.openSettings']);

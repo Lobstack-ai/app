@@ -1,5 +1,5 @@
 /**
- * The payment tools a bot gets when Settings → Labs → Payments is on.
+ * The payment tools a bot gets when Agent payments is on in Settings.
  *
  * Plan → Act → Verify is the shape of every one that moves money:
  *
@@ -115,7 +115,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         const a = obj(args);
         if (!payments.wallet(ctx.botId)) return { planned: false, note: noWallet() };
         await settleSent(payments, store, ctx.botId, deps, SETTLE_BUDGET_MS); // a send left unconfirmed is looked at again before it is counted
-        const plan = await planTransfer(payments, store, { botId: ctx.botId, runId: ctx.runId(), to: str(a.to), amountUsdc: str(a.amount_usdc), unattended: ctx.isUnattended() }, deps);
+        const plan = await planTransfer(payments, store, { botId: ctx.botId, runId: ctx.runId(), to: str(a.to), amountUsdc: str(a.amount_usdc), why: str(a.why), unattended: ctx.isUnattended() }, deps);
         if ('error' in plan) return { planned: false, error: plan.error };
         return {
           planned: plan.status === 'planned',
@@ -199,7 +199,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         );
         if (plan.kind === 'error') throw new Error(plan.error);
         if (plan.kind === 'free') return `No payment needed: ${str(a.url)} answered ${plan.status} without asking for one.`;
-        const text = describePlan(payments, plan.payment);
+        const text = describePlan(payments, { ...plan.payment, plan: { ...plan.payment.plan, why: str(a.why) } });
         if (plan.payment.status !== 'planned') throw new Error(`${text}\nNot paid. Tell the person why.`);
         return text;
       },

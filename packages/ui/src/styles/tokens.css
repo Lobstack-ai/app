@@ -562,6 +562,127 @@
     0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
+/*
+ * LobstackOS: a person's picture without a photo, the accents Settings offers,
+ * and the light in its screen saver. Each value is the design's own.
+ */
+.p-stage {
+  --hold: 1s;
+  --qr-ink: #1d1d1f;
+  --av-0a: #94a9f2;
+  --av-0b: #2f5bc0;
+  --av-1a: #7fb894;
+  --av-1b: #2f7a52;
+  --av-2a: #e59a6b;
+  --av-2b: #b5582a;
+  --av-3a: #b49af0;
+  --av-3b: #6b4bc7;
+  --av-4a: #e7c46a;
+  --av-4b: #a9802a;
+  --av-5a: #8a8f99;
+  --av-5b: #4b4f58;
+  --acc-blue: #94a9f2;
+  --acc-sea: #7fc4bc;
+  --acc-clay: #e3a78c;
+  --acc-moss: #a9c48a;
+  --acc-stone: #b4b9c4;
+  --sv-deep: 66 88 205;
+  --sv-mid: 148 169 242;
+  --sv-wait: 232 178 92;
+  --sv-tip: 228 234 255;
+  --os-ok: #7fb894;
+  --os-warmth: #ff9a3c;
+}
+
+[data-theme='light'] .p-stage {
+  --acc-blue: #4c62c6;
+  --acc-sea: #1f7a71;
+  --acc-clay: #a6532f;
+  --acc-moss: #55752f;
+  --acc-stone: #555c6b;
+  --os-ok: #2f7a52;
+}
+
+[data-theme='dark'] .p-stage[data-accent='sea'] {
+  --blue: #7fc4bc;
+  --blue3: 127 196 188;
+  --blueink: #08211e;
+  --pri: #a8dad4;
+  --pri2: #bce4df;
+  --sel: rgb(127 196 188 / 0.15);
+  --bubble: #1f4a46;
+}
+
+[data-theme='light'] .p-stage[data-accent='sea'] {
+  --blue: #1f7a71;
+  --blue3: 31 122 113;
+  --blueink: #ffffff;
+  --pri: #1a6a62;
+  --pri2: #155850;
+  --sel: rgb(31 122 113 / 0.15);
+  --bubble: #d9efec;
+}
+
+[data-theme='dark'] .p-stage[data-accent='clay'] {
+  --blue: #e3a78c;
+  --blue3: 227 167 140;
+  --blueink: #2b1409;
+  --pri: #f0c4b0;
+  --pri2: #f5d2c2;
+  --sel: rgb(227 167 140 / 0.15);
+  --bubble: #5c3a2b;
+}
+
+[data-theme='light'] .p-stage[data-accent='clay'] {
+  --blue: #a6532f;
+  --blue3: 166 83 47;
+  --blueink: #ffffff;
+  --pri: #934727;
+  --pri2: #7c3a1e;
+  --sel: rgb(166 83 47 / 0.15);
+  --bubble: #f8e4db;
+}
+
+[data-theme='dark'] .p-stage[data-accent='moss'] {
+  --blue: #a9c48a;
+  --blue3: 169 196 138;
+  --blueink: #14200a;
+  --pri: #c6daae;
+  --pri2: #d2e3be;
+  --sel: rgb(169 196 138 / 0.15);
+  --bubble: #3b4c28;
+}
+
+[data-theme='light'] .p-stage[data-accent='moss'] {
+  --blue: #55752f;
+  --blue3: 85 117 47;
+  --blueink: #ffffff;
+  --pri: #486526;
+  --pri2: #3b531e;
+  --sel: rgb(85 117 47 / 0.15);
+  --bubble: #e6f0da;
+}
+
+[data-theme='dark'] .p-stage[data-accent='stone'] {
+  --blue: #b4b9c4;
+  --blue3: 180 185 196;
+  --blueink: #15171c;
+  --pri: #d3d7df;
+  --pri2: #dfe2e8;
+  --sel: rgb(180 185 196 / 0.15);
+  --bubble: #3b404b;
+}
+
+[data-theme='light'] .p-stage[data-accent='stone'] {
+  --blue: #555c6b;
+  --blue3: 85 92 107;
+  --blueink: #ffffff;
+  --pri: #474d5a;
+  --pri2: #3a3f4a;
+  --sel: rgb(85 92 107 / 0.15);
+  --bubble: #e6e8ed;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur: 0ms;

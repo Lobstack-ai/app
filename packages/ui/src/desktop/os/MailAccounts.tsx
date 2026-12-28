@@ -15,12 +15,12 @@ const SECURITY: ReadonlyArray<readonly [Security, string]> = [
 ];
 const KINDS: ReadonlyArray<readonly [MailKind, string]> = [...Object.entries(MAIL_PRESETS).map(([k, x]) => [k as MailKind, x.name] as const), ['other', 'Other']];
 
-export function MailAccountSheet({ had, onDone, onClose }: { /** Only its password is asked for. */ had?: MailAccount; onDone: (a: MailAccount) => void; onClose: () => void }): JSX.Element {
+export function MailAccountSheet({ had, kind: asked, onDone, onClose }: { /** Only its password is asked for. */ had?: MailAccount; /** The provider that was pressed. */ kind?: MailKind; onDone: (a: MailAccount) => void; onClose: () => void }): JSX.Element {
   const actions = useActions();
   const [address, setAddress] = useState(had?.address ?? '');
   const [name, setName] = useState(had?.name ?? '');
   const [password, setPassword] = useState('');
-  const [chosen, setChosen] = useState<MailKind | null>(null);
+  const [chosen, setChosen] = useState<MailKind | null>(asked ?? null);
   const [username, setUsername] = useState('');
   const domain = address.includes('@') ? address.slice(address.lastIndexOf('@') + 1).trim() : '';
   const [imap, setImap] = useState<{ host: string | null; port: string; security: Security }>({ host: null, port: '993', security: 'tls' });
@@ -147,7 +147,7 @@ export function MailAccountSheet({ had, onDone, onClose }: { /** Only its passwo
               {problem}
             </small>
           ) : null}
-          <small className={p('muted cxe-n')}>Your password is kept in the vault on this computer. Your mail stays with your provider, and agents can’t see this account</small>
+          <small className={p('muted cxe-n')}>Your password is kept in the vault on this computer. Your mail stays with your provider, and an agent sees only what one of your rules gives it</small>
         </div>
         <div className={p('cxe-f')}>
           <span className={p('grow')} />

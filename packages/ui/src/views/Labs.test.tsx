@@ -4,7 +4,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { DesktopControlGroup } from './Labs.js';
-import { EarlyFeaturesGroup } from './settings/Advanced.js';
+import { Advanced } from '../desktop/os/settings/Advanced.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { BrowserTab } from '../components/canvas/BrowserTab.js';
 
@@ -17,21 +17,14 @@ async function wrap(el: JSX.Element): Promise<string> {
 }
 
 describe('Early features and computer use in the app', () => {
-  it('Early features: desktop control, agents that learn and agent payments, each one switch', async () => {
-    const html = await wrap(<EarlyFeaturesGroup />);
-    expect(html).toContain('id="sx-early"');
-    expect(html).toContain('Early features');
-    const switches = [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map((m) => m[0]);
-    expect(switches).toHaveLength(3);
-    // Desktop control starts off; the fixture workspace has learning on.
-    expect(switches[0]).toContain('aria-checked="false"');
-    expect(switches[1]).toContain('aria-checked="true"');
-    expect(html).toContain('Desktop control');
-    expect(html).toContain('Agents that learn');
-    expect(html).toContain('Agent payments');
-    expect(html).toContain('applies to new conversations');
-    expect(html).toContain('Money, deleting and new recipients always ask');
-    expect(html).not.toContain('Suggest improvements');
+  it('Early features: using apps, agents that learn and agent payments, each one switch', async () => {
+    const html = await wrap(<Advanced />);
+    const early = html.slice(html.indexOf('id="sx-early"'), html.indexOf('id="sx-model-routing"'));
+    const on = [...early.matchAll(/role="switch"[^>]*aria-checked="(\w+)"/g)].map((m) => m[1]);
+    // Using this computer starts off; the fixture workspace has learning on.
+    expect(on.slice(0, 2)).toEqual(['false', 'true']);
+    expect(on).toHaveLength(3);
+    for (const words of ['Agents can use apps here', 'Agents that learn', 'Agent payments', 'For new conversations', 'Money, deleting and someone new always ask']) expect(early).toContain(words);
   });
 
   it('desktop control lives under Permissions: the apps, the kill switch and the record', async () => {

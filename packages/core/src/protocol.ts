@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { EditedWords } from './approvalEdit.js';
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
@@ -59,7 +60,10 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { FolderGrant } from './localFiles.js';
+import type { FileLevel, FolderGrant } from './localFiles.js';
+import type { SpaceChange, SpacesState } from './space.js';
+import type { ShownAsk, ShownDone, ShownJob, ShownLine, ShownWhen } from './shown.js';
+import type { PrintJobAsk, PrintReady, PrintSent } from './print.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -85,17 +89,23 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FolderListing } from './files.js';
-import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
-import type { TrashItem } from './trash.js';
-import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
-import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
-import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
-import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
+import type { FileDrive, FileEntry, FileLetter, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
-  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+  AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
+  LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
+} from './thisComputer.js';
+import type { LocalOffer, MovedFile, MoveFrom, MoveState, SetupState } from './setup.js';
+import type { TrashItem } from './trash.js';
+import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
+import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
+import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView, PaidService } from './money.js';
+import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
+import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
+import type {
+  AstacChecked, AstacInstall, AstacTested, AstacTried,
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
 } from './workspaceCode.js';
-import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
+import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -526,6 +536,20 @@ export interface LocalModelsView {
   model: string | null;
 }
 
+/** One model on its way here, through Ollama. */
+export interface LocalPull {
+  model: string;
+  state: 'getting' | 'ready' | 'stopped' | 'failed';
+  received: number;
+  total: number;
+  problem: string | null;
+}
+export interface LocalPullsView {
+  pulls: LocalPull[];
+  /** Bytes, by model, for the ones asked about. Null: the library didn't say. */
+  sizes: Record<string, number | null>;
+}
+
 /** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
 export interface LocalDetectView {
   hardware: {
@@ -629,6 +653,16 @@ export interface RunUndoPlan {
   files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
   changedSince: string[];
   committed: boolean;
+  /** Once undone: how many files went back. */
+  back?: number;
+}
+
+/** One step of a job laid out on Home. */
+export interface LaidStep {
+  botId: Id;
+  part: string;
+  /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
+  ask: boolean;
 }
 
 export interface RunUndoResult {
@@ -718,7 +752,8 @@ export interface MethodParams {
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
-  'thread.create': { channelId: Id; botId: Id; title?: string };
+  /** `spaceId`: the workspace it is started in, which it stays with (space.ts). */
+  'thread.create': { channelId: Id; botId: Id; title?: string; spaceId?: Id };
   'thread.archive': { threadId: Id };
   'thread.dismissSkillHint': { threadId: Id };
 
@@ -749,8 +784,10 @@ export interface MethodParams {
   'run.interrupt': { runId: Id };
   /** What Undo would put back for a finished run. */
   'run.undoPlan': { runId: Id };
-  /** Put back the files a finished run changed; files changed since are left. */
-  'run.undo': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left, unless `paths` names them. */
+  'run.undo': { runId: Id; paths?: string[] };
+  /** Take that back: the files as they were just before `run.undo`. */
+  'run.redo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -767,6 +804,11 @@ export interface MethodParams {
     feedback?: string;
     /** A trigger card's "Approve and turn it on". Ignored on any other card. */
     choice?: 'turn_on';
+    /** The person changed the words before saying yes. Only on a card whose detail says which words (`edit`). */
+    edited?: EditedWords;
+    /** A payment on a computer with a PIN: the PIN, or `device` to ask the computer itself (Windows Hello). */
+    pin?: string;
+    device?: boolean;
   };
 
   'connector.list': Record<string, never>;
@@ -938,10 +980,20 @@ export interface MethodParams {
   'autonomy.list': { botId: Id };
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
+  /** The desktop's workspaces (space.ts). Changing one is the owner's alone; anybody else sees only the first. */
+  'space.list': Record<string, never>;
+  /** Make one, or change one. `makeFolder`: a new folder in Documents with its name. */
+  'space.save': SpaceChange & { id?: Id; makeFolder?: boolean };
+  /** Its files, agents and receipts stay, and it can be opened again. */
+  'space.close': { id: Id };
+  'space.reopen': { id: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
-  'folders.list': { botId?: Id };
+  /** `blocks`: with the files an agent still asks about inside a folder it may read. */
+  'folders.list': { botId?: Id; blocks?: boolean };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
+  'folders.set': { botId: Id; path: string; level: FileLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
@@ -1004,20 +1056,29 @@ export interface MethodParams {
   'login.list': Record<string, never>;
   /** New (no id) or an edit. No password on an edit keeps the saved one; a new password is encrypted afresh. */
   'login.save': LoginInput;
-  /** Gone from the list and from the vault. */
-  'login.remove': { id: Id };
+  /** Gone from the list and from the vault. `keep` puts it in Recently Deleted for thirty days instead. */
+  'login.remove': { id: Id; keep?: boolean };
+  /** Recently Deleted, newest first. */
+  'login.deleted': Record<string, never>;
+  'login.restore': { id: Id };
+  /** Which saved passwords are easy to guess, and which are used on more than one site. Ids only. */
+  'login.check': Record<string, never>;
   /**
    * The saved password, for the person's own Settings (Reveal, Copy). The one
    * method that returns a secret: never logged, never broadcast, and the
    * window asks for it only while it has focus and the person pressed Reveal.
    */
-  'login.reveal': { id: Id };
+  'login.reveal': { id: Id; /** Asked for when the lock screen has a PIN. */ pin?: string };
   /** Agents' requests for a login (the secure form in the conversation) still waiting. */
   'login.requests': Record<string, never>;
   /** The secure form, filled. The password goes from here to the vault and nowhere else. */
   'login.submit': { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean };
   /** The person would rather not save a login: the agent is told and carries on without. */
-  'login.skip': { requestId: Id };
+  'login.skip': { requestId: Id; /** They logged in on the page themselves instead. */ done?: boolean };
+  /** The box of a log-in form the person is in, in an agent's browser they have taken over. */
+  'browser.field': { botId: Id };
+  /** Type one of the person's saved logins there. */
+  'browser.fill': { botId: Id; loginId: Id; pin?: string };
   /**
    * API keys, cards and bank accounts (core credentials.ts). Each answers for
    * the caller's own only. None of these answers carries a value, a full card
@@ -1275,12 +1336,39 @@ export interface MethodParams {
   'files.list': { path: string };
   /** The start of a text file, or a picture. Never the whole of anything big. */
   'files.preview': { path: string };
+  /** The person's own files by name, and small text ones by what is in them (server findFiles.ts). */
+  'files.search': { query: string; limit?: number };
   'files.newFolder': { path: string; name: string };
   'files.rename': { path: string; name: string };
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
   /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  /** A copy in that folder, under a free name. */
+  'files.copy': { path: string; to: string };
   'files.trash': { path: string };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. `trash` reads a thing in the Trash, by its id, in place of `path`. */
+  'files.read': { path: string; offset?: number; trash?: string };
+  /** Each as `files.list` gives it, or null when it is not there. */
+  'files.stat': { paths: string[] };
+  /** By name, in a folder and every folder inside it. */
+  'files.find': { path: string; query: string };
+  /** What changed last in the person's own folders. */
+  'files.recent': Record<string, never>;
+  /** Bring a file in, a piece at a time. The first has no `id`; the answer to each has it, and the last says where the file is. */
+  'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
+  /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
+  'files.save': { path: string; text: string; was: string | null };
+  /** An email kept as a file. */
+  'files.letter': { path: string };
+  'files.versions': { path: string };
+  /** The file as it was. What it is now is kept too. */
+  'files.restoreVersion': { path: string; id: string };
+  /** A .zip beside it. */
+  'files.compress': { path: string };
+  /** What is in a .zip, in a new folder beside it. Runs nothing. */
+  'files.extract': { path: string };
+  /** In whatever program this computer opens it with. A program itself only with `run`, which is asked first. */
+  'files.openOutside': { path: string; run?: boolean };
   'trash.list': Record<string, never>;
   /** Back where it was, under another name if that one was taken since. */
   'trash.restore': { ids: string[] };
@@ -1295,22 +1383,119 @@ export interface MethodParams {
   'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
   'machine.power': { action: PowerAction };
   'machine.openSettings': { page: SystemSettingsPage };
+  /** What is running and what it uses. Rates are since the last time it was asked. */
+  'machine.load': Record<string, never>;
+  /** Close one program `machine.load` named. Never the computer's own, and never LobstackOS. */
+  'machine.end': { name: string };
+  /** Where the space went. Sizes are added up in the background: `counting` says so. */
+  'machine.storage': Record<string, never>;
+  'machine.about': Record<string, never>;
+  /** What LobstackOS calls this computer. The system keeps its own name for it. */
+  'machine.rename': { name: string };
+  'machine.screens': Record<string, never>;
+  /** Move a screen, make it the main one, or change how often it redraws. */
+  'machine.screen': { id: string; main?: boolean; x?: number; y?: number; hz?: number };
+  'machine.screenMode': { mode: ScreensState['mode'] };
+  'machine.audio': Record<string, never>;
+  'machine.setAudio': { id: string };
+  'machine.energy': Record<string, never>;
+  'machine.setEnergy': { speed?: PowerSpeed; screenOff?: number; sleep?: number; lid?: 'sleep' | 'work'; low?: EnergyRules['low']; awake?: boolean };
+  /** `look`: also listens for devices nearby, which takes a few seconds. */
+  'machine.bluetooth': { look?: boolean };
+  'machine.bluetoothDo': { id: string; what: 'connect' | 'disconnect' | 'forget' | 'pair' };
+  'machine.network': Record<string, never>;
+  /** Leave the network joined now, or forget one and its password. */
+  'machine.networkDo': { ssid: string; what: 'leave' | 'forget' };
+  /** How long lobstack.ai takes to answer. */
+  'machine.ping': Record<string, never>;
+  'machine.vpn': { what: 'on' | 'off' | 'add' | 'remove'; name: string; server?: string };
+  'machine.printers': Record<string, never>;
+  /** `agents` and `noAgents`: whether agents may ask to print on it. */
+  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel' | 'hold' | 'resume' | 'agents' | 'noAgents'; job?: string };
+  /** A file on this computer, or a page the window wrote, as pages. */
+  'print.make': { path: string } | { html: string; name: string } | { /** Something the app keeps. */ base64: string; name: string } | { /** A tab in Browser. */ tab: string };
+  /** The same for what an agent wants printed: the file on its card. */
+  'print.asked': { approvalId: Id };
+  /** One side of paper the window laid out: a JPEG at 200 dots an inch. Answers with its id. */
+  'print.side': { jpeg: string };
+  'print.send': PrintJobAsk;
+  /** As a PDF in a folder. Never over a file that is there. */
+  'print.save': { id?: string; sides?: string[]; name: string; folder: string };
+  /** Asks this network which printers are on it. A few seconds. */
+  'machine.findPrinters': Record<string, never>;
+  'machine.addPrinter': FoundPrinter;
+  /** One page from a scanner, as a picture. */
+  'machine.scan': { id: string; color: boolean };
+  /** What was scanned, as one file in a folder. Never over a file that is there. */
+  /** A page the window turned, or took with the camera: a JPEG. */
+  'machine.scanPage': { jpeg: string };
+  'machine.saveScan': { pages: string[]; as: 'pdf' | 'photo'; path: string; name: string };
+  'machine.people': Record<string, never>;
+  'machine.ease': Record<string, never>;
+  'machine.setEase': { sticky?: boolean; slow?: boolean; mono?: boolean; balance?: number };
+
+  /* Backups (server/src/backup.ts). Owner only. */
+  'backup.state': Record<string, never>;
+  'backup.set': { on?: boolean; every?: BackupEvery; place?: string };
+  'backup.now': Record<string, never>;
+  'backup.look': { id: string; path?: string };
+  /** One file as it was, beside this data and not in its old place. Answers with its path. */
+  'backup.open': { id: string; path: string };
+  'backup.put': { id: string; paths: string[] };
+  'backup.diff': { id: string };
+  /** Asks for the PIN when there is one. A copy of how things are now is made first. */
+  'backup.back': { id: string; files: boolean; agents: boolean; pin?: string };
+  /** The words that open the backups on another computer. Asks for the PIN when there is one. */
+  'backup.words': { pin?: string };
+  /** Backups made by another computer, opened with its words. */
+  'backup.adopt': { folder: string; words: string };
+  /** Every agent on this computer paused, or not (server/src/pause.ts). */
+  'agents.paused': Record<string, never>;
+  /** Owner only. Paused: no agent begins a step until it is off again. What each was doing waits where it is. */
+  'agents.pause': { on: boolean };
+  /* Setting up (rpcSetup.ts). The owner's alone. */
+  'setup.state': Record<string, never>;
+  'setup.done': { name: string; hasWords: boolean };
+  /** To this computer's own login screen, where somebody else can log in. This person's agents keep working. */
+  'machine.switchPerson': Record<string, never>;
+  'machine.screenOff': Record<string, never>;
+  /** Move things in from another computer: start listening for it on this network. */
+  'move.start': { from: MoveFrom };
+  'move.state': Record<string, never>;
+  /** The person saw the same code on both. */
+  'move.agree': Record<string, never>;
+  'move.stop': Record<string, never>;
+  /** Passwords (.csv), bookmarks (.html) or a calendar (.ics) that another browser or calendar saved. */
+  'move.file': { name: string; text: string };
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
   'lock.unlock': { pin?: string; device?: boolean };
   /** Make, change or (`null`) remove the PIN. Changing and removing need the one in use. */
   'lock.setPin': { pin: string | null; current?: string };
+  /** A new PIN, for the person who has the recovery words. The screen stays locked until it is typed. */
+  'lock.forgot': { words: string; pin?: string };
 
   /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */
   'money.get': Record<string, never>;
   'money.create': Record<string, never>;
   /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
   'money.freeze': { on: boolean; pin?: string };
+  'money.spending': Record<string, never>;
+  /** The European Central Bank's list for the day. Null when it can't be read and never was. */
+  'money.rates': Record<string, never>;
+  /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
+  'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
   'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
   'money.send': { id: Id; pin?: string };
+  /** People and services the person said yes to paying (core money.ts ApprovedPayee). */
+  'money.approved': Record<string, never>;
+  /** Say yes ahead of time. Asks for the PIN, when there is one. */
+  'money.approve': { payee: string; name?: string; mostUsd: number; pin?: string };
+  /** Agents ask again before paying them. */
+  'money.unapprove': { id: string };
 
   /** What agents saw today and what left this computer, from the receipts (server/src/privacy.ts). */
   'privacy.report': Record<string, never>;
@@ -1323,6 +1508,10 @@ export interface MethodParams {
   'store.myRating': { listing: string };
   /** `null` takes it back. */
   'store.rate': { listing: string; stars: number | null };
+  /** Things agents can pay for by the call: a search of the x402 Bazaar. Owner only. */
+  'store.services': { query?: string };
+  /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
+  'astac.check': { program: string };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -1348,14 +1537,45 @@ export interface MethodParams {
   'mail.move': { accountId: string; ids: string[]; to: 'inbox' | 'archive' | 'trash' };
   'mail.send': { accountId: string; message: MailOutgoing };
   'mail.draft': { accountId: string; message: MailOutgoing };
-  /** Into the person's Downloads folder, under a name that is safe there. */
-  'mail.saveAttachment': { accountId: string; id: string; part: string };
+  /** Into the person's Downloads folder, or `dir`, under a name that is safe there. `open`: a copy only to look at, gone when the app closes. */
+  'mail.saveAttachment': { accountId: string; id: string; part: string; dir?: string; open?: boolean };
+  /** A picture that came with an email, for its small likeness. Up to 3 MB. */
+  'mail.picture': { accountId: string; id: string; part: string };
+  /** Who the person writes with, for the To box and a calendar's guests. */
+  'mail.people': Record<string, never>;
+  /** An agent writes the words of an email into the box for the person to read. Nothing is sent. */
+  'mail.write': { accountId: string; botId: string; to: string; subject: string; text: string; answers?: string };
+  'mail.rules': { accountId: string };
+  /** Show It Once: jobs the person did once, which an agent does from then on. */
+  'shown.list': Record<string, never>;
+  /** How many emails or files here fit each way it could start. */
+  'shown.counts': { job: ShownAsk };
+  /** What would happen, had it run last week. Changes nothing. */
+  'shown.try': { job: ShownAsk };
+  /** Do these now: the person picked them. */
+  'shown.now': { job: ShownAsk; refs: string[] };
+  'shown.save': { job: ShownAsk; id?: string };
+  'shown.set': { id: string; on?: boolean; ask?: number };
+  'shown.remove': { id: string };
+  /** Put back what one time did. */
+  'shown.back': { doneId: string };
+  /** Which emails here a rule like this would fit, before it is one. */
+  'mail.ruleTry': { accountId: string; when: MailRuleWhen };
+  /** `now`: the emails that fit already, too. */
+  'mail.ruleSave': { accountId: string; rule: MailRuleInput; now?: boolean };
+  /** `back`: also put back what adding it just did. */
+  'mail.ruleDelete': { accountId: string; id: string; back?: boolean };
 
   /* The person's own calendars, owner only. See server rpcCalendar.ts. */
   'calendar.list': Record<string, never>;
   'calendar.events': { from: string; to: string };
   'calendar.save': { event: CalendarEventInput };
-  'calendar.delete': { id: string; scope: 'this' | 'all' };
+  /** `tell`: email the guests that it is off. */
+  'calendar.delete': { id: string; scope: 'this' | 'all'; tell?: boolean };
+  /** Email the guests the event as it is now. */
+  'calendar.tell': { id: string };
+  /** When people are busy, from calendars they share with this one. */
+  'calendar.busy': { people: Array<{ name: string; address: string }>; from: string; to: string };
   /** Put back what the last save or delete changed. */
   'calendar.undo': { token: string };
   'calendar.add': { name: string; color?: string };
@@ -1368,40 +1588,68 @@ export interface MethodParams {
   'calendar.addLink': { url: string; name?: string };
   'calendar.refresh': Record<string, never>;
 
+  /* Meeting Notes, on the person's own events. Owner only. See server notes.ts. */
+  'notes.list': Record<string, never>;
+  /** Email everyone invited that an agent will take notes. It can't start before they all say yes. */
+  'notes.tell': { eventId: string; botId: string; message: string };
+  /** What somebody said out loud, when they didn't answer the email. */
+  'notes.answer': { id: string; address: string; ok: boolean };
+  'notes.act': { id: string; act: MeetingAct };
+  'notes.line': { id: string; who: string; text: string };
+  /** What the person changed in them. `lines: []` with `gone` deletes the words. */
+  'notes.change': { id: string; lines?: MeetingNotes['lines']; decided?: string[]; todo?: MeetingNotes['todo']; gone?: boolean };
+  /** A document in the person's Documents folder. */
+  'notes.save': { id: string };
+  /** The email to everyone, waiting in Approvals. */
+  'notes.send': { id: string };
+
   /* The person's own browser (server/src/webBrowser.ts). Owner only, and never an agent's. */
   /**
    * The next thing to draw: answered as soon as there is a newer state than
    * `rev` or a newer picture than `frame`, or empty after twenty seconds.
    * `pictures: false` while the window is not on the screen.
    */
-  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  'web.next': WebIn & { rev?: number; frame?: number; pictures?: boolean };
   /** How big the page area is, in the window's pixels, and the screen's scale. */
-  'web.view': WebView;
-  'web.open': { url?: string; behind?: boolean };
-  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
-  'web.reopen': Record<string, never>;
+  'web.view': WebIn & WebView;
+  'web.open': WebIn & { url?: string; behind?: boolean };
+  'web.tab': WebIn & { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': WebIn;
   /** An address, or words to search for. */
-  'web.go': { id: string; to: string };
-  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
-  'web.zoom': { id: string; zoom: number };
-  'web.input': { id: string; event: WebInput };
+  'web.go': WebIn & { id: string; to: string };
+  'web.step': WebIn & { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': WebIn & { id: string; zoom: number };
+  'web.input': WebIn & { id: string; event: WebInput };
   /** A right-click: the page gets it, and this says what is there. */
-  'web.point': { id: string; x: number; y: number };
-  'web.copy': { id: string; cut?: boolean };
+  'web.point': WebIn & { id: string; x: number; y: number };
+  'web.copy': WebIn & { id: string; cut?: boolean };
   /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
-  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
-  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
-  'web.save': { id: string; url?: string; as?: 'pdf' };
-  'web.download': { do: 'cancel' | 'forget'; id?: string };
-  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
-  'web.history': { q?: string; limit?: number };
-  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
-  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  'web.find': WebIn & { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': WebIn & { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': WebIn & { id: string; url?: string; as?: 'pdf' };
+  'web.download': WebIn & { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': WebIn & { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': WebIn & { q?: string; limit?: number };
+  'web.forget': WebIn & { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': WebIn & { search?: WebSearchEngine; showMarks?: boolean; /** Another set of tabs, history and log-ins of the person's own. */ profile?: WebProfile };
   /** A window a page tried to open: open it after all, or leave it closed. */
-  'web.held': { open: boolean };
-  'web.retry': Record<string, never>;
+  'web.held': WebIn & { open: boolean };
+  'web.retry': WebIn;
   /** Which agents have a browser open right now. */
   'web.agents': Record<string, never>;
+  /** Let an agent keep the file its page wants to download, or not. */
+  'web.agentDownload': { id: string; ok: boolean };
+  /** Say what the site in a tab may do. */
+  'web.permit': WebIn & { id: string; what: WebPermit; to: WebPermitted };
+  /** The person's saved logins that belong to the page in front. */
+  'web.logins': WebIn & { id: string };
+  /** Type a saved login into the page's own form. The person sends it themselves. Asks for the PIN when there is one. */
+  'web.fill': WebIn & { id: string; loginId: Id; pin?: string };
+  /** The login they just used: save it, or never ask for this site again. */
+  'web.keep': WebIn & { id: string; do: 'save' | 'never' | 'close' };
+  /** Sites with a window of their own. */
+  'web.apps': Record<string, never>;
+  'web.app': { do: 'add' | 'remove'; id?: string; name?: string; url?: string; icon?: string | null };
 
   /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
   'code.open': CodePlace;
@@ -1425,19 +1673,61 @@ export interface MethodParams {
   'code.discard': CodePlace & { paths: string[] };
   /** The file as it was in the last commit. */
   'code.before': CodePlace & { path: string };
-  /** What is staged, or with `all` everything that changed. */
-  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** What is staged, with `all` everything that changed, or with `paths` those files and nothing else. */
+  'code.commit': CodePlace & { message: string; all?: boolean; paths?: string[] };
   /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
   'code.uncommit': CodePlace;
   'code.log': CodePlace & { limit?: number };
   'code.branches': CodePlace;
-  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  /** `leave` keeps changes that aren't committed on the branch they were made on, until it is opened again. Otherwise they come along. */
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string; leave?: boolean };
   'code.fetch': CodePlace;
-  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
-  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  /** `clash` says how to settle lines both changed: this side's, the other's, one after the other, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'both' | 'hand' };
   'code.stopMerge': CodePlace;
   /** Never forced. */
   'code.push': CodePlace;
+  /** Which changed files are different on that branch, so can't be brought to it. */
+  'code.clashes': CodePlace & { name: string };
+  /** Delete a branch on this computer, or put back one just deleted. One with commits that are nowhere else is only deleted with `sure`. */
+  'code.branch': CodePlace & { do: 'delete' | 'restore'; name: string; sha?: string; sure?: boolean };
+  /** Start keeping a history of a folder that has none. */
+  'code.track': CodePlace;
+
+  /* Getting projects in and out (server/src/codeProjects.ts). Owner only. */
+  'code.projects': Record<string, never>;
+  /** A folder of the person's, with or without git. */
+  'code.openFolder': { path: string };
+  'code.newProject': { name: string; kind: 'agent' | 'empty' };
+  /** Copy a repository into the Code folder. */
+  'code.clone': { url: string };
+  'code.github': { q?: string };
+  /** Make a repository on GitHub for this project and send its commits. */
+  'code.publish': CodePlace & { name: string; private: boolean };
+  /** The pull request for the branch that is open, or null. */
+  'code.pr': CodePlace;
+  'code.openPr': CodePlace & { title: string; body: string };
+  'code.mergePr': CodePlace & { number: number };
+
+  /* A coding agent in a project (server/src/codeAgent.ts). Owner only. */
+  'code.sessions': CodePlace;
+  /** Bring the agent's own copy up to the project as it is now, before it is asked something. */
+  'code.handOver': CodePlace & { threadId: string };
+  /** What it changed there that nobody has said yes or no to. */
+  'code.proposals': CodePlace & { threadId: string };
+  /** Yes puts the change into the project. No puts the agent's copy back. */
+  'code.settle': CodePlace & { threadId: string; path: string; id: string; yes: boolean };
+
+  /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
+  'code.astacCheck': { text: string };
+  /** `answers`: y or n for each thing it asks, in order. */
+  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string> };
+  'code.astacTest': { text: string };
+  /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
+  'code.astacInstall': { text: string; go?: boolean };
+
+  /** Packages in the registry of a language, by name. */
+  'code.packages': { lang: CodeLang; q: string };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -1666,7 +1956,15 @@ export interface MethodParams {
    * A relay that stopped on a step that did not finish: start the next agent
    * anyway, or (`retry`) run the one that failed again.
    */
-  'relay.continue': { messageId: Id; retry?: boolean };
+  'relay.continue': { messageId: Id; retry?: boolean; /** The step waiting for your yes is left out instead. */ skip?: boolean };
+  /** Hold a relay where it is; `relay.continue` goes on. */
+  'relay.pause': { messageId: Id };
+  /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
+  'relay.make': { text: string };
+  /** Start those steps, as the person left them. */
+  'relay.start': { text: string; steps: LaidStep[] };
+  /** Jobs with steps: everything still open, and what ended in the last day. */
+  'relay.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
   'relay.stop': { messageId: Id };
 
@@ -1683,6 +1981,25 @@ export interface MethodParams {
   /** Accept the result, ask for changes (with a note), or discard it. */
   'job.review': { jobId: Id; action: 'accept' | 'changes' | 'discard'; note?: string };
   'job.cancel': { jobId: Id };
+
+  /** Plans, models and who uses what (plans.ts). Owner only, like every method here. */
+  'models.view': Record<string, never>;
+  /** An agent's model, or with no agent the default. */
+  'models.set': { botId?: Id; model: string };
+  'models.order': { order: PayWay[] };
+  /** Read the makers' lists again now. */
+  'models.refresh': Record<string, never>;
+  'models.runOn': { value: string };
+  /** OpenRouter's whole list, by name or maker. */
+  'models.search': { q: string };
+  /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
+  'plan.start': { plan: PlanId };
+  'plan.cancel': { plan: PlanId };
+  /** The person allowed it: keep it, and give it to these agents. */
+  'plan.finish': { plan: PlanId; agents: Id[]; capUsd?: number; keepPrivate?: boolean };
+  /** A key from the company instead of a login. Checked before it is kept. */
+  'plan.key': { plan: PlanId; key: string };
+  'plan.logout': { plan: PlanId };
 
   'provider.get': Record<string, never>;
   /**
@@ -1720,6 +2037,19 @@ export interface MethodParams {
   'local.start': { model: string; backend?: LocalBackend; alias?: string };
   /** Turn local models off: the server stops, and is not started with the app again. */
   'local.stop': Record<string, never>;
+  /** Models Ollama is getting, and what the ones asked about weigh. Asks nothing of the internet but sizes. */
+  'local.pulls': { sizes?: string[] };
+  /** Get a model from Ollama's library onto this computer. Returns at once; `local.pulls` says how far it is. */
+  'local.pull': { model: string };
+  'local.pullStop': { model: string };
+  /** Take a model Ollama keeps off this computer. */
+  'local.remove': { model: string };
+  /** The model that fits this computer, and whether it is here. */
+  'local.offer': Record<string, never>;
+  /** Download it in the background, from where it stopped if it did, and use it once it is here. */
+  'local.get': Record<string, never>;
+  /** Stop, and delete what came. A model that is already whole stays. */
+  'local.drop': Record<string, never>;
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -1875,7 +2205,8 @@ export interface MethodParams {
   /** Give a bot its own wallet. The key is made here and stays in the vault. */
   'wallet.create': { botId: Id };
   /** Change what a bot may spend. Only from the app: no bot tool reaches this. */
-  'wallet.setRules': { botId: Id; rules: SpendingRules };
+  /** Letting an agent spend more asks for the PIN, when there is one. Less never does. */
+  'wallet.setRules': { botId: Id; rules: SpendingRules; pin?: string };
 }
 
 export interface MethodResults {
@@ -1925,6 +2256,7 @@ export interface MethodResults {
   'run.interrupt': { ok: true };
   'run.undoPlan': RunUndoPlan;
   'run.undo': RunUndoResult;
+  'run.redo': { files: number };
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];
@@ -1998,8 +2330,13 @@ export interface MethodResults {
   'improvements.keep': Improvement;
   'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
   'autonomy.revoke': AutonomyGrant;
+  'space.list': SpacesState;
+  'space.save': SpacesState & { id: Id };
+  'space.close': SpacesState;
+  'space.reopen': SpacesState;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'folders.set': FolderGrant[];
   'permissions.standing': StandingGrant[];
   'permissions.askAgain': { removed: StandingGrant; undo: string };
   'permissions.undoAskAgain': StandingGrant;
@@ -2030,10 +2367,15 @@ export interface MethodResults {
   'login.list': SavedLogin[];
   'login.save': SavedLogin;
   'login.remove': { ok: boolean };
+  'login.deleted': Array<SavedLogin & { deletedAt: string }>;
+  'login.restore': SavedLogin;
+  'login.check': { weak: Id[]; reused: Id[] };
   'login.reveal': { password: string };
   'login.requests': LoginRequest[];
   'login.submit': { login: SavedLogin };
   'login.skip': { ok: boolean };
+  'browser.field': { kind: 'username' | 'password'; box: WebBox; logins: SavedLogin[] } | { kind: null; /** The page still has a password box on it. */ asking: boolean };
+  'browser.fill': { ok: boolean; text: string };
   'secret.list': SavedSecret[];
   'secret.save': SavedSecret;
   'secret.remove': { ok: boolean };
@@ -2139,13 +2481,27 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[] };
+  'files.places': { /** What this computer is called. */ computer?: string; places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
+  'files.search': FilesFound;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.copy': { path: string };
   'files.trash': { id: string };
+  'files.read': { base64: string; size: number; modifiedAt: string; next: number | null };
+  'files.stat': { entries: Array<FileEntry | null> };
+  'files.find': { entries: FileEntry[]; partial: boolean };
+  'files.recent': { entries: FileEntry[] };
+  'files.add': { id: string; path: string | null };
+  'files.save': { saved: boolean; modifiedAt: string };
+  'files.letter': FileLetter;
+  'files.versions': { versions: FileVersion[] };
+  'files.restoreVersion': { modifiedAt: string };
+  'files.compress': { path: string };
+  'files.extract': { path: string; count: number };
+  'files.openOutside': { ok: true };
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
@@ -2155,21 +2511,85 @@ export interface MethodResults {
   'machine.set': { ok: true };
   'machine.power': { ok: true };
   'machine.openSettings': { ok: true };
+  'machine.load': MachineLoad;
+  'machine.end': { ok: true };
+  'machine.storage': MachineStorage;
+  'machine.about': ComputerAbout;
+  'machine.rename': { name: string };
+  'machine.screens': ScreensState;
+  'machine.screen': ScreensState;
+  'machine.screenMode': ScreensState;
+  'machine.audio': AudioDevices;
+  'machine.setAudio': AudioDevices;
+  'machine.energy': EnergyState;
+  'machine.setEnergy': EnergyState;
+  'machine.bluetooth': BluetoothDevices;
+  'machine.bluetoothDo': BluetoothDevices;
+  'machine.network': NetworkDetails;
+  'machine.networkDo': { ok: true };
+  'machine.ping': { ms: number };
+  'machine.vpn': NetworkDetails;
+  'machine.printers': Printers;
+  'machine.printer': Printers;
+  'machine.findPrinters': { found: FoundPrinter[] };
+  'print.make': PrintReady;
+  'print.asked': PrintReady & { printer: string; copies: number; color: boolean; ok: boolean };
+  'print.side': { id: string };
+  'print.send': PrintSent;
+  'print.save': { path: string };
+  'machine.addPrinter': Printers;
+  'machine.scan': { page: string; preview: string };
+  'machine.scanPage': { page: string };
+  'machine.saveScan': { path: string };
+  'machine.people': { people: PersonHere[] };
+  'machine.ease': EaseState;
+  'machine.setEase': EaseState;
+  'backup.state': BackupState;
+  'backup.set': BackupState;
+  'backup.now': BackupState;
+  'backup.look': BackupLook;
+  'backup.open': { path: string };
+  'backup.put': { put: number; renamed: number };
+  'backup.diff': BackupDiff;
+  'backup.back': { ok: true };
+  'backup.words': { words: string[] };
+  'backup.adopt': BackupState;
+  'agents.paused': { on: boolean };
+  'agents.pause': { on: boolean };
+  'setup.state': SetupState;
+  'setup.done': SetupState;
+  'machine.switchPerson': { ok: true };
+  'machine.screenOff': { ok: true };
+  'move.start': MoveState;
+  'move.state': MoveState;
+  'move.agree': MoveState;
+  'move.stop': MoveState;
+  'move.file': MovedFile;
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;
   'lock.setPin': LockState;
+  /** With no PIN given: whether the words are right. */
+  'lock.forgot': LockState;
   'money.get': MyMoneyView;
   'money.create': MyMoneyView;
   'money.freeze': { frozen: boolean };
+  'money.spending': MoneySpending;
+  'money.rates': { list: MoneyRates | null };
+  'money.limit': MoneySpending;
   'money.plan': MoneyMove;
   'money.send': MoneyMove;
+  'money.approved': { payees: ApprovedPayee[] };
+  'money.approve': { payees: ApprovedPayee[] };
+  'money.unapprove': { payees: ApprovedPayee[] };
   'privacy.report': PrivacyReport;
   'privacy.set': PrivacyReport;
   /** `on` false: lobstack.ai has no ratings to give, or can't be reached. */
   'store.ratings': { on: boolean; ratings: Record<string, StarCounts> };
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
+  'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'store.services': { services: PaidService[] };
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 
@@ -2184,14 +2604,34 @@ export interface MethodResults {
   'mail.read': { ok: true };
   'mail.flag': { ok: true };
   'mail.move': { ids: string[] };
-  'mail.send': { ok: true };
+  /** `waits`: there was no internet, so it goes by itself later. */
+  'mail.send': { ok: true; waits: boolean };
   'mail.draft': { id: string | null };
   'mail.saveAttachment': { path: string; name: string };
+  'mail.picture': { type: string; base64: string };
+  'mail.people': { people: MailAddress[] };
+  'mail.write': { text: string };
+  'mail.rules': MailRules;
+  'shown.list': { jobs: ShownJob[] };
+  'shown.counts': { counts: Partial<Record<ShownWhen, number>> };
+  'shown.try': { lines: ShownLine[] };
+  'shown.now': { done: ShownDone; lines: ShownLine[]; back: string | null };
+  'shown.save': ShownJob;
+  'shown.set': ShownJob;
+  'shown.remove': { ok: true };
+  /** `failed`: what stopped it, with the rest still to put back. */
+  'shown.back': { failed: string | null };
+  'mail.ruleTry': { count: number; rows: MailRow[] };
+  'mail.ruleSave': MailRules & { id: string; did: number };
+  'mail.ruleDelete': MailRules;
 
   'calendar.list': CalendarList;
   'calendar.events': { events: CalendarEvent[] };
-  'calendar.save': { undo: string };
-  'calendar.delete': { undo: string };
+  /** `told`: how many people were emailed. */
+  'calendar.save': { undo: string; id: string | null; told: number };
+  'calendar.delete': { undo: string; told: number };
+  'calendar.tell': { told: number };
+  'calendar.busy': { busy: CalendarBusy };
   'calendar.undo': { ok: true };
   'calendar.add': CalendarList;
   'calendar.change': CalendarList;
@@ -2200,6 +2640,16 @@ export interface MethodResults {
   'calendar.removeAccount': CalendarList;
   'calendar.addLink': CalendarList;
   'calendar.refresh': CalendarList;
+
+  'notes.list': { notes: MeetingNotes[] };
+  'notes.tell': { notes: MeetingNotes };
+  'notes.answer': { notes: MeetingNotes };
+  'notes.act': { notes: MeetingNotes | null };
+  'notes.line': { notes: MeetingNotes };
+  'notes.change': { notes: MeetingNotes };
+  'notes.save': { notes: MeetingNotes };
+  'notes.send': { notes: MeetingNotes };
+
   'web.next': { state: WebState | null; frame: WebFrame | null };
   'web.view': { ok: true };
   'web.open': { id: string };
@@ -2221,7 +2671,14 @@ export interface MethodResults {
   'web.set': { ok: true };
   'web.held': { ok: true };
   'web.retry': { ok: true };
-  'web.agents': { open: Id[] };
+  'web.agents': { open: Id[]; pages: AgentPage[]; downloads: AgentDownload[] };
+  'web.agentDownload': { ok: boolean };
+  'web.permit': { ok: true };
+  'web.logins': { logins: SavedLogin[] };
+  'web.fill': { ok: true };
+  'web.keep': { ok: true };
+  'web.apps': { apps: WebApp[] };
+  'web.app': { apps: WebApp[] };
   'code.open': CodeRoot;
   'code.list': { entries: CodeEntry[]; truncated: boolean };
   'code.files': { files: string[]; truncated: boolean };
@@ -2238,13 +2695,36 @@ export interface MethodResults {
   'code.before': { text: string | null };
   'code.commit': CodeStatus;
   'code.uncommit': { status: CodeStatus; message: string };
-  'code.log': { commits: CodeCommit[] };
+  /** `coming`: on the remote and not here yet, as of the last check. */
+  'code.log': { commits: CodeCommit[]; coming: CodeCommit[] };
   'code.branches': { branches: CodeBranch[] };
   'code.switch': CodeStatus;
   'code.fetch': CodeStatus;
   'code.pull': { status: CodeStatus; result: CodePulled };
   'code.stopMerge': CodeStatus;
   'code.push': CodeStatus;
+  'code.clashes': { files: string[] };
+  /** `only`: how many commits are on it and nowhere else. Not `done` when that needs a yes first. */
+  'code.branch': { done: boolean; sha: string; only: number };
+  'code.track': CodeStatus;
+  'code.projects': { folder: string; /** Where that is, or the home folder until something is in it. */ at: string; projects: CodeProject[] };
+  'code.openFolder': Repo;
+  'code.newProject': { repo: Repo; open: string };
+  'code.clone': Repo;
+  'code.github': CodeGitHub;
+  'code.publish': CodeStatus;
+  'code.pr': CodePull | null;
+  'code.openPr': CodePull;
+  'code.mergePr': CodePull;
+  'code.sessions': { sessions: CodeSessionRow[] };
+  'code.handOver': { ok: true };
+  'code.proposals': { proposals: CodeProposal[] };
+  'code.settle': { ok: true } | { ok: false; why: 'moved' | 'changed' };
+  'code.astacCheck': AstacChecked;
+  'code.astacTry': AstacTried;
+  'code.astacTest': AstacTested;
+  'code.astacInstall': { install: AstacInstall; bot: Bot | null };
+  'code.packages': { packages: CodePackage[]; exact: boolean };
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -2299,6 +2779,18 @@ export interface MethodResults {
   'receipt.share': { share: ReceiptShareView };
   'receipt.unshare': { ok: true };
 
+  'models.view': ModelsView;
+  'models.set': ModelsView;
+  'models.order': ModelsView;
+  'models.refresh': ModelsView;
+  'models.runOn': ModelsView;
+  'models.search': { models: ModelChoice[]; found: number };
+  'plan.start': PlanProgress;
+  'plan.cancel': { ok: true };
+  'plan.finish': ModelsView;
+  'plan.key': ModelsView;
+  'plan.logout': ModelsView;
+
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
   'provider.test': ProviderResult;
@@ -2307,6 +2799,13 @@ export interface MethodResults {
   'local.install': LocalModelsView;
   'local.start': LocalModelsView;
   'local.stop': LocalModelsView;
+  'local.pulls': LocalPullsView;
+  'local.pull': LocalPullsView;
+  'local.pullStop': LocalPullsView;
+  'local.remove': LocalPullsView;
+  'local.offer': LocalOffer;
+  'local.get': LocalOffer;
+  'local.drop': LocalOffer;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
@@ -2358,6 +2857,10 @@ export interface MethodResults {
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
   'relay.continue': Message;
+  'relay.pause': Message;
+  'relay.make': { steps: LaidStep[] };
+  'relay.start': Message;
+  'relay.list': { jobs: Message[] };
   'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];
@@ -2850,8 +3353,12 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+  /** Every agent was paused, or let go on. */
+  'agents.paused': { on: boolean };
   /** The lock screen went up or came down, in any window. */
   'lock.changed': { locked: boolean };
+  /** How far a backup is, and when it is done. */
+  'backup.changed': BackupState;
 
   /**
    * The list of workspaces, or what one of them is waiting on, changed.
@@ -2903,6 +3410,8 @@ export interface EventPayloads {
   'improvements.updated': { botId: Id | null };
   /** A bot's earned permissions changed: kept, used, revoked or expired. */
   'autonomy.updated': { botId: Id };
+  /** A workspace was made, changed, closed or opened again, or a conversation started in one (space.ts). */
+  'spaces.updated': Record<string, never>;
   /** A folder was allowed for an agent, or taken back (localFiles.ts). */
   'folders.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
@@ -2928,6 +3437,8 @@ export interface EventPayloads {
   'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
   /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
   'browser.checkNotes': { notes: HumanCheckNote[] };
+  /** Files agents' pages want to download, waiting for a yes. */
+  'browser.downloads': { downloads: AgentDownload[] };
   /** The agents' requests for a login, whole, whenever one is made or ends. */
   'login.requests': { requests: LoginRequest[] };
   /**
@@ -2946,6 +3457,8 @@ export interface EventPayloads {
    * hears this, and only the person at this computer may ask what it was.
    */
   'mail.changed': { accountId: string };
+  /** A job the person showed once did something, or changed. `say`: worth telling them. */
+  'shown.changed': { say?: string; jobId?: string };
   'calendar.changed': Record<string, never>;
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
@@ -2970,8 +3483,13 @@ export interface EventPayloads {
    * whose user clicked.
    */
   'provider.changed': { engine: string; auth: AuthStatus };
+  /** Plans, models or who uses what changed: read `models.view` again. */
+  'models.changed': Record<string, never>;
+  'plan.step': PlanProgress;
 
   /** Local models changed: a download moved on, the server started, loaded, crashed or stopped. */
+  'local.offered': LocalOffer;
+  'move.changed': MoveState;
   'local.changed': LocalModelsView;
 
   /**

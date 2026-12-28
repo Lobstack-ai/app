@@ -141,6 +141,29 @@ export function install(input: { source: string; files: readonly StateFile[]; by
   return call(`install\x01${JSON.stringify(input)}`) as Install;
 }
 
+/** What the checker, a try-out and a program's own tests say. */
+export interface Looked {
+  ok: boolean;
+  problems?: Array<Problem & { col?: number; end?: number }>;
+  agents?: AgentPowers[];
+  tests?: Array<{ name: string; ok: boolean; problem: string | { msg: string } | null }>;
+  who?: string;
+  out?: string[];
+  receipts?: Array<{ time: string; who: string; action: string; detail: string; status: string }>;
+  /** The question it stopped at, when the answers ran out. */
+  waiting?: string | null;
+  asker?: string | null;
+  acts?: string[];
+  allActs?: boolean;
+  allows?: string[];
+  stops?: string | null;
+  stopped?: { msg: string; line?: number } | null;
+}
+/** Check a program, run its tests, or try it on files held in memory: nothing it does leaves here. */
+export function look(mode: 'check' | 'run' | 'test', source: string, on: { answers?: string; day?: string; time?: string; files?: readonly StateFile[] } = {}): Looked {
+  return call([mode, source, on.answers ?? '', on.day ?? '', on.time ?? '', '', ...(on.files ?? []).map(([p, t]) => `${p}\x02${t}`)].join('\x01')) as Looked;
+}
+
 /** The language in one page, written for a model. */
 export function guide(): string {
   return (call('guide\x01') as { guide: string }).guide;

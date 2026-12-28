@@ -4,6 +4,7 @@
  * lazily (`import('./monaco.js')`), so the megabytes are paid for the first
  * time Lobstack Code opens a file and never by the rest of the app.
  */
+import { teachAstac } from './astac.js';
 import { css, html, json, monaco, typescript } from './monacoParts.js';
 import editorWorker from 'monaco-worker/editor';
 import cssWorker from 'monaco-worker/css';
@@ -55,14 +56,19 @@ for (const js of [typescript.typescriptDefaults, typescript.javascriptDefaults])
 json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: 'ignore', enableSchemaRequest: false });
 void css;
 void html;
+teachAstac(monaco);
 
 /* ---------------------------- the app's own colors ---------------------------- */
 
-/** Any CSS color as #rrggbbaa, which is all Monaco reads. */
-function hex(css: string, fallback: string): string {
+/** Any CSS color as #rrggbbaa, which is all Monaco reads. `on`: what a see-through one is laid over. */
+function hex(css: string, fallback: string, on?: string): string {
   const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (!pen || !css) return fallback;
   pen.canvas.width = pen.canvas.height = 1;
+  if (on) {
+    pen.fillStyle = on;
+    pen.fillRect(0, 0, 1, 1);
+  }
   pen.fillStyle = fallback;
   pen.fillStyle = css;
   pen.fillRect(0, 0, 1, 1);
@@ -70,40 +76,59 @@ function hex(css: string, fallback: string): string {
   return `#${[r, g, b, a].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
 }
 
+const lightness = (c: string): number => [1, 3, 5].reduce((n, i) => n + Number.parseInt(c.slice(i, i + 2), 16), 0) / 765;
+
+/** The design's own class for each kind of word. Editor.tsx names them. */
+export type Inks = Record<'word' | 'text' | 'type' | 'inside' | 'money' | 'number' | 'comment' | 'permanent', string>;
+
+/** What color the design gives one of its own classes, here and in this theme. */
+function drawn(from: HTMLElement, name: string, on: string): string {
+  const probe = document.createElement('span');
+  probe.className = name;
+  from.append(probe);
+  const color = hex(getComputedStyle(probe).color, '#808080', on).slice(0, 7);
+  probe.remove();
+  return color;
+}
+
 /** The editor in the design's colors, light or dark, read from where the window is. */
-export function paint(from: HTMLElement): void {
+export function paint(from: HTMLElement, inks: Inks): void {
   const at = getComputedStyle(from);
   const v = (name: string, fallback = '#808080'): string => hex(at.getPropertyValue(name).trim(), fallback);
-  const dark = at.colorScheme.includes('dark');
+  // A look of its own (Paper, Midnight) can be the other way round from the system's.
+  const dark = lightness(hex(at.getPropertyValue('--win').trim(), at.colorScheme.includes('dark') ? '#151517' : '#ffffff')) < 0.5;
   const solid = (name: string, fallback?: string): string => v(name, fallback).slice(0, 7);
-  const rule = (token: string, name: string, more: object = {}): object => ({ token, foreground: solid(name).slice(1), ...more });
-  const win = solid('--win', dark ? '#1c1c1f' : '#ffffff');
+  const win = solid('--win', dark ? '#151517' : '#ffffff');
+  const ink = (token: string, name: keyof Inks, more: object = {}): object => ({ token, foreground: drawn(from, inks[name], win).slice(1), ...more });
   monaco.editor.defineTheme('lobstack', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
     rules: [
-      rule('comment', '--syn-comment', { fontStyle: 'italic' }),
-      rule('keyword', '--syn-keyword'),
-      rule('string', '--syn-string'),
-      rule('string.key.json', '--syn-attr'),
-      rule('string.value.json', '--syn-string'),
-      rule('number', '--syn-number'),
-      rule('regexp', '--syn-regexp'),
-      rule('type', '--syn-type'),
-      rule('type.identifier', '--syn-type'),
-      rule('tag', '--syn-keyword'),
-      rule('attribute.name', '--syn-attr'),
-      rule('attribute.value', '--syn-string'),
-      rule('variable', '--syn-variable'),
-      rule('delimiter', '--syn-punct'),
-      rule('annotation', '--syn-meta'),
-      rule('metatag', '--syn-meta'),
+      ink('comment', 'comment'),
+      ink('keyword', 'word'),
+      ink('string', 'text'),
+      ink('string.key.json', 'type'),
+      ink('string.value.json', 'text'),
+      ink('number', 'number'),
+      ink('money', 'money'),
+      ink('inside', 'inside'),
+      ink('permanent', 'permanent'),
+      ink('regexp', 'text'),
+      ink('type', 'type'),
+      ink('type.identifier', 'type'),
+      ink('tag', 'word'),
+      ink('attribute.name', 'type'),
+      ink('attribute.value', 'text'),
+      ink('key', 'type'),
+      ink('annotation', 'type'),
+      ink('metatag', 'word'),
+      ink('strong', 'type', { fontStyle: 'bold' }),
     ] as monaco.editor.ITokenThemeRule[],
     colors: {
       'editor.background': win,
       'editor.foreground': solid('--t1', dark ? '#f5f5f7' : '#1d1d1f'),
       'editorLineNumber.foreground': v('--t3'),
-      'editorLineNumber.activeForeground': v('--t1'),
+      'editorLineNumber.activeForeground': v('--t3'),
       'editor.lineHighlightBackground': v('--tile'),
       'editor.lineHighlightBorder': '#00000000',
       'editor.selectionBackground': `${solid('--blue', '#8fa8f0')}40`,
@@ -124,7 +149,7 @@ export function paint(from: HTMLElement): void {
       'editor.findMatchBackground': `${solid('--amber', '#e0b060')}66`,
       'editor.findMatchHighlightBackground': `${solid('--amber', '#e0b060')}38`,
       'widget.shadow': '#00000000',
-      'textLink.foreground': solid('--syn-string'),
+      'textLink.foreground': solid('--blue', '#8fa8f0'),
       'editorHoverWidget.background': solid('--win2', win),
       'editorHoverWidget.border': v('--line2'),
       'input.background': solid('--win', win),

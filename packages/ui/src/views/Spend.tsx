@@ -200,7 +200,7 @@ function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
   );
 }
 
-const SOURCE_LABEL = { turn: 'agents working', router: 'routing messages', taste: 'learning taste', review: 'looking back at work', replay: 'testing skill changes' } as const;
+const SOURCE_LABEL = { turn: 'agents working', router: 'routing messages', taste: 'learning taste', review: 'looking back at work', replay: 'testing skill changes', writing: 'writing for you' } as const;
 
 /**
  * What the figures are, decided by how each request was priced, not by which
