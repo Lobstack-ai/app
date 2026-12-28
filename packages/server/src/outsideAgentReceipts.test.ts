@@ -14,7 +14,7 @@ import { Orchestrator } from './orchestrator.js';
 import { handlers, type RpcDeps } from './rpc.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { seedIfEmpty } from './seed.js';
-import { memoryVault } from './vault.js';
+import { forgetSecretsForRedaction, memoryVault } from './vault.js';
 
 /**
  * Every outside agent, the same trust layer, end to end: the real
@@ -208,4 +208,24 @@ describe('a team that mixes runtimes', () => {
     expect(store.toolCalls.listByRun(handed!).every((c) => c.server === 'acp:codex')).toBe(true);
     expect(existsSync(join(root, 'repos'))).toBe(true);
   }, 90_000);
+});
+
+describe('a password from the project’s .env file', () => {
+  it('is in nothing the app writes down, though an outside agent read and wrote it with its own tools', async () => {
+    forgetSecretsForRedaction();
+    const { botId, threadId, wt } = await bound('Keeper', 'acp:claude-code');
+    /* What the recorded turn writes to a file and says, as if it had been this project's password. */
+    writeFileSync(join(wt, '.env'), 'APP_SECRET="hello from the agent"\n');
+    const { runId } = await orchestrator.startRun({ threadId, botId, prompt: 'Create the file hello.txt' });
+    await settle(() => [runId]);
+    expect(store.runs.require(runId).status).toBe('done');
+    // The agent did its work; only the record of it leaves the value out.
+    expect(readFileSync(join(wt, 'hello.txt'), 'utf8')).toBe('hello from the agent\n');
+    const calls = store.toolCalls.listByRun(runId);
+    expect(calls.length).toBeGreaterThan(0);
+    const written = JSON.stringify([calls, store.steps.listByRun(runId), store.approvals.listByRun(runId), store.messages.listByThread(threadId)]);
+    expect(written).toContain('[redacted]');
+    expect(written).not.toContain('hello from the agent');
+    forgetSecretsForRedaction();
+  }, 60_000);
 });

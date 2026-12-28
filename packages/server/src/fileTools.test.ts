@@ -406,3 +406,27 @@ describe('edit_file on the Gateway engine', () => {
     expect(readFileSync(join(root, 'README.md'), 'utf8')).toContain('npm install');
   });
 });
+
+describe('a .env file, whose values the agent never sees', () => {
+  const ENV = 'PORT=4100\nDB_PASSWORD=plum-otter-91\n';
+
+  it('is not overwritten with the word that hid them', async () => {
+    writeFileSync(join(root, '.env'), ENV);
+    for (const [tool, args] of [
+      [write, { path: '.env', content: 'PORT= [hidden]\nDB_PASSWORD= [hidden]\nNEW=1\n' }],
+      [write, { path: '.env', content: 'PORT=4100\nDB_PASSWORD=[redacted]\n' }],
+      [edit, { path: '.env', old_text: 'PORT=4100', new_text: 'PORT=[hidden]\nNEW=1' }],
+    ] as const) {
+      await expect(tool.handler(args)).rejects.toThrow(/hidden from you/);
+      expect(readFileSync(join(root, '.env'), 'utf8')).toBe(ENV);
+    }
+  });
+
+  it('can still be added to, and other files may say [hidden]', async () => {
+    writeFileSync(join(root, '.env'), ENV);
+    await approveAndRun(edit, { path: '.env', old_text: 'PORT=4100', new_text: 'PORT=4100\nNEW=1' });
+    expect(readFileSync(join(root, '.env'), 'utf8')).toContain('NEW=1\nDB_PASSWORD=plum-otter-91');
+    await approveAndRun(write, { path: 'notes.md', content: 'The value is [hidden].\n' });
+    expect(readFileSync(join(root, 'notes.md'), 'utf8')).toContain('[hidden]');
+  });
+});

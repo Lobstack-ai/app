@@ -72,9 +72,8 @@ const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
  * BEST EFFORT, AND SAID SO. A command that was given a key can send it
- * anywhere and print it in any shape: wrapped base64, a hex dump folded at
- * 60 columns, the key cut in two, JSON with its slashes escaped. No scrub
- * catches every one, and this one does not try to. The protection is the
+ * anywhere and print it in any shape: encrypted, compressed, half of it now
+ * and half later. No scrub catches every one, and this one does not try to. The protection is the
  * person's approval of the command -- its card says the command "can send
  * these anywhere" -- and this scrub only keeps the common, accidental
  * echoes out of the transcript.
@@ -87,6 +86,7 @@ const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * depends only on the key is cut out and any base64 run containing it goes.
  */
 export function scrubberFor(values: readonly string[]): (text: string) => string {
+  const spread = spreadScrubber(values);
   const exact: string[] = [];
   const words: string[] = [];
   const cores: string[] = [];
@@ -114,9 +114,48 @@ export function scrubberFor(values: readonly string[]): (text: string) => string
       out = out.replace(new RegExp(`[A-Za-z0-9+/_-]*${escapeRe(core)}[A-Za-z0-9+/_-]*=*`, 'g'), '[redacted]');
     }
     for (const w of words) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(w)}(?![A-Za-z0-9])`, 'g'), '[redacted]');
-    return out;
+    return spread(out);
   };
 }
+
+/** Text longer than this is not searched for a value that was taken apart. */
+const MAX_SPREAD_CHARS = 2_000_000;
+
+/** Letters and digits with anything else between them, a line break included. Only letters and digits are matched, so there is one way to match and it stays fast. */
+const apart = (v: string): string => [...v.replace(/[^A-Za-z0-9]/g, '')].join('[^A-Za-z0-9]{0,20}');
+
+/**
+ * A value printed in pieces: one letter to a line, base64 or hex folded or
+ * spaced, character codes, or a hex dump (`xxd`, `hexdump -C`), whose bytes
+ * are put back together and looked at.
+ */
+function spreadScrubber(values: readonly string[]): (text: string) => string {
+  const patterns: RegExp[] = [];
+  const whole: Buffer[] = [];
+  for (const v of values) {
+    if (v.length > 512 || v.replace(/[^A-Za-z0-9]/g, '').length < MIN_SCRUB) continue;
+    const b = Buffer.from(v, 'utf8');
+    whole.push(b);
+    /* Base64 as a whole string, in either alphabet. Its last characters change with what follows, so up to three more go too. */
+    const b64 = b.toString('base64').slice(0, 4 * Math.floor(b.length / 3));
+    for (const f of new Set([b64, b64.replace(/\+/g, '-').replace(/\//g, '_')])) patterns.push(new RegExp(`${[...f].map(escapeRe).join('\\s{0,4}')}(?:\\s{0,4}[A-Za-z0-9+/_-]){0,3}(?:\\s{0,4}=){0,2}(?![A-Za-z0-9])`, 'g'));
+    for (const f of [apart(v), apart([...v].reverse().join(''))]) patterns.push(new RegExp(`(?<![A-Za-z0-9])${f}(?![A-Za-z0-9])`, 'gi'));
+    patterns.push(new RegExp([...b].map((x) => x.toString(16).padStart(2, '0')).join('(?:[^A-Za-z0-9]{0,4}(?:0x|x)?)'), 'gi'));
+    patterns.push(new RegExp(`(?<!\\d)${[...b].join('[^0-9]{1,10}')}(?!\\d)`, 'g'));
+  }
+  if (!whole.length) return (text) => text;
+  return (text) => {
+    if (text.length > MAX_SPREAD_CHARS) return text;
+    let out = text;
+    for (const re of patterns) out = out.replace(re, '[redacted]');
+    return out.replace(HEX_DUMP, (dump) => {
+      const bytes = Buffer.from([...dump.matchAll(HEX_LINE)].map((m) => m[1]!.replace(/[^0-9a-f]/gi, '')).join(''), 'hex');
+      return whole.some((w) => bytes.includes(w)) ? '[redacted]\n' : dump;
+    });
+  };
+}
+const HEX_LINE = /^[0-9a-f]{6,16}:?[ \t]+((?:[0-9a-f]{2,4}[ \t]+)*[0-9a-f]{2,4})(?=[ \t]{2}|[ \t]*$)/gim;
+const HEX_DUMP = /(?:^[0-9a-f]{6,16}:?[ \t]+[0-9a-f]{2}.*(?:\r?\n|$))+/gim;
 
 /** Output kept per stream. A failing test run has to survive this intact. */
 const HEAD_CHARS = 20_000;

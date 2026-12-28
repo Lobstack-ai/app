@@ -255,9 +255,10 @@ export interface StartSessionSpec {
   /**
    * Take secrets out of text an engine hands the agent that did not come
    * through a local tool's handler (the daemon redacts those itself): a file
-   * an outside agent asks the engine to read. Absent: nothing to redact with.
+   * an outside agent asks the engine to read. `path` is that file, because a
+   * `.env` file has all its values hidden. Absent: nothing to redact with.
    */
-  redact?: (text: string) => string;
+  redact?: (text: string, path?: string) => string;
   /**
    * The project this session works in, for what an outside agent remembers
    * per project (runtime acp.ts): a person's yes to running it where the
