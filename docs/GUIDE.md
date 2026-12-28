@@ -202,7 +202,7 @@ pnpm --filter @harness/desktop exec tauri build     # build installers
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="readme/start-light.png">
-    <img src="readme/start-dark.png" alt="Meet your agents: start a team (Sales, Finance, Support, Marketing) or one agent for one job, such as following up after sales calls, sorting the support inbox or reconciling payouts." width="800">
+    <img src="readme/start-dark.png" alt="LobstackOS with Start open: pinned apps such as Files, Browser, Mail, Calendar and Wallet, then agents and recent work." width="800">
   </picture>
 </p>
 
@@ -238,7 +238,7 @@ written about working with you in one place afterwards.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="readme/approval-light.png">
-    <img src="readme/approval-dark.png" alt="An approval card: the agent wants to change a file, the diff is shown, and nothing is written until you press Approve or Deny." width="800">
+    <img src="readme/approval-dark.png" alt="Approvals in LobstackOS: a plan with its steps, then a GitHub request with its details. Each has Approve and Not Now." width="800">
   </picture>
 </p>
 
@@ -318,14 +318,12 @@ for this computer, keeps it in its encrypted vault, and runs your agents on the
 Lobstack API (the endpoint is still `…/api/gateway/v1`) — there is nothing to
 install and no key to paste.
 
-**Credit.** The first time your account logs in from the app, it gets $5 of
-credit for 30 days, charged at provider price. No card. When it is used or
-expires, the Free plan keeps going free with your own provider key or GitHub
-Copilot (neither goes through Lobstack), or you move to Team — see
-[lobstack.ai/pricing](https://www.lobstack.ai/pricing). Team is $79 a month
-flat for up to 10 people with $20 of usage included; past that, and for credit
-you buy, models are at provider price + 50%. (There is a daily limit on how many credits are given
-out; past it, Log In still works, without the credit.)
+**What it costs.** LobstackOS is free to download and free to use with your own AI plan
+or provider key, neither of which goes through Lobstack. Models through Lobstack come
+with Team, $79 a month flat for up to 10 people with $20 of usage included; past that,
+and for credit you buy, models are at provider price + 50%. See
+[lobstack.ai/pricing](https://www.lobstack.ai/pricing). If your account was given credit
+earlier, it keeps it, and Settings shows what is left.
 
 **Once logged in**, Settings › Runtime shows which Lobstack account the app
 is using and the end of its key, with **Switch account** and **Log Out**.
