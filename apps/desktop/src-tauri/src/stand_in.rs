@@ -44,8 +44,10 @@ pub fn alone() -> bool {
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
-        CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+        DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     };
+    // `DETACHED_PROCESS`: with no console at all, no window can show and Windows
+    // has no conhost.exe to start for a program that may not start anything.
     /// PROCESS_CREATION_CHILD_PROCESS_RESTRICTED (winbase.h).
     const NO_CHILDREN: u32 = 1;
 
@@ -89,7 +91,7 @@ pub fn alone() -> bool {
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
+                EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS,
                 std::ptr::null(),
                 std::ptr::null(),
                 std::ptr::from_ref(&start).cast(),
