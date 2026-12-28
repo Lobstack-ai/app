@@ -8,7 +8,7 @@ import { FixtureTransport } from '../client/fixtures.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
 import { RunCard } from '../components/RunCard.js';
 import { whoseAccount } from '../lib/connector.js';
-import { PeopleSection } from './Settings.js';
+import { People } from '../desktop/os/settings/Accounts.js';
 
 /**
  * A server several people use, as the window shows it.
@@ -152,7 +152,7 @@ describe('whose account a connector uses', () => {
   });
 });
 
-describe('Settings › People with access', () => {
+describe('Settings › Accounts › Other People', () => {
   const list = {
     owner: 'Dan',
     people: [
@@ -162,37 +162,30 @@ describe('Settings › People with access', () => {
   };
 
   it('lists everyone with access, and lets an admin add and remove', () => {
-    const html = render(<PeopleSection initialList={list} />, asDan, { remote: true });
-    expect(html).toContain('People with access');
-    expect(html).toContain('Dan');
-    expect(html).toContain('Admin · the server’s own token');
+    const html = render(<People initial={list} />, asDan, { remote: true });
     expect(html).toContain('Maaz');
-    expect(html).toContain('Member · last used');
-    expect(html).toContain('Admin · not used yet');
-    expect(html).toContain('Add a person');
+    expect(html).toContain('Standard');
+    expect(html).toContain('Hasn’t logged in yet');
+    expect(html).toContain('Add a Person');
     expect(html.match(/>Remove</g)?.length).toBe(2);
   });
 
   it('lets a member see who has access but not change it', () => {
-    const html = render(<PeopleSection initialList={list} />, asMaaz, { remote: true });
-    expect(html).toContain('Maaz<span class="people__you"> (you)</span>');
-    expect(html).not.toContain('Add a person');
+    const html = render(<People initial={list} />, asMaaz, { remote: true });
+    expect(html).toContain('Ana');
+    expect(html).toContain('Only an admin can add or remove people');
+    expect(html).not.toContain('Add a Person');
     expect(html).not.toContain('>Remove<');
   });
 
-  it('shows a new token once, with Copy', () => {
-    const html = render(
-      <PeopleSection initialList={list} initialToken={{ name: 'Maaz', token: 'lbp_example' }} />,
-      asDan,
-      { remote: true },
-    );
+  it('shows a new key once, with Copy', () => {
+    const html = render(<People initial={list} token={{ name: 'Maaz', token: 'lbp_example' }} />, asDan, { remote: true });
     expect(html).toContain('lbp_example');
     expect(html).toContain('Copy');
-    expect(html).toContain('This is the only time it is shown');
+    expect(html).toContain('shown only once');
   });
 
-  it('is not there on a laptop’s own daemon, where there is nobody to let in', () => {
-    expect(render(<PeopleSection initialList={{ owner: 'Owner', people: [] }} />, alone, { remote: false })).toBe('');
-    expect(render(<PeopleSection initialList={list} />, null, { remote: true })).toBe('');
+  it('shows nobody from the server’s list on a laptop’s own', () => {
+    expect(render(<People initial={list} />, alone, { remote: false })).not.toContain('Maaz');
   });
 });

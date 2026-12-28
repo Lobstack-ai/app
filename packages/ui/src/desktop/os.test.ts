@@ -7,7 +7,7 @@ import { jobsNow } from './agentsNow.js';
 import { agentFor } from './ask.js';
 import { finishedBy } from './os/HomePage.js';
 import { byDay } from './os/ReceiptsPage.js';
-import { sorted, whenChanged } from './os/FilesApp.js';
+import { sorted, whenChanged } from './os/files/look.js';
 import { usdOf } from './os/WalletApp.js';
 import { layoutFor, wantsDesktop } from './useDesktop.js';
 
@@ -15,7 +15,7 @@ const run = (botId: string, title: string, status = 'done'): RunSummary => ({ ru
 
 describe('one home for each job', () => {
   it('lists every window once, in the dock’s order', () => {
-    expect(DESK_APPS.map((a) => a.id)).toEqual(APP_IDS);
+    expect(DESK_APPS.map((a) => a.id)).toEqual(APP_IDS.filter((id) => id !== 'ext' && !id.startsWith('viewer')));
   });
 
   it('opens the window that owns a place', () => {
@@ -61,8 +61,8 @@ describe('Home', () => {
   it('says what each agent finished, once each, and leaves out what failed', () => {
     const got = finishedBy([run('a', 'Payouts'), run('b', 'Broke', 'failed'), run('a', 'Invoices'), run('c', 'Poster')]);
     expect(got).toEqual([
-      { botId: 'a', job: 'Payouts', more: 1 },
-      { botId: 'c', job: 'Poster', more: 0 },
+      { botId: 'a', job: 'Payouts', more: 1, runId: 'a-Payouts' },
+      { botId: 'c', job: 'Poster', more: 0, runId: 'c-Poster' },
     ]);
   });
 

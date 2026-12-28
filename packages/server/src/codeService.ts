@@ -68,7 +68,7 @@ const clash = (m: string): ProtocolError => new ProtocolError(ErrorCodes.CONFLIC
 const gone = (m: string): ProtocolError => new ProtocolError(ErrorCodes.NOT_FOUND, m);
 const OUTSIDE = 'That isn’t inside this project.';
 
-interface Place {
+export interface Place {
   repo: Repo;
   /** The project folder, links followed. */
   root: string;
@@ -78,7 +78,8 @@ interface Place {
 export function placeOf(deps: ChangesDeps, p: CodePlace): Place {
   const repo = typeof p.repoId === 'string' ? deps.store.repos.get(p.repoId) : undefined;
   if (!repo) throw gone('That project was removed.');
-  if (!deps.repos.isCloned(repo.id)) throw clash(repo.kind === 'local' ? `${repo.name} isn’t where it was. Add its folder again.` : `${repo.name} is still being copied.`);
+  // A folder of the person's opens with or without git in it (`trackIn` starts it).
+  if (!(repo.kind === 'local' ? existsSync(repo.remoteUrl) : deps.repos.isCloned(repo.id))) throw clash(repo.kind === 'local' ? `${repo.name} isn’t where it was. Add its folder again.` : `${repo.name} is still being copied.`);
   let at = deps.repos.gitDirFor(repo.id);
   if (p.threadId !== undefined) {
     if (typeof p.threadId !== 'string' || !deps.store.threads.get(p.threadId)) throw gone('That conversation is not there any more.');
@@ -113,9 +114,9 @@ export function insideOf(root: string, path: unknown): { rel: string; full: stri
   return { rel: where.rel, full: join(real, ...where.segments.slice(have)) };
 }
 
-const hashOf = (b: Buffer): string => createHash('sha256').update(b).digest('hex').slice(0, 32);
+export const hashOf = (b: Buffer): string => createHash('sha256').update(b).digest('hex').slice(0, 32);
 
-function plainly(err: unknown): never {
+export function plainly(err: unknown): never {
   if (err instanceof ProtocolError) throw err;
   const { code } = (err ?? {}) as NodeJS.ErrnoException;
   if (code === 'ENOENT') throw gone('That isn’t there any more.');
@@ -130,9 +131,12 @@ function plainly(err: unknown): never {
 /* Files                                                             */
 /* ================================================================ */
 
+/** Its own git, not that of a folder it happens to be inside. */
+export const tracked = (root: string): boolean => existsSync(join(root, '.git'));
+
 export function openPlace(deps: ChangesDeps, p: CodePlace): CodeRoot {
   const { repo, root, threadId } = placeOf(deps, p);
-  return { root, sep, name: repo.name, copy: repo.kind !== 'local', agent: threadId !== null };
+  return { root, sep, name: repo.name, copy: repo.kind !== 'local', agent: threadId !== null, tracked: tracked(root) };
 }
 
 export async function listIn(deps: ChangesDeps, p: CodePlace & { path?: string }): Promise<{ entries: CodeEntry[]; truncated: boolean }> {
@@ -146,7 +150,7 @@ export async function listIn(deps: ChangesDeps, p: CodePlace & { path?: string }
       return { name: d.name, path: at.rel ? `${at.rel}/${d.name}` : d.name, kind: folder ? 'folder' : 'file', ignored: false };
     }),
   );
-  if (entries.length) {
+  if (entries.length && tracked(root)) {
     const out = await git(['-c', 'core.quotePath=false', 'check-ignore', '--', ...entries.slice(0, 1_500).map((e) => `./${e.path}`)], { cwd: root });
     const ignored = new Set(out.stdout.split('\n').map((l) => l.replace(/^"|"$/g, '').replace(/^\.\//, '')));
     for (const e of entries) e.ignored = ignored.has(e.path);
@@ -155,7 +159,24 @@ export async function listIn(deps: ChangesDeps, p: CodePlace & { path?: string }
   return { entries, truncated: names.length > entries.length };
 }
 
+/** Folders nobody edits by hand, in a project with no .gitignore to say so. */
+const SKIP = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', 'target', '.next']);
+async function walked(root: string): Promise<{ files: string[]; truncated: boolean }> {
+  const files: string[] = [];
+  const go = async (at: string): Promise<void> => {
+    for (const d of await readdir(join(root, at), { withFileTypes: true }).catch(() => [])) {
+      if (files.length >= FILES_MAX) return;
+      const path = at ? `${at}/${d.name}` : d.name;
+      if (d.isFile()) files.push(path);
+      else if (d.isDirectory() && !SKIP.has(d.name)) await go(path);
+    }
+  };
+  await go('');
+  return { files: files.sort(), truncated: files.length >= FILES_MAX };
+}
+
 async function known(root: string): Promise<{ files: string[]; truncated: boolean }> {
+  if (!tracked(root)) return walked(root);
   const [all, lost] = await Promise.all([
     git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root }),
     git(['ls-files', '-z', '--deleted'], { cwd: root }),
@@ -188,7 +209,7 @@ export async function readIn(deps: ChangesDeps, p: CodePlace & { path: string })
 }
 
 /** Written beside the file and moved into its place, so a full disk or a crash never leaves half a file. */
-async function put(full: string, body: Buffer): Promise<void> {
+export async function put(full: string, body: Buffer): Promise<void> {
   const mode = await stat(full).then((s) => s.mode & 0o777, () => null);
   const tmp = join(dirname(full), `.${basename(full).slice(0, 80)}.${randomBytes(4).toString('hex')}.tmp`);
   try {
@@ -211,7 +232,7 @@ async function put(full: string, body: Buffer): Promise<void> {
 
 /** Saves to one file wait for each other: two at once would both see the old one. */
 const queues = new Map<string, Promise<unknown>>();
-function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+export function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   const run = (queues.get(key) ?? Promise.resolve()).then(work, work);
   const tail = run.catch(() => undefined).finally(() => {
     if (queues.get(key) === tail) queues.delete(key);
@@ -342,7 +363,7 @@ function timed<T>(script: Script, args: unknown[], ms: number): T {
 async function candidates(root: string, q: CodeQuery): Promise<string[]> {
   const within = q.within?.trim().replace(/^\.\//, '').replace(/^\*(?=\.)/, '').toLowerCase() ?? '';
   let files: string[];
-  if (!q.regex) {
+  if (!q.regex && tracked(root)) {
     // Git reads the files fast and says which have the words; where they are is worked out here.
     const out = await git(['grep', '-l', '-z', '-I', '-F', '--untracked', ...(q.matchCase ? [] : ['-i']), '-e', q.text], { cwd: root });
     files = out.code === 0 || out.code === 1 ? out.stdout.split('\0').filter(Boolean) : (await known(root)).files;
@@ -468,7 +489,7 @@ export function parseStatus(out: string): Pick<CodeStatus, 'branch' | 'head' | '
 
 const checked = new Map<string, string>();
 
-async function remoteOf(place: Place): Promise<{ url: string; label: string; path: string | null } | null> {
+export async function remoteOf(place: Place): Promise<{ url: string; label: string; path: string | null } | null> {
   let { remoteUrl: url } = place.repo;
   if (place.repo.kind === 'local') {
     const res = await git(['remote', 'get-url', 'origin'], { cwd: place.root });
@@ -481,7 +502,8 @@ async function remoteOf(place: Place): Promise<{ url: string; label: string; pat
   return { url, label, path: info.webUrl ? info.webUrl.replace(/^https:\/\//, '') : null };
 }
 
-async function statusOf(place: Place): Promise<CodeStatus> {
+export async function statusOf(place: Place): Promise<CodeStatus> {
+  if (!tracked(place.root)) return { branch: null, head: null, upstream: null, ahead: 0, behind: 0, files: [], truncated: false, remote: null, remotePath: null, merging: false, checkedAt: null, untracked: true };
   const [res, remote, dir] = await Promise.all([
     git(['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], { cwd: place.root }),
     remoteOf(place),
@@ -522,7 +544,7 @@ function pathsFor(root: string, paths: unknown): string[] {
 const chunks = <T>(all: T[], n = 200): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, i * n + n));
 
 /** One git command that changes things at a time in each project. */
-const alone = <T>(place: Place, work: () => Promise<T>): Promise<T> => inTurn(`git:${place.root}`, work);
+export const alone = <T>(place: Place, work: () => Promise<T>): Promise<T> => inTurn(`git:${place.root}`, work);
 
 export function stageIn(deps: ChangesDeps, p: CodePlace & { paths: string[]; on: boolean }): Promise<CodeStatus> {
   const place = placeOf(deps, p);
@@ -573,7 +595,7 @@ export async function beforeIn(deps: ChangesDeps, p: CodePlace & { path: string 
   return { text: out.ok && !out.stdout.slice(0, 8_000).includes('\0') ? out.stdout.replace(/^\ufeff/, '') : null };
 }
 
-export function commitIn(deps: ChangesDeps, p: CodePlace & { message: string; all?: boolean }): Promise<CodeStatus> {
+export function commitIn(deps: ChangesDeps, p: CodePlace & { message: string; all?: boolean; paths?: string[] }): Promise<CodeStatus> {
   const place = placeOf(deps, p);
   const message = String(p.message ?? '').trim();
   if (!message) throw bad('A commit needs a few words about what changed.');
@@ -582,7 +604,17 @@ export function commitIn(deps: ChangesDeps, p: CodePlace & { message: string; al
     const now = await statusOf(place);
     const unsettled = now.files.filter((f) => f.unstaged === '!').map((f) => f.path);
     if (unsettled.length) throw clash(`${unsettled[0]} still has lines from both sides. Settle it, then add it to the commit.`);
-    if (p.all) await must(['add', '-A'], place.root, 'The changes couldn’t be added');
+    // Git takes a merge whole or not at all.
+    const only = p.paths && !now.merging ? pathsFor(place.root, p.paths) : null;
+    if (only && only.length < now.files.length) {
+      // A renamed file is two paths: the old one goes with it.
+      const both = [...only, ...now.files.flatMap((f) => (f.from && only.includes(f.path) ? [f.from] : []))];
+      for (const some of chunks(both)) await must(['--literal-pathspecs', 'add', '-A', '--', ...some], place.root, 'Those files couldn’t be added');
+      const res = await git(['--literal-pathspecs', ...(await gitIdentity(place.root)), 'commit', '-q', '-m', message, '--only', '--', ...both], { cwd: place.root, timeoutMs: NET_MS });
+      if (!res.ok) throw clash(`The commit didn’t happen. ${trimGitError((res.stderr || res.stdout).trim(), null) || 'Git gave no reason'}`);
+      return statusOf(place);
+    }
+    if (p.all || only) await must(['add', '-A'], place.root, 'The changes couldn’t be added');
     if (!now.merging && (await git(['diff', '--cached', '--quiet'], { cwd: place.root })).ok) throw clash('There is nothing to commit.');
     const res = await git([...(await gitIdentity(place.root)), 'commit', '-q', '-m', message], { cwd: place.root, timeoutMs: NET_MS });
     if (!res.ok) throw clash(`The commit didn’t happen. ${trimGitError((res.stderr || res.stdout).trim(), null) || 'Git gave no reason'}`);
@@ -603,27 +635,35 @@ export function uncommitIn(deps: ChangesDeps, p: CodePlace): Promise<{ status: C
   });
 }
 
-export async function logIn(deps: ChangesDeps, p: CodePlace & { limit?: number }): Promise<{ commits: CodeCommit[] }> {
-  const place = placeOf(deps, p);
-  const limit = Math.min(200, Math.max(1, Number(p.limit) || 40));
-  const s = await statusOf(place);
-  if (!s.head) return { commits: [] };
-  const out = await must(['log', '-n', String(limit), '--name-only', '--format=%x1e%H%x1f%s%x1f%an%x1f%aI%x1f'], place.root, 'The history couldn’t be read');
-  // A branch that was never published still starts from commits that were.
-  const local = new Set(s.remote === null ? [] : (await git(['rev-list', '-n', '500', 'HEAD', '--not', ...(s.upstream ? [s.upstream] : ['--remotes'])], { cwd: place.root })).stdout.split('\n'));
-  const commits = out
+const LOG = ['--name-only', '--format=%x1e%H%x1f%s%x1f%an%x1f%aI%x1f'];
+const commitsOf = (out: string, local: (sha: string) => boolean): CodeCommit[] =>
+  out
     .split('\u001e')
     .filter((r) => r.trim())
     .map((r) => {
       const [sha = '', subject = '', author = '', date = '', files = ''] = r.split('\u001f');
-      return { sha, subject, author, date, local: local.has(sha), files: files.split('\n').filter(Boolean).slice(0, 200) };
+      return { sha, subject, author, date, local: local(sha), files: files.split('\n').filter(Boolean).slice(0, 200) };
     });
-  return { commits };
+
+export async function logIn(deps: ChangesDeps, p: CodePlace & { limit?: number }): Promise<{ commits: CodeCommit[]; coming: CodeCommit[] }> {
+  const place = placeOf(deps, p);
+  const limit = Math.min(200, Math.max(1, Number(p.limit) || 40));
+  const s = await statusOf(place);
+  if (!s.head) return { commits: [], coming: [] };
+  const out = await must(['log', '-n', String(limit), ...LOG], place.root, 'The history couldn’t be read');
+  // A branch that was never published still starts from commits that were.
+  const local = new Set(s.remote === null ? [] : (await git(['rev-list', '-n', '500', 'HEAD', '--not', ...(s.upstream ? [s.upstream] : ['--remotes'])], { cwd: place.root })).stdout.split('\n'));
+  const coming = s.upstream && s.behind ? await git(['log', '-n', '50', ...LOG, `HEAD..${s.upstream}`], { cwd: place.root }) : null;
+  return { commits: commitsOf(out, (sha) => local.has(sha)), coming: coming?.ok ? commitsOf(coming.stdout, () => false) : [] };
 }
+
+/** Changes left on a branch, kept under its name until it is opened again. */
+const WAITING = 'refs/lobstack/waiting';
 
 export async function branchesIn(deps: ChangesDeps, p: CodePlace): Promise<{ branches: CodeBranch[] }> {
   const place = placeOf(deps, p);
   const out = await must(['for-each-ref', '--sort=-committerdate', '--count=600', '--format=%(refname)%1f%(HEAD)%1f%(committerdate:iso-strict)%1f%(subject)%1e', 'refs/heads', 'refs/remotes/origin'], place.root, 'The branches couldn’t be read');
+  const waits = new Set((await git(['for-each-ref', '--format=%(refname)', WAITING], { cwd: place.root })).stdout.split('\n').map((l) => l.slice(WAITING.length + 1)));
   const branches: CodeBranch[] = [];
   for (const rec of out.split('\u001e')) {
     const [full = '', head = '', date = '', subject = ''] = rec.replace(/^\n/, '').split('\u001f');
@@ -631,14 +671,14 @@ export async function branchesIn(deps: ChangesDeps, p: CodePlace): Promise<{ bra
     const name = full.replace(/^refs\/(heads|remotes\/origin)\//, '');
     if (!name || (remote && (name === 'HEAD' || branches.some((b) => b.name === name)))) continue;
     const threadId = !remote && name.startsWith('lob/') && deps.store.threads.get(name.slice(4)) ? name.slice(4) : null;
-    branches.push({ name, current: head === '*', remote, threadId, date, subject });
+    branches.push({ name, current: head === '*', remote, threadId, date, subject, waiting: !remote && waits.has(name) });
   }
   // A branch listed as the remote's before its own copy here was seen.
   const mine = new Set(branches.filter((b) => !b.remote).map((b) => b.name));
   return { branches: branches.filter((b) => !b.remote || !mine.has(b.name)) };
 }
 
-export function switchIn(deps: ChangesDeps, p: CodePlace & { name: string; make?: boolean; from?: string }): Promise<CodeStatus> {
+export function switchIn(deps: ChangesDeps, p: CodePlace & { name: string; make?: boolean; from?: string; leave?: boolean }): Promise<CodeStatus> {
   const place = placeOf(deps, p);
   if (place.threadId) throw clash('This is an agent’s own copy, so it stays on its branch.');
   const name = String(p.name ?? '').trim();
@@ -649,8 +689,77 @@ export function switchIn(deps: ChangesDeps, p: CodePlace & { name: string; make?
     const here = (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], { cwd: place.root })).ok;
     if (p.make && here) throw clash(`There is already a branch called ${name}.`);
     const args = p.make ? ['switch', '-q', '-c', name, '--no-track', ...(p.from ? [p.from] : [])] : here ? ['switch', '-q', name] : ['switch', '-q', '-c', name, '--track', `origin/${name}`];
+    const now = await statusOf(place);
+    const back = `${WAITING}/${name}`;
+    const waits = (await git(['rev-parse', '--verify', '--quiet', back], { cwd: place.root })).stdout.trim();
+    if (waits && now.files.length && !p.leave) throw clash(`${name} has changes waiting there already. Leave these on ${now.branch ?? 'this branch'}, or commit them first. Nothing was changed.`);
+    const left = p.leave && now.branch && now.files.length ? await setAside(place, now.branch) : null;
     const res = await git(args, { cwd: place.root });
-    if (!res.ok) throw clash(switchFailure(res.stderr || res.stdout, name));
+    if (!res.ok) {
+      if (left) await putBack(place, left, `${WAITING}/${now.branch}`);
+      throw clash(switchFailure(res.stderr || res.stdout, name));
+    }
+    if (waits && !(await putBack(place, waits, back))) throw clash(`You’re on ${name}, and the changes that were waiting here don’t fit it any more. They are still kept.`);
+    return statusOf(place);
+  });
+}
+
+async function setAside(place: Place, branch: string): Promise<string> {
+  await must([...(await gitIdentity(place.root)), 'stash', 'push', '-q', '--include-untracked', '-m', `Left on ${branch}`], place.root, 'Your changes couldn’t be left there');
+  const sha = (await must(['rev-parse', 'refs/stash'], place.root, 'Your changes couldn’t be left there')).trim();
+  await must(['update-ref', `${WAITING}/${branch}`, sha], place.root, 'Your changes couldn’t be left there');
+  await git(['stash', 'drop', '-q', 'stash@{0}'], { cwd: place.root });
+  return sha;
+}
+async function putBack(place: Place, sha: string, ref: string): Promise<boolean> {
+  const id = await gitIdentity(place.root);
+  const ok = (await git([...id, 'stash', 'apply', '-q', '--index', sha], { cwd: place.root })).ok || (await git([...id, 'stash', 'apply', '-q', sha], { cwd: place.root })).ok;
+  if (ok) await git(['update-ref', '-d', ref], { cwd: place.root });
+  return ok;
+}
+
+/** Which of the changed files are not the same on that branch as here. */
+export async function clashesIn(deps: ChangesDeps, p: CodePlace & { name: string }): Promise<{ files: string[] }> {
+  const place = placeOf(deps, p);
+  if (!validRef(p.name)) throw bad('That isn’t a branch.');
+  const now = await statusOf(place);
+  const here = (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${p.name}`], { cwd: place.root })).ok;
+  const out = await must(['diff', '--name-only', '-z', 'HEAD', here ? `refs/heads/${p.name}` : `refs/remotes/origin/${p.name}`, '--'], place.root, 'That branch couldn’t be read');
+  const there = new Set(out.split('\0'));
+  return { files: now.files.filter((f) => there.has(f.path)).map((f) => f.path) };
+}
+
+export function branchIn(deps: ChangesDeps, p: CodePlace & { do: 'delete' | 'restore'; name: string; sha?: string; sure?: boolean }): Promise<{ done: boolean; sha: string; only: number }> {
+  const place = placeOf(deps, p);
+  if (!validRef(p.name) || p.name === 'HEAD') throw bad('That isn’t a branch.');
+  return alone(place, async () => {
+    if (p.do === 'restore') {
+      if (!/^[0-9a-f]{40,64}$/.test(p.sha ?? '')) throw bad('That isn’t a commit.');
+      await must(['branch', '--no-track', p.name, p.sha!], place.root, `${p.name} couldn’t be put back`);
+      return { done: true, sha: p.sha!, only: 0 };
+    }
+    const now = await statusOf(place);
+    if (p.name === now.branch) throw clash('You’re on that branch. Switch to another one first.');
+    if (p.name.startsWith('lob/')) throw clash('That branch is an agent’s own copy. Archive its conversation instead.');
+    const sha = (await must(['rev-parse', '--verify', `refs/heads/${p.name}`], place.root, 'That branch couldn’t be found')).trim();
+    const only = Number((await git(['rev-list', '--count', sha, '--not', `--exclude=${p.name}`, '--branches', '--remotes'], { cwd: place.root })).stdout) || 0;
+    const waits = (await git(['rev-parse', '--verify', '--quiet', `${WAITING}/${p.name}`], { cwd: place.root })).ok;
+    if ((only || waits) && !p.sure) return { done: false, sha, only };
+    await must(['branch', '-D', p.name], place.root, `${p.name} couldn’t be deleted`);
+    if (waits) await git(['update-ref', '-d', `${WAITING}/${p.name}`], { cwd: place.root });
+    return { done: true, sha, only };
+  });
+}
+
+/** Start a history: git, and one commit with everything that is there now. */
+export function trackIn(deps: ChangesDeps, p: CodePlace): Promise<CodeStatus> {
+  const place = placeOf(deps, p);
+  return alone(place, async () => {
+    if (!tracked(place.root)) await must(['init', '-q', '-b', 'main'], place.root, 'A history couldn’t be started');
+    if (!(await git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: place.root })).ok) {
+      await must(['add', '-A'], place.root, 'The files couldn’t be added');
+      await must([...(await gitIdentity(place.root)), 'commit', '-q', '--allow-empty', '-m', 'First version'], place.root, 'The first version couldn’t be kept');
+    }
     return statusOf(place);
   });
 }
@@ -678,10 +787,13 @@ function netFailure(res: GitResult, token: string | null, remote: string, doing:
 }
 const SSH = { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
 
+/** The login for a remote: the copy's own, or for a folder that goes to GitHub over https, the GitHub connection's. Anything else is the person's own git setup. */
+const tokenOf = async (deps: ChangesDeps, repo: Repo, url: string): Promise<string | null> => (repo.kind === 'clone' || /^https:\/\/([^/@]+@)?github\.com\//i.test(url) ? deps.tokenFor(repo) : null);
+
 async function fetchFor(deps: ChangesDeps, place: Place): Promise<string> {
   const remote = await remoteOf(place);
   if (!remote) throw clash('This project is only on this computer, so there is nowhere to check.');
-  const token = place.repo.kind === 'clone' ? await deps.tokenFor(place.repo) : null;
+  const token = await tokenOf(deps, place.repo, remote.url);
   // A copy's address has no login in it, so with one it goes along as an argument and is never written down (git.ts).
   const args = token ? ['fetch', '--prune', authedRemote(remote.url, token), '+refs/heads/*:refs/remotes/origin/*'] : ['fetch', '--prune', 'origin'];
   const res = await git(args, { cwd: place.root, timeoutMs: NET_MS, env: SSH });
@@ -698,7 +810,7 @@ export function fetchIn(deps: ChangesDeps, p: CodePlace): Promise<CodeStatus> {
   });
 }
 
-export function pullIn(deps: ChangesDeps, p: CodePlace & { clash?: 'mine' | 'theirs' | 'hand' }): Promise<{ status: CodeStatus; result: CodePulled }> {
+export function pullIn(deps: ChangesDeps, p: CodePlace & { clash?: 'mine' | 'theirs' | 'both' | 'hand' }): Promise<{ status: CodeStatus; result: CodePulled }> {
   const place = placeOf(deps, p);
   return alone(place, async () => {
     const before = await statusOf(place);
@@ -710,19 +822,45 @@ export function pullIn(deps: ChangesDeps, p: CodePlace & { clash?: 'mine' | 'the
     if (now.behind === 0) return { status: now, result: { did: 'nothing' } };
     const id = await gitIdentity(place.root);
     const lines = p.clash === 'mine' ? ['-X', 'ours'] : p.clash === 'theirs' ? ['-X', 'theirs'] : [];
-    const res = await git([...id, 'merge', '--no-edit', '-q', ...lines, now.upstream], { cwd: place.root, timeoutMs: NET_MS });
+    const res = await git([...id, '-c', 'merge.conflictStyle=merge', 'merge', '--no-edit', '-q', ...lines, now.upstream], { cwd: place.root, timeoutMs: NET_MS });
     if (res.ok) return { status: await statusOf(place), result: { did: 'pulled', commits: now.behind } };
     const said = `${res.stderr}\n${res.stdout}`;
     const files = (await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: place.root })).stdout.split('\0').filter(Boolean);
     if (files.length) {
       if (p.clash === 'hand') return { status: await statusOf(place), result: { did: 'settle', files } };
+      if (p.clash === 'both' && (await keepBoth(place.root, files))) {
+        const done = await git([...id, 'commit', '--no-edit', '-q'], { cwd: place.root, timeoutMs: NET_MS });
+        if (done.ok) return { status: await statusOf(place), result: { did: 'pulled', commits: now.behind } };
+      }
+      const said = await sidesOf(place.root, files[0]!);
+      const who = (await git(['log', '-1', '--format=%an', `HEAD..${now.upstream}`, '--', files[0]!], { cwd: place.root })).stdout.trim();
       await must(['merge', '--abort'], place.root, 'The merge couldn’t be taken back');
-      return { status: await statusOf(place), result: { did: 'clash', files, from: remote } };
+      if (p.clash === 'both') throw clash(`${files[0]} can’t have both. Keep one side, or settle it by hand. Nothing was changed.`);
+      return { status: await statusOf(place), result: { did: 'clash', files, from: remote, who: who || remote, ...said } };
     }
     if (/would be overwritten|commit your changes or stash/i.test(said)) throw clash(`${some(named(said))} changed on ${remote} too, and your changes aren’t committed. Commit them, then pull. Nothing was changed.`);
     await git(['merge', '--abort'], { cwd: place.root });
     throw clash(`The new commits couldn’t be brought in, and nothing was changed. Git said: ${trimGitError(first(res), null)}`);
   });
+}
+
+const HUNK = /^<{7}[^\n]*\n([\s\S]*?)^={7}\r?\n([\s\S]*?)^>{7}[^\n]*(?:\n|$)/gm;
+/** The lines the two sides have in place of each other, the first ones in the file. */
+async function sidesOf(root: string, path: string): Promise<{ yours: string; theirs: string }> {
+  const text = (await textOf(root, path))?.text ?? '';
+  const m = new RegExp(HUNK.source, 'm').exec(text);
+  const short = (t = ''): string => t.replace(/\s+$/, '').split('\n').slice(0, 5).map((l) => l.slice(0, 200)).join('\n');
+  return { yours: short(m?.[1]), theirs: short(m?.[2]) };
+}
+/** Yours, then theirs, wherever the two are in place of each other. False when a file has no such lines: one side deleted it, or it isn't text. */
+async function keepBoth(root: string, files: string[]): Promise<boolean> {
+  for (const path of files) {
+    const got = await textOf(root, path, EDIT_MAX);
+    if (!got || !/^<{7}/m.test(got.text)) return false;
+    await put(got.full, Buffer.from(got.text.replace(HUNK, (_all, a: string, b: string) => a + b), 'utf8'));
+    if (!(await git(['--literal-pathspecs', 'add', '--', path], { cwd: root })).ok) return false;
+  }
+  return true;
 }
 
 export function stopMergeIn(deps: ChangesDeps, p: CodePlace): Promise<CodeStatus> {
@@ -740,7 +878,7 @@ export function pushIn(deps: ChangesDeps, p: CodePlace): Promise<CodeStatus> {
     if (!now.branch || !now.head) throw clash(now.head ? 'This folder isn’t on a branch right now. Pick one first.' : 'There are no commits to send yet.');
     const remote = await remoteOf(place);
     if (!remote) throw clash('This project is only on this computer. Add a remote called origin to send it somewhere.');
-    const token = place.repo.kind === 'clone' ? await deps.tokenFor(place.repo) : null;
+    const token = await tokenOf(deps, place.repo, remote.url);
     const spec = `refs/heads/${now.branch}:refs/heads/${now.branch}`;
     // Never forced: when the other side moved, the person finds out instead of somebody's commits being replaced.
     const res = await git(token ? ['push', '--porcelain', authedRemote(remote.url, token), spec] : ['push', '--porcelain', '--set-upstream', 'origin', spec], { cwd: place.root, timeoutMs: NET_MS, env: SSH });

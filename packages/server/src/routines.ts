@@ -303,6 +303,8 @@ export interface SchedulerOptions {
   lateGraceMs?: number;
   /** See `CATCH_UP_SPACING_MS`. Tests use 0. */
   catchUpSpacingMs?: number;
+  /** Every agent paused by the person (pause.ts): nothing fires. What passes meanwhile is late or missed, as if the app were closed. */
+  paused?: () => boolean;
 }
 
 /**
@@ -558,7 +560,7 @@ export class Scheduler {
    * timer fires would otherwise read the same `nextRunAt` and fire it again.
    */
   async tick(now = this.now()): Promise<Id[]> {
-    if (this.ticking || this.stopped) return [];
+    if (this.ticking || this.stopped || this.opts.paused?.()) return [];
     this.ticking = true;
     const ticking = this.tickNow(now);
     this.current = ticking;

@@ -793,6 +793,8 @@ describe('patch updates round-trip every field the type admits', () => {
     });
 
     const patch: Required<Parameters<Store['bots']['update']>[1]> = {
+      access: { mail: 'read', calendar: 'save', files: 'read', web: 'none', money: 'none', send: 'none', code: 'read' },
+      paused: true,
       name: 'Ada Reborn',
       role: 'handles refunds',
       systemPrompt: 'Be terse.',

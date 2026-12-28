@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addSpace, closeApp, closeSpace, DOCK_ROOM, emptyDesk, fitRect, frameOf, frontOf, goToSpace, MAX_SPACES, MIN_H, MIN_W, minimizeApp,
-  nudgeApp, openApp, placeApp, pressDock, readDesk, renameSpace, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill, winOf,
+  closeApp, DOCK_ROOM, emptyDesk, fitRect, frameOf, frontOf, goToSpace, MIN_H, MIN_W, minimizeApp,
+  nudgeApp, openApp, placeApp, pressDock, putBack, readDesk, resizeRect, sendToSpace, showDesktop, snapApp, snapAt, stepSpace, toggleFill, winOf, withSpaces,
   type AppId, type Desk,
 } from './windows.js';
 
@@ -109,44 +109,48 @@ describe('moving, sizing and snapping', () => {
   });
 });
 
-describe('desktops', () => {
-  it('a new one is empty and in front; opening an app from another goes to it', () => {
-    let d = addSpace(open('lobstack'));
-    expect(d.active).toBe('s2');
+describe('workspaces', () => {
+  const three = [{ id: 'main', name: 'Everyday' }, { id: 'spc_a', name: 'Acme' }, { id: 'spc_b', name: 'Taxes' }];
+  const inA = (d: Desk): Desk => goToSpace(withSpaces(d, three), 'spc_a');
+  it('each has its own window for an app, and opening one never moves the person', () => {
+    const d = inA(open('lobstack'));
     expect(frontOf(d)).toBeUndefined();
-    d = openApp(d, 'lobstack', area);
-    expect(d.active).toBe('s1');
-    expect(d.wins).toHaveLength(1);
+    const both = openApp(d, 'lobstack', area);
+    expect(both.active).toBe('spc_a');
+    expect(both.wins).toHaveLength(2);
+    // What is done to one leaves the other where it was.
+    const snapped = snapApp(both, 'lobstack', 'left');
+    expect([winOf(snapped, 'lobstack')!.snap, winOf(snapped, 'lobstack', 'main')!.snap]).toEqual(['left', null]);
+    expect(closeApp(snapped, 'lobstack').wins.map((w) => w.space)).toEqual(['main']);
   });
-  it('closing one moves its windows, never closes them, and the last one stays', () => {
-    const d = openApp(addSpace(open('lobstack')), 'agents', area);
-    const c = closeSpace(d, 's2');
-    expect(c.spaces).toHaveLength(1);
-    expect(c.active).toBe('s1');
-    expect(winOf(c, 'agents')?.space).toBe('s1');
-    expect(closeSpace(c, 's1')).toBe(c);
+  it('moves a window across, over one that is there, and puts both back', () => {
+    const a = placeApp(openApp(inA(open('files')), 'files', area), 'files', { x: 9, y: 9, w: 700, h: 500 }, area);
+    const sent = sendToSpace(a, 'files', 'main');
+    expect(sent.wins).toHaveLength(1);
+    expect(winOf(sent, 'files', 'main')!.rect.x).toBe(9);
+    expect(putBack(sent, 'files', a, ['main', 'spc_a']).wins).toEqual(a.wins);
+    expect(sendToSpace(a, 'files', 'nope')).toBe(a);
+    expect(sendToSpace(a, 'files', 'spc_a')).toBe(a);
   });
-  it('steps between them, stops at the ends, and has a limit', () => {
-    let d = addSpace(emptyDesk());
-    expect(stepSpace(d, 1)).toBe(d);
-    d = stepSpace(d, -1);
-    expect(d.active).toBe('s1');
-    for (let i = 0; i < 20; i += 1) d = addSpace(d);
-    expect(d.spaces).toHaveLength(MAX_SPACES);
-    expect(new Set(d.spaces.map((s) => s.name)).size).toBe(MAX_SPACES);
+  it('steps between them and stops at the ends', () => {
+    const d = withSpaces(emptyDesk(), three);
+    expect(stepSpace(d, -1)).toBe(d);
+    expect(stepSpace(d, 1).active).toBe('spc_a');
     expect(goToSpace(d, 'nope')).toBe(d);
   });
-  it('keeps the old name when the new one is blank, and sends a window across', () => {
-    const d = addSpace(open('agents'));
-    expect(renameSpace(d, 's2', '   ').spaces[1]!.name).toBe('Workspace 2');
-    expect(renameSpace(d, 's2', ' Taxes ').spaces[1]!.name).toBe('Taxes');
-    expect(winOf(sendToSpace(d, 'agents', 's2'), 'agents')?.space).toBe('s2');
+  it('keeps a closed one’s windows for when it opens again', () => {
+    const d = openApp(inA(emptyDesk()), 'mail', area);
+    const closed = withSpaces(d, [three[0]!]);
+    expect(closed.active).toBe('main');
+    expect(frontOf(closed)).toBeUndefined();
+    expect(frontOf(goToSpace(withSpaces(closed, three), 'spc_a'))?.app).toBe('mail');
+    expect(withSpaces(d, three)).toBe(d);
   });
 });
 
 describe('remembering it', () => {
   it('comes back as it was', () => {
-    const d = snapApp(openApp(addSpace(open('lobstack')), 'store', area), 'store', 'left');
+    const d = snapApp(openApp(goToSpace(withSpaces(open('lobstack', 'store'), [{ id: 'main', name: 'Everyday' }, { id: 'spc_a', name: 'Acme' }]), 'spc_a'), 'store', area), 'store', 'left');
     expect(readDesk(JSON.stringify(d))).toEqual(d);
   });
   it('starts fresh on anything it cannot read, and drops only the broken window', () => {
@@ -154,7 +158,24 @@ describe('remembering it', () => {
     const d = open('lobstack', 'agents');
     const broken = { ...d, active: 'gone', wins: [d.wins[0], { ...d.wins[1], rect: { x: 'a' } }, { app: 'mail' }, d.wins[0]] };
     const r = readDesk(JSON.stringify(broken));
-    expect(r.active).toBe('s1');
+    expect(r.active).toBe('main');
     expect(r.wins.map((w) => w.app)).toEqual(['lobstack']);
+  });
+  it('knows the first workspace by its old name', () => {
+    const old = { spaces: [{ id: 's1', name: 'Everyday' }, { id: 's2', name: 'Taxes' }], active: 's1', wins: open('mail').wins.map((w) => ({ ...w, space: 's1' })) };
+    expect(readDesk(JSON.stringify(old))).toMatchObject({ active: 'main', spaces: [{ id: 'main' }, { id: 's2' }], wins: [{ app: 'mail', space: 'main' }] });
+  });
+});
+
+describe('Show Desktop', () => {
+  it('tucks every window away, and brings back only what it tucked', () => {
+    let d = openApp(openApp(openApp(emptyDesk(), 'files', { w: 1440, h: 868 }), 'mail', { w: 1440, h: 868 }), 'work', { w: 1440, h: 868 });
+    d = minimizeApp(d, 'mail');
+    const [away, tucked] = showDesktop(d, []);
+    expect(frontOf(away)).toBeUndefined();
+    const [back, none] = showDesktop(away, tucked);
+    expect(back.wins.filter((w) => !w.min).map((w) => w.app)).toEqual(['files', 'work']);
+    expect(frontOf(back)?.app).toBe('work');
+    expect(none).toEqual([]);
   });
 });

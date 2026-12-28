@@ -7,7 +7,7 @@ import { memoryVault, type SecretVault } from '../vault.js';
 import { calendarHandlers } from '../rpcCalendar.js';
 import type { RpcDeps } from '../rpc.js';
 import type { DavAccount } from './dav.js';
-import { CalendarStore, type CalendarServiceOptions } from './service.js';
+import { CalendarStore, type CalendarServiceOptions, type Post } from './service.js';
 import { eventsBetween, readCalendar, repeatOf } from './ics.js';
 
 const ZONE = 'America/Chicago';
@@ -38,6 +38,16 @@ describe('the person’s calendars', () => {
   it('start with two empty ones, and never an event', async () => {
     expect(store.list().calendars.map((c) => c.name)).toEqual(['Work', 'Personal']);
     expect(await week()).toEqual([]);
+  });
+
+  it('take the events of a file, zones and repeats and all, once', async () => {
+    const zone = 'BEGIN:VTIMEZONE\r\nTZID:America/Chicago\r\nBEGIN:STANDARD\r\nDTSTART:20261101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:20270314T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE';
+    const file = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Old//EN\r\nMETHOD:PUBLISH\r\n${zone}\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=America/Chicago:20270311T090000\r\nDTEND;TZID=America/Chicago:20270311T100000\r\nRRULE:FREQ=DAILY;COUNT=2\r\nSUMMARY:Gym\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART:20270315T150000Z\r\nDTEND:20270315T160000Z\r\nSUMMARY:Call\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    expect(store.bring(file)).toBe(2);
+    expect(await starts()).toEqual(['03-11T15:00', '03-12T15:00', '03-15T15:00']);
+    expect(store.bring(file)).toBe(0);
+    expect((await week()).length).toBe(3);
+    expect(() => store.bring('hello')).toThrow();
   });
 
   it('keep nine o’clock at nine o’clock when the clocks change', async () => {
@@ -175,5 +185,92 @@ describe('reading how something repeats', () => {
   it('does not stop at an event it cannot read', () => {
     const got = eventsBetween(readCalendar(FEED), new Date('2027-03-01'), new Date('2027-05-01'));
     expect(got).toHaveLength(4);
+  });
+});
+
+describe('guests', () => {
+  const letters: Array<Parameters<Post['invite']>[0]> = [];
+  const post: Post = { from: () => ({ name: 'Dana', address: 'dana@example.com' }), own: () => ['dana@example.com'], invite: async (m) => void letters.push(m) };
+  const priya = { name: 'Priya Nair', address: 'priya@acme.example' };
+  const day = (): ReturnType<CalendarStore['events']> => store.events('2027-03-08T00:00:00Z', '2027-03-09T00:00:00Z');
+  const reply = (uid: string, address: string, said = 'ACCEPTED'): string => ['BEGIN:VCALENDAR', 'METHOD:REPLY', 'BEGIN:VEVENT', `UID:${uid}`, `ATTENDEE;PARTSTAT=${said}:mailto:${address}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  beforeEach(() => {
+    letters.length = 0;
+    store = made({ post });
+  });
+
+  it('hear nothing until the person says send, and are told once', async () => {
+    const { id, told } = await store.saveEvent(event({ guests: [priya] }));
+    expect([told, letters.length]).toEqual([0, 0]);
+    expect((await day())[0]).toMatchObject({ yours: true, guests: [{ ...priya, answer: 'out' }] });
+    expect(await store.tellGuests(id!)).toBe(1);
+    expect(letters[0]).toMatchObject({ method: 'REQUEST', subject: 'Invitation: Stand-up', to: [{ address: priya.address }] });
+    expect(letters[0]!.ics).not.toContain('X-LOBSTACK');
+    expect(letters[0]!.ics).not.toContain('VALARM');
+    expect((await day())[0]!.guests[0]!.answer).toBe('waiting');
+  });
+
+  it('answer for themselves, and nobody else', async () => {
+    await store.saveEvent(event({ guests: [priya], send: true }));
+    const uid = /UID:(\S+)/.exec(letters[0]!.ics)![1]!;
+    expect(await store.takeAnswer(reply(uid, priya.address), 'someone@else.example')).toBe(false);
+    expect((await day())[0]!.guests[0]!.answer).toBe('waiting');
+    expect(await store.takeAnswer(reply(uid, priya.address), 'Priya@acme.example')).toBe(true);
+    expect((await day())[0]!.guests[0]!.answer).toBe('yes');
+    expect(await store.takeAnswer(reply('other', priya.address), priya.address)).toBe(false);
+  });
+
+  it('are told when it is off, only if the person says so and only if they knew', async () => {
+    await store.saveEvent(event({ guests: [priya] }));
+    expect(await store.deleteEvent((await day())[0]!.id, 'all', true)).toMatchObject({ told: 0 });
+    await store.saveEvent(event({ guests: [priya], send: true }));
+    const { undo, told } = await store.deleteEvent((await day())[0]!.id, 'all', true);
+    expect(told).toBe(1);
+    expect(letters.at(-1)).toMatchObject({ method: 'CANCEL', subject: 'Canceled: Stand-up' });
+    expect(letters.at(-1)!.ics).toContain('STATUS:CANCELLED');
+    await store.undo(undo);
+    expect(await day()).toHaveLength(1);
+  });
+
+  it('are only free or busy where a calendar of theirs is here', async () => {
+    const feed = FEED.replace('X-WR-CALNAME:School', 'X-WR-CALNAME:Priya Nair');
+    store = made({ post, fetch: (async () => new Response(feed)) as typeof fetch });
+    await store.addLink('https://cal.example/p.ics');
+    const got = store.busy([priya, { name: 'Tom', address: 'tom@acme.example' }], '2027-03-18T00:00:00Z', '2027-03-20T00:00:00Z');
+    expect(got).toEqual({ 'priya@acme.example': [{ start: '2027-03-18T20:00:00.000Z', end: '2027-03-18T21:00:00.000Z' }], 'tom@acme.example': null });
+  });
+
+  it('and who gets it ready is asked an hour before, once', async () => {
+    const at = Date.parse('2027-03-08T14:30:00Z');
+    store = made({ post, now: () => at });
+    await store.saveEvent(event({ notes: 'Mine', prep: { botId: 'b1', name: 'Scout' } }));
+    const [e] = store.toPrepare();
+    expect(e).toMatchObject({ prep: { botId: 'b1', name: 'Scout', done: false } });
+    await store.prepared(e!.id, 'Ask about the price');
+    expect(store.toPrepare()).toEqual([]);
+    expect((await day())[0]!.notes).toBe('Mine\n\nAsk about the price');
+  });
+});
+
+describe('a calendar account without the internet', () => {
+  it('keeps changes here and sends them when its server answers', async () => {
+    const dav = new Dav();
+    let away = false;
+    const gone = (): never => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); };
+    store = made({ dav: async () => (away ? gone() : new Proxy(dav, { get: (d, k) => (typeof d[k as keyof Dav] === 'function' ? (...a: unknown[]) => (away ? gone() : (d[k as keyof Dav] as (...x: unknown[]) => unknown).apply(d, a)) : d[k as keyof Dav]) })) });
+    const home = (await store.addAccount({ service: 'other', username: 'dana', password: 'a-long-password', url: 'https://dav.example' })).calendars.find((c) => c.kind === 'account')!;
+    await store.saveEvent(event({ calendarId: home.id, title: 'Old' }));
+    away = true;
+    const day = (): ReturnType<CalendarStore['events']> => store.events('2027-03-08T00:00:00Z', '2027-03-09T00:00:00Z');
+    const [old] = await day();
+    await store.saveEvent(event({ calendarId: home.id, title: 'New' }));
+    await store.deleteEvent(old!.id, 'all');
+    expect((await day()).map((e) => e.title)).toEqual(['New']);
+    expect([...dav.objectsAt.values()][0]!.ics).toContain('Old');
+    away = false;
+    await store.refresh();
+    expect([...dav.objectsAt.values()].map((o) => /SUMMARY:(.*)/.exec(o.ics)![1]!.trim())).toEqual(['New']);
+    expect((await day()).map((e) => e.title)).toEqual(['New']);
+    expect(store.list().calendars.find((c) => c.id === home.id)!.problem).toBeNull();
   });
 });

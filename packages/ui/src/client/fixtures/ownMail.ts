@@ -1,4 +1,6 @@
-import type { MailAccount, MailAddress, MailFolders, MailMessage, MailOutgoing, MailPage, MailRow, MailThread } from '@harness/core';
+import { MAIL_RULE_NAMES, type Approval, type MailAccount, type MailAddress, type MailFolders, type MailMark, type MailMessage, type MailOutgoing, type MailPage, type MailRow, type MailRule, type MailRuleInput, type MailRuleWhen, type MailThread } from '@harness/core';
+import { demoFiles } from './computerFiles.js';
+import { samplePdf } from './printing.js';
 
 /**
  * Sample mode's mail: a made-up account at a made-up company, every address
@@ -17,7 +19,9 @@ const SAM = at('Sam Whitfield', 'sam@northwind.example');
 const WEEKLY = at('The Freight Weekly', 'news@freight-weekly.example');
 
 const FIRST: MailAccount = { id: 'mail_sample', kind: 'other', name: 'Dan Reyes', address: DANA.address, state: 'on', message: null };
-let accounts: MailAccount[] = [FIRST];
+/** `?mail=none`, `password` or `empty`: no account yet, a password that stopped working, an inbox that is read. */
+const SHOWN = new URLSearchParams(globalThis.location?.search ?? '').get('mail');
+let accounts: MailAccount[] = SHOWN === 'none' ? [] : [SHOWN === 'password' ? { ...FIRST, state: 'password', message: 'The mail server didn’t take that password' } : FIRST];
 
 type Held = MailMessage & { box: string; thread: string; unread: boolean; flagged: boolean };
 let n = 0;
@@ -39,8 +43,60 @@ let held: Held[] = [
   mail('sam', 'inbox', SAM, [DANA], 'Q4 numbers', 70, 'Got them, looks good. One question on slide 6: is the Leeds number gross or net?', { attachments: file('December cash.png', 'image/png', 26_600) }),
   mail('sam', 'sent', DANA, [SAM], 'Re: Q4 numbers', 69, 'Net. I’ll say so on the slide.'),
   mail('draft', 'drafts', DANA, [MARCO], 'Re: Offsite on the 15th?', 5, 'Hi Marco,\n\nYes, still the 15th.', { draft: true }),
+  mail('figma', 'archive', at('Figma', 'billing@figma.example'), [DANA], 'Your December receipt', 96, 'Thanks for your payment of $45.00. Your receipt is attached.', { attachments: file('receipt-48120.pdf', 'application/pdf', 53_000) }),
+  mail('notion', 'archive', at('Notion Team', 'team@notion.example'), [DANA], 'Receipt 48457 for December', 120, 'Your receipt for $32.00 is attached.', { attachments: file('receipt-48457.pdf', 'application/pdf', 44_000) }),
   mail('old', 'archive', OAK, [DANA], 'Quote 2291, first version', 200, 'Here is our first quote for the fence.'),
 ];
+
+/* What agents have to do with it: three rules, and what came of them. */
+const TRIAGE = { botId: 'bot_triage', botName: 'Inbox Triage' };
+const LEDGER = { botId: 'bot_ledger', botName: 'Ledger' };
+const NAMES: Record<string, string> = { bot_triage: 'Inbox Triage', bot_ledger: 'Ledger', bot_repo: 'Repo Watcher' };
+let rules: MailRule[] = [
+  { id: 'rule_invoice', name: 'Invoices', when: 'invoice', ...LEDGER, then: 'stay', on: true },
+  { id: 'rule_question', name: 'Customer questions', when: 'question', ...TRIAGE, then: 'stay', on: true },
+  { id: 'rule_deal', name: 'Sales threads', when: 'deal', ...TRIAGE, then: 'stay', on: true },
+];
+const LETTER = 'apr_letter_priya';
+const marks = new Map<string, MailMark>([
+  ['priya', { ...TRIAGE, state: 'asks', approvalId: LETTER, sum: 'Priya wants the Leeds depot on Thursday’s agenda and asks to move the pilot kickoff to Thursday morning.', read: 2, threadId: 'th_triage_morning' }],
+  ['fly', { ...LEDGER, state: 'handled', approvalId: null, sum: null, read: 1, threadId: null }],
+  ['sam', { ...TRIAGE, state: 'sent', approvalId: null, sum: 'Sam asked if the Leeds number is gross or net. You answered: net.', read: 1, threadId: null }],
+]);
+if (SHOWN === 'empty') held = held.map((m) => (m.box === 'inbox' ? { ...m, box: 'archive' } : m));
+let letters: Approval[] = [];
+export function demoLetter(o: { id: string; botId: string; intention: string; to: string; subject: string; body: string }): void {
+  const args = { to: o.to, subject: o.subject, body: o.body };
+  letters.push({
+    id: o.id, runId: 'run_triage', threadId: 'th_triage_morning', botId: o.botId, requestId: `rq_${o.id}`, kind: 'custom_tool', intention: o.intention, target: 'send_email', detail: JSON.stringify(args, null, 2),
+    detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target: 'send_email', readOnly: false, canRememberForSession: false, args, edit: { subject: 'subject', body: 'body' } }),
+    state: 'pending', initiator: 'event', irreversible: true, decidedBy: null, rememberRule: null, decidedAt: null, createdAt: ago(1),
+  } as Approval);
+}
+demoLetter({ id: LETTER, botId: 'bot_triage', intention: 'Answer Priya Nair', to: 'Priya Nair <priya@acme-freight.example>', subject: 'Re: Agenda for Thursday’s call', body: 'Hi Priya, yes, the Leeds depot is now item 2. I’ve moved pricing to item 3 and updated slide 4 to show both depots. Talk Thursday at 2:00.\n\nDan' });
+/** Requests to send that are new since the last time this was asked. */
+export function demoLetters(): Approval[] {
+  const now_ = letters;
+  letters = [];
+  return now_;
+}
+export function demoMailDecided(id: string, yes: boolean, edited: { body?: string } | undefined, changed: (accountId: string) => void): void {
+  for (const [thread, m] of marks) {
+    if (m.approvalId !== id) continue;
+    marks.set(thread, { ...m, approvalId: null, state: yes ? 'sent' : 'handled' });
+    if (yes) held = [...held, mail(thread, 'sent', DANA, [PRIYA], 'Re: Agenda for Thursday’s call', 0, edited?.body ?? 'Hi Priya, yes, the Leeds depot is now item 2. I’ve moved pricing to item 3 and updated slide 4 to show both depots. Talk Thursday at 2:00.\n\nDan')];
+    setTimeout(() => changed(FIRST.id), 0);
+  }
+}
+const FITS: Record<MailRuleWhen, (m: Held) => boolean> = {
+  invoice: (m) => m.attachments.some((f) => /invoice/i.test(f.name)) || /invoice/i.test(m.subject),
+  question: (m) => /\?/.test(m.text.split('\n>')[0]!),
+  deal: (m) => m.from === PRIYA,
+  new: () => false,
+  date: (m) => /day\b|\d{1,2}(th|st|nd|rd)\b|January/i.test(m.text),
+  news: (m) => m.from === WEEKLY,
+};
+const fitting = (when: MailRuleWhen): MailRow[] => rows(held.filter((m) => !m.mine && (m.box === 'inbox' || m.box === 'archive') && FITS[when](m)));
 
 function rows(list: Held[]): MailRow[] {
   const by = new Map<string, MailRow>();
@@ -53,7 +109,10 @@ function rows(list: Held[]): MailRow[] {
     } else
       by.set(m.thread, { id: m.id, thread: m.thread, ids: [m.id], from: m.from, to: m.to, subject: m.subject, preview: m.text.replace(/\n(>.*|On .+ wrote:)$/gm, '').replace(/\s+/g, ' ').slice(0, 160), at: m.at, unread: m.unread, flagged: m.flagged, attachments: m.attachments.length > 0 });
   }
-  return [...by.values()];
+  return [...by.values()].map((r) => {
+    const mark = marks.get(r.thread);
+    return mark ? { ...r, mark } : r;
+  });
 }
 const people = (s: string | undefined): MailAddress[] =>
   (s ?? '')
@@ -65,6 +124,12 @@ const people = (s: string | undefined): MailAddress[] =>
       return m ? { name: m[1]!.trim(), address: m[2]! } : { name: '', address: x };
     });
 
+/** An email that comes while you watch. */
+export function demoArrives(from: MailAddress, subject: string, text: string, file: string): string {
+  const made = { ...mail(`new${Date.now()}`, 'inbox', from, [DANA], subject, 0, text), unread: true, at: new Date().toISOString(), attachments: [{ part: '2', name: file, type: 'application/pdf', size: 61_000 }] };
+  held = [...held, made];
+  return made.id;
+}
 export function demoMail(method: string, p: Record<string, unknown>, changed: (accountId: string) => void): unknown {
   const ids = (p['ids'] as string[] | undefined) ?? [];
   const id = String(p['accountId'] ?? FIRST.id);
@@ -83,6 +148,8 @@ export function demoMail(method: string, p: Record<string, unknown>, changed: (a
       return { account };
     }
     case 'mail.password':
+      accounts = accounts.map((a) => (a.id === id ? { ...a, state: 'on', message: null } : a));
+      soon();
       return { account: accounts.find((a) => a.id === id) ?? FIRST };
     case 'mail.remove':
       accounts = accounts.filter((a) => a.id !== id);
@@ -94,6 +161,9 @@ export function demoMail(method: string, p: Record<string, unknown>, changed: (a
     case 'mail.list': {
       const q = String(p['query'] ?? '').toLowerCase();
       const box = String(p['box']);
+      if (box === 'wait') return { rows: rows(mine().filter((m) => m.box === 'inbox' && marks.get(m.thread)?.state === 'asks')), next: null } satisfies MailPage;
+      const rule = rules.find((r) => `rule:${r.id}` === box);
+      if (rule && !q) return { rows: fitting(rule.when), next: null } satisfies MailPage;
       const list = mine().filter((m) => (q ? `${m.from.name} ${m.subject} ${m.text}`.toLowerCase().includes(q) : box === 'flagged' ? m.flagged && m.box !== 'trash' : m.box === box) && (!p['unread'] || m.unread));
       return { rows: rows(list), next: null } satisfies MailPage;
     }
@@ -125,12 +195,39 @@ export function demoMail(method: string, p: Record<string, unknown>, changed: (a
       const made = mail(about?.thread ?? `new${n}`, box, DANA, to, o.subject, 0, o.text, { cc: people(o.cc), draft: box === 'drafts', at: new Date().toISOString() });
       held = [...held, made];
       soon();
-      return method === 'mail.send' ? { ok: true } : { id: made.id };
+      return method === 'mail.send' ? { ok: true, waits: false } : { id: made.id };
     }
     case 'mail.saveAttachment': {
       const name = held.find((m) => m.id === p['id'])?.attachments.find((f) => f.part === p['part'])?.name ?? 'Attachment';
-      return { path: `C:\\Users\\dan\\Downloads\\${name}`, name };
+      return { path: (demoFiles('files.add', { folder: String(p['dir'] ?? 'C:\\Users\\dan\\Downloads'), name, base64: samplePdf([name, '', 'A sample of a file from an email.']), done: true as unknown as string }) as { path: string }).path, name };
     }
+    case 'mail.picture':
+      return { type: 'image/svg+xml', base64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#111827"/><path d="M6 25V14h4v11zM13 25V9h4v16zM20 25v-8h4v8z" fill="#5b8def"/></svg>') };
+    case 'mail.people':
+      return { people: [PRIYA, at('Tom Okafor', 'tom@northwind.example'), SAM, at('Sam Okafor', 'sam.okafor@home.example'), MARCO, OAK] };
+    case 'mail.write':
+      return new Promise((done) =>
+        setTimeout(() => done({ text: /offsite/i.test(String(p['subject'])) ? 'Hi Marco, yes, the offsite is still on Friday, January 15. Book your train for the morning; we start at 10:00.\n\nDan' : 'Hi, thanks for this. I’ll get back to you by Friday.\n\nDan' }), 900),
+      );
+    case 'mail.rules':
+      return { rules, counts: Object.fromEntries(rules.map((r) => [r.id, fitting(r.when).length])) };
+    case 'mail.ruleTry': {
+      const list = fitting(p['when'] as MailRuleWhen);
+      return { count: list.length, rows: list.slice(0, 3) };
+    }
+    case 'mail.ruleSave': {
+      const r = p['rule'] as MailRuleInput;
+      const had = rules.find((x) => x.id === r.id);
+      n += 1;
+      const rule: MailRule = { id: r.id ?? `rule_${n}`, name: had?.when === r.when ? had.name : MAIL_RULE_NAMES[r.when], when: r.when, botId: r.botId, botName: NAMES[r.botId] ?? 'An agent', then: r.then, on: r.on ?? had?.on ?? true };
+      rules = had ? rules.map((x) => (x === had ? rule : x)) : [...rules, rule];
+      const did = !had && p['now'] === true ? fitting(r.when).length : 0;
+      soon();
+      return { rules, counts: Object.fromEntries(rules.map((x) => [x.id, fitting(x.when).length])), id: rule.id, did };
+    }
+    case 'mail.ruleDelete':
+      rules = rules.filter((r) => r.id !== p['id']);
+      return { rules, counts: Object.fromEntries(rules.map((r) => [r.id, fitting(r.when).length])) };
     default:
       throw new Error(`No sample answer for ${method}`);
   }

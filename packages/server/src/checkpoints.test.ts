@@ -143,6 +143,33 @@ describe('undo for the files a run changed', () => {
     expect((await cp.plan('run_1')).state).toBe('none');
   });
 
+  it('puts back only what was picked, even a file changed since, and takes it back again', async () => {
+    await cp.begin('run_1', wt);
+    write('README.md', 'hello, changed\n');
+    write('src/new.ts', 'export const b = 2;\n');
+    await cp.seal('run_1');
+    write('README.md', 'and by me\n');
+    const tossed: string[] = [];
+    const toss = async (path: string): Promise<void> => {
+      tossed.push(path);
+      rmSync(path);
+    };
+    await expect(cp.undo('run_1', { only: [], toss })).rejects.toThrow(/Pick something/);
+    expect((await cp.undo('run_1', { only: ['README.md'], toss })).restored).toEqual(['README.md']);
+    expect(read('README.md')).toBe('hello\n');
+    expect(existsSync(join(wt, 'src/new.ts'))).toBe(true);
+    expect(await cp.plan('run_1')).toMatchObject({ state: 'undone', back: 1 });
+    expect(await cp.redo('run_1')).toBe(1);
+    expect(read('README.md')).toBe('and by me\n');
+    expect(await cp.plan('run_1')).toMatchObject({ state: 'available', changedSince: ['README.md'] });
+    await cp.undo('run_1', { toss });
+    expect(tossed).toHaveLength(1);
+    expect(existsSync(join(wt, 'src/new.ts'))).toBe(false);
+    await cp.redo('run_1');
+    expect(read('src/new.ts')).toBe('export const b = 2;\n');
+    await expect(cp.redo('run_1')).rejects.toThrow(/nothing to take back/);
+  });
+
   it('forgets runs older than seven days', async () => {
     let now = Date.now();
     const timed = new Checkpoints(join(root, 'store'), () => now);

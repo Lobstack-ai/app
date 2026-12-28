@@ -7,7 +7,7 @@ import type { WebInput, WebModifier } from '@harness/core';
  */
 
 export type WebDo =
-  | 'new' | 'close' | 'reopen' | 'address' | 'reload' | 'find' | 'mark' | 'history' | 'downloads' | 'pdf'
+  | 'new' | 'close' | 'reopen' | 'address' | 'reload' | 'find' | 'mark' | 'history' | 'downloads' | 'pdf' | 'print'
   | 'bigger' | 'smaller' | 'same' | 'next' | 'last' | 'back' | 'forward' | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 type Key = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'> & { getModifierState?: (k: string) => boolean };
@@ -25,7 +25,7 @@ export function browserKey(e: Key, mac: boolean): WebDo | null {
   if (mac && k === '[') return 'back';
   if (mac && k === ']') return 'forward';
   return (
-    ({ t: 'new', w: 'close', l: 'address', r: 'reload', f: 'find', d: 'mark', j: 'downloads', p: 'pdf', '-': 'smaller', '0': 'same', [mac ? 'y' : 'h']: 'history' } as Record<string, WebDo>)[k] ?? null
+    ({ t: 'new', w: 'close', l: 'address', r: 'reload', f: 'find', d: 'mark', j: 'downloads', p: 'print', '-': 'smaller', '0': 'same', [mac ? 'y' : 'h']: 'history' } as Record<string, WebDo>)[k] ?? null
   );
 }
 

@@ -802,7 +802,7 @@ async function phaseShell() {
   const failure = readFileSync(join(ROOT, 'packages/ui/src/components/BootFailure.tsx'), 'utf8');
   record(
     'the "did not start" screen shows the error, not a path to it',
-    /boot__output/.test(why) && /lastOutput/.test(why) && /lastOutput/.test(failure) && /Copy details/.test(failure) && /BootFailure/.test(app),
+    /boot__output/.test(why) && /lastOutput/.test(why) && /lastOutput/.test(failure) && /Copy What Happened/.test(failure) && /BootFailure/.test(app),
   );
   record(
     'it still says something when the daemon said nothing',
@@ -828,7 +828,7 @@ async function phaseShell() {
    */
   record(
     'a daemon that is up but has no workspace is not reported as unreachable',
-    /bootError/.test(app) && /kind="workspace"/.test(app) && /couldn’t open your workspace/.test(failure),
+    /bootError/.test(app) && /kind=\{bootError && !failed \? 'workspace' : 'unreachable'\}/.test(app) && /couldn’t open your workspace/.test(failure),
   );
 
   /*
@@ -1295,7 +1295,7 @@ async function phaseShell() {
       // tool (through runCleared, which byok.ts shares), so a file that moved
       // since the card was drawn is still refused. It runs with the card's own
       // arguments, re-checked against the tool as it is now (recheckReoffered).
-      /runCleared\(p\.call, name, local, remote, fresh\.args, \{ detail: p\.ask\.detail \}\)/.test(lobstackFile) &&
+      /runCleared\(p\.call, name, local, remote, withEdits\(fresh\.args, edits\), edits \? undefined : \{ detail: p\.ask\.detail \}\)/.test(lobstackFile) &&
       /local\.handler\(parsed, shown\)/.test(lobstackFile),
     'a file that moved after the card was drawn is refused, including after a restart',
   );
@@ -1530,7 +1530,7 @@ async function phaseShell() {
   record(
     'the app says it is unsigned when the build was not signed',
     /VITE_CODE_SIGNED/.test(readFileSync(join(ROOT, 'packages/ui/src/lib/platform.ts'), 'utf8')) &&
-      /UnsignedNotice/.test(readFileSync(join(ROOT, 'packages/ui/src/views/Settings.tsx'), 'utf8')),
+      /codeSigning\(\) === 'unsigned'/.test(readFileSync(join(ROOT, 'packages/ui/src/desktop/os/settings/Update.tsx'), 'utf8')),
   );
 }
 

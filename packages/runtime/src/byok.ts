@@ -47,7 +47,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { McpPool, type McpTool } from './mcp.js';
-import { describeRefusal, fetchRetrying } from './retry.js';
+import { WayError } from './acpPlans.js';
+import { describeRefusal, fetchRetrying, retryAfterMs } from './retry.js';
 import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
@@ -132,6 +133,9 @@ import {
   TOOL_FAMILIES,
   trimTrailing,
   type RouteInfo,
+  withEdits,
+  type CallRoute,
+  type WayStop,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -159,6 +163,25 @@ export interface ByokRuntimeOptions {
   maxToolRounds?: number;
   /** Test seam. */
   fetchImpl?: typeof fetch;
+  /** A host that speaks this wire under its own name and rules (Mistral, OpenRouter). */
+  host?: ByokHost;
+}
+
+/** What an OpenAI-compatible host needs that OpenAI does not. */
+export interface ByokHost {
+  /** Who it is, in the words a person reads. */
+  label: string;
+  /** Added to every request: OpenRouter's provider rules. Read per call. */
+  body?: () => Record<string, unknown>;
+  /**
+   * Asked before each call: what may still be spent, and the model's price.
+   * A call that could go past it is made shorter, or not made at all.
+   */
+  budget?: (model: string) => { leftUsd: number; price: { in: number; out: number } | null; resetsAt: string | null } | null;
+  /** Set aside what a call could cost while it runs, so two at once can't both spend the last of it. Returns how to let go. */
+  hold?: (usd: number) => () => void;
+  /** What the call cost, when the host says (OpenRouter's `usage.cost`), else what was estimated. */
+  spent?: (usd: number) => void;
 }
 
 interface VendorProfile {
@@ -554,6 +577,7 @@ interface Endpoint {
    * still `local` only for the local engine.
    */
   lean?: boolean;
+  host?: ByokHost;
 }
 
 /**
@@ -624,6 +648,26 @@ async function vendorError(res: Response): Promise<string> {
     detail = await res.text().catch(() => '');
   }
   return detail || `HTTP ${res.status}`;
+}
+
+/** The longest reply priced for a host with a monthly limit: longer than an agent's step ever is. */
+const HOST_REPLY_TOKENS = 64_000;
+
+/** OpenAI's "insufficient_quota", Anthropic's low balance, OpenRouter's and xAI's 402: the account has nothing left. */
+const NO_MONEY = /insufficient[_ ]quota|exceeded your current quota|credit balance is too low|insufficient (?:credits|funds|balance)|out of credits|billing/i;
+
+/**
+ * A refusal another way to pay can get round. A plain 429 is not one: it was
+ * already waited out (retry.ts). One that asks for a longer wait than that is.
+ */
+function refusalStop(res: Response, said: string): WayStop | null {
+  if (res.status === 401) return { why: 'logged_out', until: null };
+  if (res.status === 402) return { why: 'ran_out', until: null };
+  const wait = retryAfterMs(res);
+  if (res.status === 429 && wait !== null && wait > 20_000) return { why: 'ran_out', until: new Date(Date.now() + wait).toISOString() };
+  if ((res.status === 429 || res.status === 400 || res.status === 403) && NO_MONEY.test(said)) return { why: 'ran_out', until: null };
+  if (res.status === 404 || (res.status === 400 && /\bmodel\b.*(?:not (?:found|exist)|unknown|invalid|not a valid)|(?:unknown|invalid) model/i.test(said))) return { why: 'not_offered', until: null };
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -850,6 +894,7 @@ class ByokSession implements RuntimeSession {
   private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.maxToolRounds; round += 1) {
+        await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
 
@@ -891,7 +936,7 @@ class ByokSession implements RuntimeSession {
       return await this.wrapUp(`This turn has used all ${this.maxToolRounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
-      this.emit({ type: 'error', message: describeError(err) });
+      this.emit({ type: 'error', message: describeError(err), ...(err instanceof WayError ? { stop: err.stop } : {}) });
     }
   }
 
@@ -912,6 +957,7 @@ class ByokSession implements RuntimeSession {
     this.save();
     let text = '';
     try {
+      await this.spec.hold?.();
       const result = await this.callModel({ tools: false });
       if (this.cancelled) return this.finishEarly();
       text = result.text.trim();
@@ -996,6 +1042,7 @@ class ByokSession implements RuntimeSession {
     /* What the person approved, handed to the tool so it can refuse to do
        anything else. See `handler` on LocalToolSpec. */
     let shown: { detail: string } | undefined;
+    let edits: Record<string, string> | undefined;
 
     if (needsAsk) {
       /*
@@ -1033,6 +1080,7 @@ class ByokSession implements RuntimeSession {
         server: remote?.server ?? null,
         toolCallId: call.id,
         args: parsed,
+        takesEdits: true,
       };
       // Written before it is emitted, and synchronously: a process killed
       // between the two would otherwise lose an approval the user can still see
@@ -1054,9 +1102,10 @@ class ByokSession implements RuntimeSession {
         return;
       }
       shown = { detail: ask.detail };
+      edits = decision.decision === 'approve_once' ? decision.edits : undefined;
     }
 
-    await this.runCleared(call, name, local, remote, parsed, shown);
+    await this.runCleared(call, name, local, remote, withEdits(parsed, edits), edits ? undefined : shown);
   }
 
   /**
@@ -1073,6 +1122,14 @@ class ByokSession implements RuntimeSession {
     parsed: unknown,
     shown: { detail: string } | undefined,
   ): Promise<void> {
+    try {
+      await this.spec.hold?.();
+    } catch {
+      /* Stopped while it waited: the model's transcript still needs an answer to its call. */
+      this.pushToolResult(call, 'Stopped before it ran.');
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'Stopped before it ran.', notRun: true });
+      return;
+    }
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
@@ -1244,7 +1301,8 @@ class ByokSession implements RuntimeSession {
         this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
       } else {
         // The ask survived the restart, so what the person saw did too.
-        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
+        await this.runCleared(p.call, name, local, remote, withEdits(fresh.args, edits), edits ? undefined : { detail: p.ask.detail });
         this.flushToolImages();
       }
     }
@@ -1294,9 +1352,11 @@ class ByokSession implements RuntimeSession {
      * the price limit shortens the reply or names a cheaper model, and a model
      * that fails before answering hands over to the next in the fallback order.
      */
-    const route = this.turn.route ?? null;
+    const budget = (id: string): CallRoute | null => this.withBudget(this.turn.route ?? null, id);
     const asked = this.turn.model?.trim() || this.state.model;
     const tried: string[] = [];
+    /* Lets go of what this call set aside from the month's limit. */
+    let release = (): void => undefined;
     // The local engine serves what is installed: a cloud id maps to it here.
     const serve = (id: string): string => this.endpoint.local?.mapModel(id) || id;
     let model = serve(asked);
@@ -1308,29 +1368,39 @@ class ByokSession implements RuntimeSession {
     let payload = '';
     for (;;) {
       this.planned = null;
+      const route = budget(model);
       const ceiling = anthropic ? (this.thinkingOn() ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS) : ANTHROPIC_MAX_TOKENS;
       this.fitContext(model, ceiling, opts, refitted ? REFUSED_SHARE : WINDOW_SHARE);
       this.planned = { model, maxTokens: null, route: {} };
       const draft = anthropic ? this.anthropicBody(opts) : this.openAiBody(opts);
-      const plan = planCall(model, estimateTokens(draft), ceiling, route);
+      const host = this.endpoint.host;
+      const longest = host ? HOST_REPLY_TOKENS : ceiling;
+      const plan = planCall(model, estimateTokens(draft), longest, route);
       if (plan.kind === 'refuse') {
         this.planned = null;
+        const b = host?.budget?.(model);
+        if (b && b.leftUsd < (this.turn.route?.maxCallUsd ?? Infinity)) {
+          throw new WayError(`${host!.label} is close to the monthly limit you set, and this could go past it, so nothing was sent.`, { why: 'ran_out', until: b.resetsAt });
+        }
         throw new Error(plan.reason);
       }
+      release();
+      release = host?.hold?.(plan.estimateUsd ?? 0) ?? release;
       this.planned = {
         model: plan.model,
         // Sent only when the limit made it shorter than the vendor's default would be.
-        maxTokens: route?.maxCallUsd ? plan.maxTokens : null,
+        maxTokens: route?.maxCallUsd && (!host || plan.maxTokens < longest) ? plan.maxTokens : null,
         route: {
           requested: asked,
           fellBackFrom,
           downgradedFrom: plan.downgradedFrom ?? null,
-          limitUsd: route?.maxCallUsd ?? null,
+          limitUsd: this.turn.route?.maxCallUsd ?? null,
         },
       };
       payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
       let failure: string;
       let worthy: boolean;
+      let stop: WayStop | null = null;
       try {
         // A host that is busy for a moment ("Service temporarily unavailable",
         // overloaded, rate limited) is asked again before the run is failed.
@@ -1351,8 +1421,12 @@ class ByokSession implements RuntimeSession {
         }
         failure = describeRefusal(url, sent.res.status, said, sent.attempts);
         worthy = isFallbackWorthy(sent.res.status, said);
+        stop = refusalStop(sent.res, said);
       } catch (err) {
-        if (signal.aborted) throw err;
+        if (signal.aborted) {
+          release();
+          throw err;
+        }
         failure = err instanceof Error ? err.message : String(err);
         worthy = true;
       }
@@ -1362,7 +1436,8 @@ class ByokSession implements RuntimeSession {
       // model; asking it again is not a fallback.
       if (!next || tried.includes(serve(next))) {
         this.planned = null;
-        throw new Error(failure);
+        release();
+        throw stop ? new WayError(failure, stop) : new Error(failure);
       }
       fellBackFrom ??= asked;
       model = serve(next);
@@ -1381,6 +1456,7 @@ class ByokSession implements RuntimeSession {
     } catch (err) {
       if (meter.seen) this.emitUsage(meter, started, true);
       this.planned = null;
+      release();
       throw err;
     }
     /*
@@ -1396,6 +1472,7 @@ class ByokSession implements RuntimeSession {
     }
     this.emitUsage(meter, started, false, estimated);
     this.planned = null;
+    release();
 
     return {
       text: result.text,
@@ -1407,8 +1484,30 @@ class ByokSession implements RuntimeSession {
     };
   }
 
+  /**
+   * The agent's own limits, tightened by what the host may still be paid this
+   * month. Refused here, before anything is sent, once nothing is left.
+   */
+  private withBudget(route: CallRoute | null, model: string): CallRoute | null {
+    const b = this.endpoint.host?.budget?.(model);
+    if (!b) return route;
+    const free = b.price !== null && b.price.in === 0 && b.price.out === 0;
+    if (free) return route;
+    if (b.leftUsd <= 0) throw new WayError(`${this.endpoint.host!.label} has reached the monthly limit you set, so nothing was sent.`, { why: 'ran_out', until: b.resetsAt });
+    const own = route?.maxCallUsd ?? null;
+    const base: CallRoute = route ?? { maxCallUsd: null, overLimit: 'refuse', companies: null, models: null, fallback: [], prices: {}, exact: true };
+    return {
+      ...base,
+      maxCallUsd: own === null ? b.leftUsd : Math.min(own, b.leftUsd),
+      /* The month's limit never turns into a different model: it stops, and the next way to pay takes over. */
+      ...(own === null || b.leftUsd < own ? { overLimit: 'refuse' as const } : {}),
+      prices: b.price ? { ...base.prices, [model]: b.price } : base.prices,
+    };
+  }
+
   private emitUsage(meter: Meter, started: number, incomplete: boolean, estimated = false): void {
-    const priced = priceTurn(meter, Boolean(this.endpoint.local));
+    const priced = this.hostPrice(meter) ?? priceTurn(meter, Boolean(this.endpoint.local));
+    this.endpoint.host?.spent?.(priced.costUsd);
     this.emit({
       type: 'usage',
       usage: {
@@ -1430,6 +1529,14 @@ class ByokSession implements RuntimeSession {
         route: { engine: this.endpoint.local ? 'local' : 'byok', model: meter.model, ...(this.planned?.route ?? {}) },
       },
     });
+  }
+
+  /** The host's own figure for the call, or its published price; null when this is a maker's own API. */
+  private hostPrice(m: Meter): { costUsd: number; basis: CostBasis } | null {
+    if (m.costUsd !== undefined) return { costUsd: m.costUsd, basis: 'metered' };
+    const p = this.endpoint.host?.budget?.(m.model)?.price;
+    if (!p) return null;
+    return { costUsd: ((m.tokensIn + m.tokensCached + m.tokensCacheWrite) * p.in + m.tokensOut * p.out) / 1_000_000, basis: 'estimated' };
   }
 
   /**
@@ -1462,7 +1569,8 @@ class ByokSession implements RuntimeSession {
     /* Only under a price limit. OpenAI's own API takes `max_completion_tokens`; the compatible hosts take `max_tokens`. */
     const cap = this.planned?.maxTokens;
     if (this.endpoint.lean) return this.leanBody(body, opts, cap ?? null);
-    if (cap) body[this.endpoint.vendor === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = cap;
+    if (cap) body[this.endpoint.vendor === 'openai' && !this.endpoint.host ? 'max_completion_tokens' : 'max_tokens'] = cap;
+    if (this.endpoint.host?.body) Object.assign(body, this.endpoint.host.body());
     const tools = toWireTools(this.spec.localTools, this.mcp.tools(), { strict: this.strictTools() });
     if (tools.length > 0) {
       body.tools = tools;
@@ -1869,6 +1977,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
     apiKey: local ? '' : resolveKey(opts, vendor),
     clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
     ...(local ? { local } : {}),
+    ...(opts.host ? { host: opts.host } : {}),
   };
   const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
   const f = opts.fetchImpl ?? fetch;
@@ -1906,6 +2015,19 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
       signal: controlSignal(),
       headers: headersFor(endpoint, false),
     });
+  }
+
+  /** The vendor's own list, or null when it could not be read. */
+  async function offered(): Promise<ModelDescriptor[] | null> {
+    try {
+      const res = await listModels();
+      if (!res.ok) return null;
+      const body = (await res.json()) as { data?: VendorModel[] };
+      const mapped = toDescriptors(body.data ?? []);
+      return mapped.length > 0 ? mapped : null;
+    } catch {
+      return null;
+    }
   }
 
   return {
@@ -1990,16 +2112,10 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
      * answer than the vendor's own and a far better one than an empty screen.
      */
     async models(): Promise<ModelDescriptor[]> {
-      try {
-        const res = await listModels();
-        if (!res.ok) return MODEL_CATALOG;
-        const body = (await res.json()) as { data?: VendorModel[] };
-        const mapped = toDescriptors(body.data ?? []);
-        return mapped.length > 0 ? mapped : MODEL_CATALOG;
-      } catch {
-        return MODEL_CATALOG;
-      }
+      return (await offered()) ?? MODEL_CATALOG;
     },
+
+    offered,
 
     async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
       // Prefixed like the other engines', and not a harness domain id: the

@@ -1,3 +1,4 @@
+import { setupKept } from '../desktop/setup/kept.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -191,12 +192,17 @@ describe('nothing is sent without the Send button', () => {
     const src = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
     const app = src('../state/app.tsx');
     expect(app.match(/'report\.send'/g)).toHaveLength(1);
+    /* And one that needs the switch in setup, which starts off. */
+    expect(app.match(/this\.sendReport\(/g)).toHaveLength(1);
+    expect(app.match(/#sendCrash\(\);/g)).toHaveLength(1);
+    expect(app).toContain('if (setupKept.get().crash) return void this.#sendCrash();');
+    expect(setupKept.get().crash).toBe(false);
     const dialog = src('./ReportDialog.tsx');
     expect(dialog.match(/actions\.sendReport\(/g)).toHaveLength(1);
     expect(dialog.match(/void send\(\)/g)).toHaveLength(1);
     expect(dialog.match(/onClick=\{onSend\}/g)).toHaveLength(1);
     expect(dialog).toMatch(/onClick=\{onSend\}[\s\S]{0,200}'Send'/);
-    for (const other of ['../App.tsx', './RunCard.tsx', './Drawer.tsx', '../views/Settings.tsx', './ErrorBoundary.tsx']) {
+    for (const other of ['../App.tsx', './RunCard.tsx', './Drawer.tsx', '../desktop/os/settings/Update.tsx', './ErrorBoundary.tsx']) {
       expect(src(other), other).not.toMatch(/sendReport|report\.send/);
     }
   });
@@ -230,7 +236,7 @@ describe('when the daemon is the thing that failed', () => {
 });
 
 describe('the error boundary screen', () => {
-  it('says what broke in plain words and offers Reload, Copy details and a report', () => {
+  it('says what broke in plain words and offers to load it again, copy it or report it', () => {
     const { store, actions, transport } = runtime();
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -238,10 +244,7 @@ describe('the error boundary screen', () => {
       </RuntimeProvider>,
     );
     expect(html).toContain('Something on this screen stopped working');
-    expect(html).toContain('Your agents and conversations are safe.');
-    expect(html).toContain('>Reload<');
-    expect(html).toContain('>Copy details<');
-    expect(html).toContain('>Still stuck? Send a report<');
+    for (const said of ['Your files, agents and receipts are safe', '>Load It Again<', '>Copy What Happened<', '>Send a Report<']) expect(html).toContain(said);
     expect(transport.reportSendCalls).toBe(0);
   });
 });

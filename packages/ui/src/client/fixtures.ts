@@ -1,9 +1,21 @@
-import { demoCode } from './fixtures/codeEdit.js';
+import { laidFixture, type LaidWorld } from './fixtures/laid.js';
+import { undoFixture } from './fixtures/undo.js';
+import { demoModels } from './fixtures/models.js';
+import { demoCode, demoRepos } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
-import { demoFiles } from './fixtures/computerFiles.js';
+import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
+import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
+import { savedLogins } from './fixtures/logins.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
-import { demoMail } from './fixtures/ownMail.js';
-import { demoCalendar } from './fixtures/ownCalendar.js';
+import { demoSettings, prints } from './fixtures/settings.js';
+import { demoPrint } from './fixtures/printing.js';
+import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
+import { demoNotes } from './fixtures/meetingNotes.js';
+import { noPlans } from './fixtures/models.js';
+import { demoFirstRun, firstRunParam } from './fixtures/firstRun.js';
+import { samplePin } from './fixtures/computer.js';
+import { demoShown, demoShownDecided } from './fixtures/shown.js';
+import { demoCalendar, demoCalendarAsks } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -69,10 +81,12 @@ import type {
   ToolCall,
   Workspace,
   ReceiptShareView,
+  SharedMembers,
   SharingView,
 } from '@harness/core';
 import {
   irreversibleFor,
+  type FileLevel,
   folderToAllow,
   botTemplate,
   templateAvatar,
@@ -2063,6 +2077,26 @@ const stepSeeds: StepSeed[] = [
   },
   {
     runId: 'run_1',
+    kind: 'tool',
+    summary: 'Write the notes down',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 40,
+    agoMs: 48 * MIN + 2_000,
+    tool: {
+      server: 'builtin',
+      tool: 'write_file',
+      readOnly: false,
+      ok: true,
+      args: { path: 'docs/fastify-5.md' },
+      result: { ok: true },
+    },
+  },
+  {
+    runId: 'run_1',
     kind: 'message',
     summary: 'Write up the three things that touch us',
     model: 'claude-sonnet-5',
@@ -2433,6 +2467,24 @@ const approvals: Approval[] = [
     rememberRule: null,
     decidedAt: null,
     createdAt: iso(11 * MIN),
+  },
+  {
+    id: 'apr_print',
+    runId: 'run_ledger',
+    threadId: 'th_ledger_payout',
+    botId: 'bot_ledger',
+    requestId: 'rq_7b1c55',
+    kind: 'write',
+    intention: 'Print Tax 2026 checklist.md',
+    target: 'print:Office Printer|C:\\Users\\dan\\Documents\\Finance\\Tax 2026 checklist.md',
+    detail: 'Printer: Office Printer\nCopies: 2\nColor: Black and white',
+    detailJson: JSON.stringify({ kind: 'write', server: null, target: 'Office Printer', readOnly: false, canRememberForSession: false }),
+    state: 'pending',
+    initiator: 'person',
+    decidedBy: null,
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(24 * MIN),
   },
   /*
    * The channel home (agent channels, steps 6-8): Repo Watcher's part of the
@@ -3356,6 +3408,21 @@ const repos: Repo[] = [
     createdAt: '2026-09-20T09:00:00.000Z',
     updatedAt: '2026-09-21T09:00:00.000Z',
   },
+  {
+    id: 'repo_agents',
+    workspaceId: 'ws_demo',
+    name: 'Northwind Agents',
+    kind: 'local',
+    remoteUrl: 'C:\\Users\\dan\\Code\\northwind-agents',
+    defaultBranch: 'main',
+    credentialKey: null,
+    state: 'ready',
+    error: null,
+    networkAllow: null,
+    lastFetchedAt: '2026-09-21T09:00:00.000Z',
+    createdAt: '2026-09-20T10:00:00.000Z',
+    updatedAt: '2026-09-21T09:00:00.000Z',
+  },
 ];
 
 /**
@@ -3522,6 +3589,7 @@ function fixtureLedgerRuns(): LedgerRun[] {
 
 let updatedSkill = false;
 
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
   /** Every payload `report.send` was given, in order. Tests read this. */
@@ -3540,6 +3608,12 @@ export class FixtureTransport implements Transport {
   #scene: { scene: TeamScene; channelId: string; played: boolean } | null = null;
 
   constructor() {
+    /* A computer nobody has used: the sample's agents, and what they did, aren't there yet. */
+    if (firstRunParam()) {
+      for (const list of [bots, channels, threads, messages, runs, steps, approvals, connectors, routines] as unknown[][]) list.length = 0;
+      providerState.lobstack.key = '';
+      noPlans();
+    }
     const scene = teamSceneParam();
     if (scene) {
       /* Start it the way "Start a team" does; a demo channel already called that takes another name. */
@@ -3547,6 +3621,7 @@ export class FixtureTransport implements Transport {
       const { channel } = this.#createTeam({ templateId: scene.templateId } as MethodParams['team.create']);
       this.#scene = { scene, channelId: channel.id, played: false };
     }
+    if (bootParam() === 'slow') return;
     /* `?boot=down`: the background service never answers (the boot screen's failure, for screenshots). */
     if (bootParam() === 'down') {
       setTimeout(() => {
@@ -3636,6 +3711,10 @@ export class FixtureTransport implements Transport {
     for (const h of [...set]) h(data as never);
   }
 
+  #laid(): LaidWorld {
+    return { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+  }
+
   #later(ms: number, fn: () => void): void {
     this.#timers.push(setTimeout(fn, ms));
   }
@@ -3705,8 +3784,21 @@ export class FixtureTransport implements Transport {
           return threads.filter((t) => t.channelId === p['channelId']);
         case 'thread.get':
           return this.#threadView(String(p['threadId']));
-        case 'thread.create':
-          return this.#createThread(String(p['channelId']), String(p['botId']));
+        case 'thread.create': {
+          const thread = this.#createThread(String(p['channelId']), String(p['botId']));
+          demoSpaceThread(thread.id, thread.botId, p['spaceId'] as string | undefined);
+          this.#emit('spaces.updated', {});
+          return thread;
+        }
+        case 'space.list':
+          return demoSpaces(method, p);
+        case 'space.save':
+        case 'space.close':
+        case 'space.reopen': {
+          const out = demoSpaces(method, p);
+          this.#emit('spaces.updated', {});
+          return out;
+        }
         case 'thread.archive':
           return { ok: true };
         case 'thread.dismissSkillHint': {
@@ -3724,9 +3816,11 @@ export class FixtureTransport implements Transport {
         case 'run.interrupt':
           return this.#interrupt(String(p['runId']));
         case 'run.undoPlan':
-          return { state: 'none', files: [], changedSince: [], committed: false };
+          return undoFixture.plan(String(p['runId']));
         case 'run.undo':
-          throw new Error('There is nothing to undo for this run.');
+          return undoFixture.undo(String(p['runId']), p['paths'] as string[] | undefined);
+        case 'run.redo':
+          return undoFixture.redo(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
@@ -3741,12 +3835,14 @@ export class FixtureTransport implements Transport {
             )
             .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
+          demoShownDecided(String(p['approvalId']), p['decision'] !== 'deny');
+          demoMailDecided(String(p['approvalId']), p['decision'] !== 'deny', p['edited'] as { body?: string } | undefined, (accountId) => this.#emit('mail.changed', { accountId }));
           return this.#decide(
             String(p['approvalId']),
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
           );
         case 'repo.list':
-          return repos;
+          return [...repos, ...demoRepos()];
         case 'repo.add':
           return this.#addRepo(
             String(p['name']),
@@ -3878,6 +3974,7 @@ export class FixtureTransport implements Transport {
         case 'bot.update':
           return this.#updateBot(String(p['botId']), p['patch'] as Partial<Bot>);
         case 'bot.archive':
+          this.#updateBot(String(p['botId']), { archived: true });
           return { ok: true };
         case 'channel.create':
           return this.#createChannel(
@@ -4017,10 +4114,17 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'relay.make':
+          return laidFixture.make(String(p['text']), bots);
+        case 'relay.start':
+        case 'relay.pause':
+        case 'relay.list':
+          return laidFixture.call(method, p, this.#laid());
         case 'relay.continue':
         case 'relay.stop': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m?.relay) throw new Error('That message has no relay.');
+          if (laidFixture.has(m.id)) return laidFixture.call(method, p, this.#laid());
           const relay = m.relay;
           if (method === 'relay.stop') {
             m.relay = {
@@ -4233,7 +4337,12 @@ export class FixtureTransport implements Transport {
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
         }
         case 'folders.list':
-          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+          return fixtureFolderGrants.filter((g) => (!p['botId'] || g.botId === p['botId']) && (p['blocks'] || g.level !== 'none'));
+        case 'folders.set': {
+          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as FileLevel);
+          this.#emit('folders.updated', { botId: String(p['botId']) });
+          return got;
+        }
         case 'folders.revoke': {
           const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
           const [g] = fixtureFolderGrants.splice(i, 1);
@@ -4389,38 +4498,139 @@ export class FixtureTransport implements Transport {
         case 'files.places':
         case 'files.list':
         case 'files.preview':
+        case 'files.search':
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.read':
+        case 'files.stat':
+        case 'files.find':
+        case 'files.recent':
+        case 'files.add':
+        case 'files.copy':
+        case 'files.save':
+        case 'files.letter':
+        case 'files.versions':
+        case 'files.restoreVersion':
+        case 'files.compress':
+        case 'files.extract':
+        case 'files.openOutside':
         case 'files.trash':
         case 'trash.list':
         case 'trash.restore':
         case 'trash.empty':
           return demoFiles(method, p as Record<string, string>);
+        case 'models.view':
+        case 'models.set':
+        case 'models.order':
+        case 'models.refresh':
+        case 'models.runOn':
+        case 'models.search':
+        case 'plan.start':
+        case 'plan.cancel':
+        case 'plan.finish':
+        case 'plan.key':
+        case 'plan.logout':
+          return demoModels(method, p, { bots: bots.filter((b) => !b.archived), step: (x) => this.#emit('plan.step', x), changed: () => this.#emit('models.changed', {}) });
         case 'machine.state':
         case 'machine.networks':
         case 'machine.join':
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'machine.load':
+        case 'machine.end':
+        case 'machine.storage':
+        case 'agents.paused':
+        case 'agents.pause':
+        case 'money.rates':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':
         case 'lock.setPin':
+        case 'lock.forgot':
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
+        case 'money.approved':
+        case 'money.approve':
+        case 'money.unapprove':
+        case 'store.services':
+        case 'astac.check':
+        case 'local.detect':
+        case 'local.pull':
+        case 'local.pullStop':
+        case 'local.remove':
+        case 'local.pulls':
+        case 'money.spending':
+        case 'money.limit':
         case 'money.plan':
         case 'money.send':
         case 'store.ratings':
         case 'store.myRating':
+        case 'machine.networkDo':
         case 'store.rate':
           return demoComputer(method, p, {
             emit: (event, data) => this.#emit(event, data),
             approvals: approvals.filter((a) => a.state === 'pending').length,
             working: runs.filter((r) => r.status === 'running').length,
-            agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
+            agents: bots.map((b) => ({ id: b.id, name: b.name, address: fixtureWallets.get(b.id)?.address ?? null })),
           });
+        case 'machine.about':
+        case 'machine.rename':
+        case 'machine.screens':
+        case 'machine.screen':
+        case 'machine.screenMode':
+        case 'machine.audio':
+        case 'machine.setAudio':
+        case 'machine.energy':
+        case 'machine.setEnergy':
+        case 'machine.bluetooth':
+        case 'machine.bluetoothDo':
+        case 'machine.network':
+        case 'machine.ping':
+        case 'machine.vpn':
+        case 'machine.printers':
+        case 'machine.printer':
+        case 'machine.findPrinters':
+        case 'machine.addPrinter':
+        case 'machine.scan':
+        case 'machine.saveScan':
+        case 'machine.scanPage':
+        case 'machine.people':
+        case 'machine.ease':
+        case 'machine.setEase':
+        case 'backup.state':
+        case 'backup.set':
+        case 'backup.now':
+        case 'backup.look':
+        case 'backup.open':
+        case 'backup.put':
+        case 'backup.diff':
+        case 'backup.back':
+        case 'backup.words':
+        case 'backup.adopt':
+          if (method === 'backup.words' && !samplePin(p['pin'])) throw new Error('That PIN isn’t right. 4 tries left before a short wait');
+          return demoSettings(method, p, (event, data) => this.#emit(event, data));
+        case 'print.make':
+        case 'print.asked':
+        case 'print.side':
+        case 'print.save':
+        case 'print.send':
+          return demoPrint(method, p, prints, approvals);
+        case 'setup.state':
+        case 'setup.done':
+        case 'machine.switchPerson':
+        case 'machine.screenOff':
+        case 'local.offer':
+        case 'local.get':
+        case 'local.drop':
+        case 'move.state':
+        case 'move.start':
+        case 'move.agree':
+        case 'move.stop':
+        case 'move.file':
+          return demoFirstRun(method, p, (event, data) => this.#emit(event, data));
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(
@@ -4447,7 +4657,35 @@ export class FixtureTransport implements Transport {
         case 'mail.send':
         case 'mail.draft':
         case 'mail.saveAttachment':
+        case 'mail.picture':
+        case 'mail.people':
+        case 'mail.write':
+        case 'mail.rules':
+        case 'mail.ruleTry':
+        case 'mail.ruleSave':
+        case 'mail.ruleDelete':
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
+        case 'shown.list':
+        case 'shown.counts':
+        case 'shown.try':
+        case 'shown.now':
+        case 'shown.save':
+        case 'shown.set':
+        case 'shown.remove':
+        case 'shown.back':
+          return demoShown(method, p as Record<string, unknown>, {
+            name: (id) => bots.find((b) => b.id === id)?.name ?? 'It',
+            ask: (approval) => {
+              approvals.push(approval);
+              this.#emit('approval.requested', { approval });
+            },
+            tell: (event) => this.#emit('shown.changed', event),
+            mail: (accountId) => this.#emit('mail.changed', { accountId }),
+          });
         case 'calendar.list':
         case 'calendar.events':
         case 'calendar.save':
@@ -4460,33 +4698,75 @@ export class FixtureTransport implements Transport {
         case 'calendar.removeAccount':
         case 'calendar.addLink':
         case 'calendar.refresh':
+        case 'calendar.tell':
+        case 'calendar.busy':
+          for (const a of demoCalendarAsks()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
+        case 'notes.list':
+        case 'notes.tell':
+        case 'notes.answer':
+        case 'notes.act':
+        case 'notes.line':
+        case 'notes.change':
+        case 'notes.save':
+        case 'notes.send': {
+          const got = demoNotes(method, p as Record<string, unknown>, (id) => bots.find((b) => b.id === id)?.name ?? 'An agent', () => this.#emit('calendar.changed', {}));
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
+          return got;
+        }
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
-        case 'code.open':
-        case 'code.list':
-        case 'code.files':
-        case 'code.read':
-        case 'code.save':
-        case 'code.stale':
-        case 'code.make':
-        case 'code.move':
-        case 'code.search':
-        case 'code.replace':
-        case 'code.status':
-        case 'code.stage':
-        case 'code.discard':
+        case 'code.astacCheck':
+        case 'code.astacInstall':
+        case 'code.astacTest':
+        case 'code.astacTry':
         case 'code.before':
-        case 'code.commit':
-        case 'code.uncommit':
-        case 'code.log':
+        case 'code.branch':
         case 'code.branches':
-        case 'code.switch':
+        case 'code.clashes':
+        case 'code.clone':
+        case 'code.commit':
+        case 'code.discard':
         case 'code.fetch':
+        case 'code.files':
+        case 'code.github':
+        case 'code.handOver':
+        case 'code.list':
+        case 'code.log':
+        case 'code.make':
+        case 'code.mergePr':
+        case 'code.move':
+        case 'code.newProject':
+        case 'code.open':
+        case 'code.openFolder':
+        case 'code.openPr':
+        case 'code.packages':
+        case 'code.pr':
+        case 'code.projects':
+        case 'code.proposals':
+        case 'code.publish':
         case 'code.pull':
-        case 'code.stopMerge':
         case 'code.push':
-          return demoCode(method, p, repos);
+        case 'code.read':
+        case 'code.replace':
+        case 'code.save':
+        case 'code.search':
+        case 'code.sessions':
+        case 'code.settle':
+        case 'code.stage':
+        case 'code.stale':
+        case 'code.status':
+        case 'code.stopMerge':
+        case 'code.switch':
+        case 'code.track':
+        case 'code.uncommit':
+          return demoCode(method, p, [...repos, ...demoRepos()], (id) => threads.find((t) => t.id === id));
         case 'web.agents':
         case 'web.next':
         case 'web.view':
@@ -4509,7 +4789,18 @@ export class FixtureTransport implements Transport {
         case 'web.set':
         case 'web.held':
         case 'web.retry':
-          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id));
+        case 'web.agentDownload':
+        case 'web.permit':
+        case 'web.logins':
+        case 'web.fill':
+        case 'web.keep':
+        case 'web.apps':
+        case 'web.app':
+          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id), savedLogins());
+        case 'browser.field':
+          return { kind: null, asking: false };
+        case 'browser.fill':
+          return { ok: false, text: 'That page has no log-in form for this login' };
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);
@@ -4585,8 +4876,11 @@ export class FixtureTransport implements Transport {
         }
         /* Web search keys and human-check notes (Settings › Engine, Home › Needs you). Nothing saved in the demo. */
         case 'search.get':
-        case 'search.set':
-          return { brave: { hasKey: false, keyHint: '' }, tavily: { hasKey: false, keyHint: '' }, lobstack: { signedIn: true } };
+        case 'search.set': {
+          if (method === 'search.set') fixtureSearch[p['provider'] as 'brave' | 'tavily'] = String(p['apiKey'] ?? '').slice(-4);
+          const say = (last: string): { hasKey: boolean; keyHint: string } => ({ hasKey: last !== '', keyHint: last && `••••${last}` });
+          return { brave: say(fixtureSearch.brave), tavily: say(fixtureSearch.tavily), lobstack: { signedIn: true } };
+        }
         case 'browser.checkNotes':
           return [];
         case 'browser.dismissCheckNote':
@@ -4789,11 +5083,20 @@ export class FixtureTransport implements Transport {
           return phoneState;
         /* Not shared. Without this the default `{ ok: true }` became the
            sharing view, and any bot's profile crashed on `items` in the demo. */
+        case 'share.available':
+          return { workspaces: firstRunParam() ? [{ id: 'sw_sample', name: 'Northwind', team: { id: 'team_sample', name: 'Northwind team', slug: 'northwind' }, role: 'admin', createdBy: 'usr_fixture', items: 11 }] : [] };
+        case 'share.add':
+          throw new Error('This is a sample, so nothing was brought here.');
         case 'share.status':
           return fixtureShared ? FIXTURE_SHARED_VIEW : EMPTY_SHARING;
         /* Shared receipts (`?shared=1`): a link kept in memory, as the daemon keeps it in a file. */
         case 'receipt.link':
           return { share: fixtureReceiptLinks.get(String(p['runId'])) ?? null };
+        case 'share.members':
+          return FIXTURE_TEAM;
+        case 'share.invite':
+          FIXTURE_TEAM.invites.push({ email: String(p['email']), role: String(p['role']), expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() });
+          return { email: String(p['email']), emailDelivered: true };
         case 'receipt.share': {
           const runId = String(p['runId']);
           if (!fixtureShared) throw new RequestError('BAD_REQUEST', 'Share this workspace with a team first. A receipt link opens only for people in it.');
@@ -6209,9 +6512,9 @@ const FIXTURE_ENGINE = ((): string => {
   const e = new URLSearchParams(globalThis.location?.search ?? '').get('engine');
   return e === 'lobstack' || e === 'byok' || e === 'copilot' ? e : 'mock';
 })();
-const NEX: Bootstrap['models'][number] = {
+const ROUTER: Bootstrap['models'][number] = {
   id: 'auto',
-  name: 'Auto',
+  name: 'Astacor',
   tier: 'balanced',
   inputUsdPerMTok: 0,
   outputUsdPerMTok: 0,
@@ -6219,7 +6522,7 @@ const NEX: Bootstrap['models'][number] = {
   router: true,
 };
 const models: Bootstrap['models'] = [
-  ...(FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG),
+  ...(FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [ROUTER, ...MODEL_CATALOG] : MODEL_CATALOG),
   // Outside agents are listed beside the engine's models, as the daemon's multiplexed catalogue does.
   ...OUTSIDE_AGENT_MODELS,
 ];
@@ -6301,6 +6604,19 @@ const FIXTURE_SHARED_VIEW: SharingView = {
     waiting: 0,
   },
 };
+const FIXTURE_TEAM: SharedMembers = {
+  team: { id: 'team_northwind', name: 'Northwind', slug: 'northwind' },
+  role: 'owner',
+  canInvite: true,
+  members: [
+    { name: 'Dan', email: 'dan@northwind.com', role: 'owner', you: true },
+    { name: 'Sam Whitfield', email: 'sam@northwind.com', role: 'admin', you: false },
+    { name: 'Marco Ruiz', email: 'marco@northwind.com', role: 'member', you: false },
+    { name: 'Lena Brandt', email: 'lena@northwind.com', role: 'viewer', you: false },
+  ],
+  invites: [],
+};
+const fixtureSearch = { brave: '', tavily: '' };
 const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
 
 const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';
@@ -7703,7 +8019,7 @@ function fixtureLedgerBudget(): number {
   return v === 'room' ? 1000 : v === 'near' ? 480 : 15;
 }
 
-/** `?boot=down` or `?boot=workspace`: a start that fails, for the boot screen's fixtures. */
+/** `?boot=down` or `?boot=workspace`: a start that fails, and `?boot=slow` one that never ends, for the boot screen's fixtures. */
 function bootParam(): string | null {
   return new URLSearchParams(globalThis.location?.search ?? '').get('boot');
 }

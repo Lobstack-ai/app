@@ -1,5 +1,6 @@
 import type { CodeEntry, CodePlace, CodeRoot, CodeStatus, MethodName, MethodParams, MethodResults } from '@harness/core';
 import type { Actions } from '../../state/app.js';
+import { Bench } from './bench.js';
 import type * as Editor from './monaco.js';
 
 type Monaco = Editor.Monaco;
@@ -31,6 +32,8 @@ export interface Doc {
   view: ViewState;
   saving: boolean;
 }
+/** Where a project's open files are kept between visits. */
+const TABS = 'lobstack.code.tabs.';
 export type Tab = { kind: 'file'; path: string } | { kind: 'diff'; path: string } | { kind: 'welcome' };
 export const tabKey = (t: Tab): string => (t.kind === 'welcome' ? 'welcome' : `${t.kind}:${t.path}`);
 export interface Problem {
@@ -66,10 +69,20 @@ export class CodeSession {
   /** Where to put the cursor when the file in front is next drawn. */
   reveal: { path: string; line: number; col: number; length: number; seq: number } | null = null;
   files: string[] | null = null;
+  /** Files opened, in order, for Back and Forward. */
+  private went: string[] = [];
+  private step = -1;
+  /** Changed files left out of the next commit, and what it will say. */
+  readonly off = new Set<string>();
+  message = '';
+  /** Trying, testing and installing Astac programs. */
+  readonly bench = new Bench(this);
+  /** Problems in Astac files that aren't open. */
+  far: Problem[] = [];
   rev = 0;
 
   private readonly subs = new Set<() => void>();
-  private monaco: Monaco | null = null;
+  monaco: Monaco | null = null;
   private loading: Promise<Monaco> | null = null;
   private languageOf: typeof Editor.languageOf = () => 'plaintext';
   languageName: typeof Editor.languageName = () => 'Plain Text';
@@ -78,8 +91,9 @@ export class CodeSession {
   private looking = false;
 
   constructor(
-    readonly place: CodePlace,
-    private readonly actions: Actions,
+    /** Null before any project is open: the window is there, with nothing in it. */
+    readonly place: CodePlace | null,
+    readonly actions: Actions,
   ) {}
 
   subscribe = (f: () => void): (() => void) => {
@@ -92,7 +106,8 @@ export class CodeSession {
     for (const f of this.subs) f();
   }
 
-  ask<M extends MethodName>(method: M, params: Omit<MethodParams[M] & object, 'repoId' | 'threadId'>): Promise<MethodResults[M]> {
+  ask<M extends MethodName>(method: M, params: Omit<MethodParams[M] & object, 'repoId'>): Promise<MethodResults[M]> {
+    if (!this.place) return Promise.reject(new Error('Open a project first'));
     return this.actions.transport.request(method, { ...this.place, ...params } as MethodParams[M]);
   }
   say(err: unknown): void {
@@ -126,7 +141,10 @@ export class CodeSession {
       await this.list('');
       this.changed();
       void this.look();
+      void this.spread();
       if (!this.docs.size) await this.restoreDrafts();
+      await this.reopen();
+      void this.bench.checkAll();
     } catch (err) {
       this.problem = err instanceof Error ? err.message : String(err);
       this.changed();
@@ -147,6 +165,19 @@ export class CodeSession {
       });
     } else this.open.delete(folder);
     this.changed();
+  }
+  /** A small project shows what is in it at once. In a big one, folders wait to be opened. */
+  private async spread(): Promise<void> {
+    let room = 30 - (this.folders.get('')?.length ?? 0);
+    for (const f of this.folders.get('') ?? []) {
+      if (f.kind !== 'folder' || f.ignored || f.name.startsWith('.') || this.open.has(f.path)) continue;
+      const inside = await this.ask('code.list', { path: f.path }).catch(() => null);
+      if (!inside || inside.entries.length > room) return;
+      room -= inside.entries.length;
+      this.folders.set(f.path, inside.entries);
+      this.open.add(f.path);
+      this.changed();
+    }
   }
   /** Open every folder on the way to a file, so the tree shows it. */
   async show(path: string): Promise<void> {
@@ -173,12 +204,56 @@ export class CodeSession {
 
   /* ---------------------------- tabs and files ---------------------------- */
 
+  /** The files that were open last time, without the ones that have gone since. */
+  private async reopen(): Promise<void> {
+    let kept: { paths?: unknown; at?: unknown } = {};
+    try {
+      kept = JSON.parse(globalThis.localStorage?.getItem(this.key(TABS)) ?? '{}') as typeof kept;
+    } catch {
+      return;
+    }
+    const paths = (Array.isArray(kept.paths) ? kept.paths : []).filter((x): x is string => typeof x === 'string').slice(0, 20);
+    const was = this.at;
+    for (const path of paths) {
+      await this.load(path).catch(() => undefined);
+      if (this.docs.has(path) && !this.tabs.some((t) => t.kind === 'file' && t.path === path)) this.tabs.push({ kind: 'file', path });
+    }
+    if (tabKey(this.at) === tabKey(was)) this.at = was;
+    this.changed();
+  }
+  private keepTabs(): void {
+    if (!this.root) return;
+    try {
+      globalThis.localStorage?.setItem(this.key(TABS), JSON.stringify({ paths: this.tabs.flatMap((t) => (t.kind === 'file' ? [t.path] : [])) }));
+    } catch {
+      // Kept for as long as the window.
+    }
+  }
+
+  get canBack(): boolean {
+    return this.step > 0;
+  }
+  get canForward(): boolean {
+    return this.step < this.went.length - 1;
+  }
+  travel(by: 1 | -1): void {
+    const path = this.went[this.step + by];
+    if (!path) return;
+    this.step += by;
+    void this.openFile(path);
+  }
+
   go(tab: Tab): void {
+    if (tab.kind === 'file' && this.went[this.step] !== tab.path) {
+      this.went = [...this.went.slice(0, this.step + 1), tab.path];
+      this.step = this.went.length - 1;
+    }
     if (!this.tabs.some((t) => tabKey(t) === tabKey(tab))) {
       const i = this.tabs.findIndex((t) => tabKey(t) === tabKey(this.at));
       this.tabs.splice(i + 1, 0, tab);
     }
     this.at = tab;
+    this.keepTabs();
     this.changed();
   }
 
@@ -203,7 +278,7 @@ export class CodeSession {
   private add(monaco: Monaco, f: { path: string; text: string | null; hash: string | null; bom: boolean; why: Doc['why']; size: number }): Doc {
     let model: Model | null = null;
     if (f.text !== null) {
-      const uri = monaco.Uri.from({ scheme: 'file', path: `/${this.place.repoId}${this.place.threadId ? `~${this.place.threadId}` : ''}/${f.path}` });
+      const uri = monaco.Uri.from({ scheme: 'file', path: `/${this.place?.repoId}${this.place?.threadId ? `~${this.place.threadId}` : ''}/${f.path}` });
       monaco.editor.getModel(uri)?.dispose();
       model = monaco.editor.createModel(f.text, this.languageOf(f.path), uri);
       model.detectIndentation(true, 2);
@@ -219,7 +294,9 @@ export class CodeSession {
         this.changed();
       }
       this.draftSoon();
+      if (isAstac(doc.path)) this.bench.checkSoon(doc);
     });
+    if (isAstac(doc.path)) this.bench.checkSoon(doc, 0);
     return doc;
   }
 
@@ -250,7 +327,10 @@ export class CodeSession {
       }
     }
     if (!this.tabs.length) this.tabs = [{ kind: 'welcome' }];
+    this.went = this.went.filter((x) => x !== (tab.kind === 'welcome' ? '' : tab.path));
+    this.step = Math.min(this.step, this.went.length - 1);
     if (!this.tabs.some((t) => tabKey(t) === tabKey(this.at))) this.at = this.tabs[Math.min(Math.max(i, 0), this.tabs.length - 1)]!;
+    this.keepTabs();
     this.changed();
     return true;
   }
@@ -355,9 +435,10 @@ export class CodeSession {
   /** A newer word from git. When what changed is different, so may the folders be. */
   took(status: CodeStatus): boolean {
     this.statusProblem = null;
-    const sig = (s: CodeStatus | null): string => (s ? JSON.stringify([s.branch, s.head, s.ahead, s.behind, s.merging, s.files, s.remote, s.checkedAt]) : '');
+    const sig = (s: CodeStatus | null): string => (s ? JSON.stringify([s.untracked, s.branch, s.head, s.ahead, s.behind, s.merging, s.files, s.remote, s.checkedAt]) : '');
     if (sig(status) === sig(this.status)) return false;
     this.status = status;
+    for (const path of [...this.off]) if (!status.files.some((f) => f.path === path)) this.off.delete(path);
     this.files = null;
     void Promise.all([...this.open].map((f) => this.list(f).catch(() => (f ? this.open.delete(f) : false)))).then(() => this.changed());
     this.changed();
@@ -405,8 +486,11 @@ export class CodeSession {
 
   /* ---------------------------- work that isn't saved ---------------------------- */
 
+  private key(kind: string): string {
+    return `${kind}${this.place?.repoId ?? ''}${this.place?.threadId ? `.${this.place.threadId}` : ''}`;
+  }
   private get draftKey(): string {
-    return `${DRAFTS}${this.place.repoId}${this.place.threadId ? `.${this.place.threadId}` : ''}`;
+    return this.key(DRAFTS);
   }
   private draftSoon(): void {
     if (this.drafting) clearTimeout(this.drafting);
@@ -450,9 +534,12 @@ export class CodeSession {
   }
 }
 
+/** `.astc`, and `.astac` as it was called before. */
+export const isAstac = (path: string): boolean => /\.(astc|astac)$/i.test(path);
+
 const sessions = new Map<string, CodeSession>();
-export function sessionFor(place: CodePlace, actions: Actions): CodeSession {
-  const key = `${place.repoId}~${place.threadId ?? ''}`;
+export function sessionFor(place: CodePlace | null, actions: Actions): CodeSession {
+  const key = place ? `${place.repoId}~${place.threadId ?? ''}` : '';
   let s = sessions.get(key);
   if (!s) {
     s = new CodeSession(place, actions);

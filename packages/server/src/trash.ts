@@ -106,6 +106,12 @@ export class Trash {
     }
   }
 
+  /** Where a thing in here is kept, to look at it. */
+  async whereIs(id: string): Promise<string | null> {
+    const item = await this.read(id);
+    return item ? join(this.root, id, 'item', item.name) : null;
+  }
+
   /** The newest first. */
   async list(): Promise<TrashItem[]> {
     const ids = await readdir(this.root).catch(() => [] as string[]);

@@ -199,6 +199,19 @@ function movedRule(rule: string, from: Temporal.PlainDateTime, to: Temporal.Plai
 
 /* ---------------- reading ---------------- */
 
+/** A file of many events, as one calendar for each: its times, its zones and nothing of the others. */
+export function eachEvent(ics: string): Array<{ uid: string; ics: string }> {
+  const tree = readTree(ics);
+  const kept = tree.body.filter((x) => (isPart(x) ? x.part === 'VTIMEZONE' : x.name !== 'METHOD'));
+  const byUid = new Map<string, Part[]>();
+  for (const x of tree.body) {
+    if (!isPart(x) || x.part !== 'VEVENT') continue;
+    const uid = get(x, 'UID')?.value.trim();
+    if (uid) byUid.set(uid, [...(byUid.get(uid) ?? []), x]);
+  }
+  return [...byUid].map(([uid, events]) => ({ uid, ics: writeTree({ part: 'VCALENDAR', body: [...kept, ...events] }) }));
+}
+
 export interface ReadEvent {
   uid: string;
   /** Which time of a repeating one: when it was first meant to be. Empty when it happens once. */
@@ -214,6 +227,9 @@ export interface ReadEvent {
   notes: string;
   remind: number | null;
   guests: CalendarGuest[];
+  /** Whose meeting it is, or null when it names nobody. */
+  organizer: string | null;
+  prep: { botId: string; name: string; done: boolean } | null;
 }
 
 export interface ReadCalendar {
@@ -246,13 +262,29 @@ const dayOf = (d: Date): string => `${pad(d.getFullYear(), 4)}-${pad(d.getMonth(
 const nextDay = (day: string): string => Temporal.PlainDate.from(day).add({ days: 1 }).toString();
 const ANSWER: Record<string, CalendarGuest['answer']> = { ACCEPTED: 'yes', DECLINED: 'no', TENTATIVE: 'maybe' };
 
-function guestsOf(e: VEvent): CalendarGuest[] {
-  const list = Array.isArray(e.attendee) ? e.attendee : e.attendee ? [e.attendee] : [];
-  return list.slice(0, 50).map((a) => {
-    const p = (typeof a === 'object' ? (a as { params?: Record<string, string> }).params : undefined) ?? {};
-    const address = words(a).replace(/^mailto:/i, '');
-    return { address, name: (p.CN ?? '').replace(/^"|"$/g, '') || address, answer: ANSWER[(p.PARTSTAT ?? '').toUpperCase()] ?? 'waiting' };
-  });
+/** One of a line's own settings: `CN="Priya Nair"`. */
+const param = (l: Line, name: string): string => new RegExp(`;${name}=(?:"([^"]*)"|([^;:]*))`, 'i').exec(l.params)?.slice(1).find((x) => x !== undefined) ?? '';
+const setParam = (l: Line, name: string, value: string | null): void => {
+  l.params = l.params.replace(new RegExp(`;${name}=(?:"[^"]*"|[^;:]*)`, 'i'), '') + (value === null ? '' : `;${name}=${value}`);
+};
+const addressOf = (l: Line): string => l.value.trim().replace(/^mailto:/i, '');
+const attendees = (p: Part): Line[] => p.body.filter((x): x is Line => !isPart(x) && x.name === 'ATTENDEE');
+/** On a guest nobody has told yet. No other app reads it, and an invite never carries it. */
+const UNTOLD = 'X-LOBSTACK-UNTOLD';
+const PREP = 'X-LOBSTACK-PREP';
+
+function guestsOf(p: Part | undefined): CalendarGuest[] {
+  if (!p) return [];
+  return attendees(p)
+    .slice(0, 100)
+    .map((l) => {
+      const address = addressOf(l);
+      return { address, name: param(l, 'CN') || address, answer: param(l, UNTOLD) ? 'out' : (ANSWER[param(l, 'PARTSTAT').toUpperCase()] ?? 'waiting') };
+    });
+}
+function prepOf(p: Part | undefined): ReadEvent['prep'] {
+  const l = p && get(p, PREP);
+  return l && l.value.trim() ? { botId: l.value.trim(), name: param(l, 'CN') || 'An agent', done: param(l, 'DONE') !== '' } : null;
 }
 
 /** Minutes before the start, from the first alarm that rings before it. */
@@ -295,7 +327,9 @@ function shown(e: VEvent, at: { start: Date; end: Date; allDay: boolean; slot: s
     place: words(e.location),
     notes: words(e.description),
     remind: remindOf(own),
-    guests: guestsOf(e),
+    guests: guestsOf(own),
+    organizer: (own && get(own, 'ORGANIZER') && addressOf(get(own, 'ORGANIZER')!)) || null,
+    prep: prepOf(own),
   };
 }
 const wallKey = (p: Part): string => get(p, 'RECURRENCE-ID')?.value.trim() ?? '';
@@ -388,6 +422,33 @@ function setWords(p: Part, input: CalendarEventInput): void {
   set(p, 'SEQUENCE', String((Number(get(p, 'SEQUENCE')?.value) || 0) + 1));
 }
 
+const quoted = (s: string): string => `"${s.replace(/["\r\n]/g, '')}"`;
+
+/** Who is on it. Somebody already there keeps the answer they gave. */
+function setGuests(p: Part, input: CalendarEventInput, host: Host | null): void {
+  if (input.guests) {
+    const had = new Map(attendees(p).map((l) => [addressOf(l).toLowerCase(), l]));
+    const organizer = get(p, 'ORGANIZER');
+    const self = organizer ? had.get(addressOf(organizer).toLowerCase()) : undefined;
+    const lines = input.guests.map((g): Line => {
+      const old = had.get(g.address.toLowerCase());
+      if (old) return old;
+      return { name: 'ATTENDEE', params: `;CN=${quoted(g.name || g.address)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT;${UNTOLD}=1`, value: `mailto:${g.address}` };
+    });
+    cut(p, 'ATTENDEE');
+    const inner = p.body.findIndex(isPart);
+    p.body.splice(inner < 0 ? p.body.length : inner, 0, ...(self && lines.length ? [self] : []), ...lines);
+    if (!lines.length) cut(p, 'ORGANIZER');
+    // We send the invites ourselves: a calendar server that also did would send everyone two.
+    else if (!organizer && host) set(p, 'ORGANIZER', `mailto:${host.address}`, `;CN=${quoted(host.name || host.address)};SCHEDULE-AGENT=CLIENT`);
+  }
+  if (input.prep !== undefined) {
+    const was = prepOf(p);
+    if (input.prep === null) cut(p, PREP);
+    else if (was?.botId !== input.prep.botId) set(p, PREP, input.prep.botId, `;CN=${quoted(input.prep.name)}`);
+  }
+}
+
 function setTimes(p: Part, form: Form, start: Temporal.PlainDateTime, end: Temporal.PlainDateTime): void {
   const s = stamp(form, start);
   const e = stamp(form, end);
@@ -406,13 +467,20 @@ function chosen(input: CalendarEventInput, form: Form): { start: Temporal.PlainD
   return { start: wall(input.start), end: wall(input.end) };
 }
 
-export function newEvent(input: CalendarEventInput, uid: string): string {
+/** Whose name invites go out in. */
+export interface Host {
+  name: string;
+  address: string;
+}
+
+export function newEvent(input: CalendarEventInput, uid: string, host: Host | null = null): string {
   const form: Form = input.allDay ? { kind: 'day' } : zoneForm(input.zone);
   const e: Part = { part: 'VEVENT', body: [{ name: 'UID', params: '', value: uid }, { name: 'CREATED', params: '', value: nowStamp() }] };
   const { start, end } = chosen(input, form);
   setTimes(e, form, start, end);
   if (input.repeat) set(e, 'RRULE', RULES[input.repeat]);
   setWords(e, input);
+  setGuests(e, input, host);
   set(e, 'SEQUENCE', '0');
   const cal: Part = {
     part: 'VCALENDAR',
@@ -453,7 +521,7 @@ function find(ics: string, uid: string, slot: string): Found {
 }
 
 /** Change one time of it, or all of it. */
-export function changedEvent(ics: string, uid: string, slot: string, scope: 'this' | 'all', input: CalendarEventInput): string {
+export function changedEvent(ics: string, uid: string, slot: string, scope: 'this' | 'all', input: CalendarEventInput, host: Host | null = null): string {
   const f = find(ics, uid, slot);
   const repeats = Boolean(get(f.master, 'RRULE') ?? get(f.master, 'RDATE'));
   // A form that stops fitting (whole days now, or hours now) is written the person's own way.
@@ -469,6 +537,7 @@ export function changedEvent(ics: string, uid: string, slot: string, scope: 'thi
     }
     setTimes(e, form, want.start, want.end);
     setWords(e, input);
+    setGuests(e, input, host);
   } else {
     const e = f.master;
     const others = events(f.cal, uid).filter((x) => x !== e);
@@ -502,9 +571,105 @@ export function changedEvent(ics: string, uid: string, slot: string, scope: 'thi
     }
     setTimes(e, form, start, start.add(want.start.until(want.end, { largestUnit: 'days' })));
     setWords(e, input);
+    setGuests(e, input, host);
   }
   withZone(f.cal, form);
   return writeTree(f.cal);
+}
+
+/** The lines this time of it is written in: its own when it was changed, else everyone's. */
+const linesOf = (f: Found): Part => f.override ?? f.master;
+
+/** Everyone on it has been told now. */
+export function toldAll(ics: string, uid: string, slot: string): string {
+  const f = find(ics, uid, slot);
+  for (const l of attendees(linesOf(f))) setParam(l, UNTOLD, null);
+  return writeTree(f.cal);
+}
+
+/** An agent got it ready: what it wrote goes under what the person had. */
+export function preparedWith(ics: string, uid: string, slot: string, notes: string): string {
+  const f = find(ics, uid, slot);
+  let e = linesOf(f);
+  if (get(f.master, 'RRULE') && !f.override) {
+    e = copy(f.master);
+    cut(e, 'RRULE', 'RDATE', 'EXDATE', 'EXRULE');
+    const r = stamp(f.form, f.slot);
+    const end = f.begins.until(wallIn(get(f.master, 'DTEND')?.value ?? '') ?? f.begins);
+    setTimes(e, f.form, f.slot, f.slot.add(end));
+    set(e, 'RECURRENCE-ID', r.value, r.params);
+    f.cal.body.push(e);
+  }
+  const l = get(e, PREP);
+  if (l) setParam(l, 'DONE', '1');
+  const had = (get(e, 'DESCRIPTION')?.value ?? '').trim();
+  if (notes.trim()) set(e, 'DESCRIPTION', `${had ? `${had}\\n\\n` : ''}${esc(notes.trim())}`);
+  return writeTree(f.cal);
+}
+
+/**
+ * The invite, the change or the cancelling as it goes to the guests: this
+ * event alone, without a reminder of the person's own or anything only this
+ * app reads.
+ */
+export function invitation(ics: string, uid: string, slot: string, method: 'REQUEST' | 'CANCEL'): string {
+  const f = find(ics, uid, slot);
+  const own = slot && f.override ? [f.override] : events(f.cal, uid);
+  const zones = f.cal.body.filter((x) => isPart(x) && x.part === 'VTIMEZONE');
+  const parts = own.map((x) => {
+    const e = copy(x);
+    e.body = e.body.filter((b) => (isPart(b) ? b.part !== 'VALARM' : !b.name.startsWith('X-LOBSTACK')));
+    for (const l of [...attendees(e), get(e, 'ORGANIZER')]) if (l) for (const k of [UNTOLD, 'SCHEDULE-AGENT']) setParam(l, k, null);
+    if (method === 'CANCEL') {
+      if (slot && !get(e, 'RECURRENCE-ID') && get(e, 'RRULE')) {
+        cut(e, 'RRULE', 'RDATE', 'EXDATE', 'EXRULE');
+        const r = stamp(f.form, f.slot);
+        setTimes(e, f.form, f.slot, f.slot.add(f.begins.until(wallIn(get(f.master, 'DTEND')?.value ?? '') ?? f.begins)));
+        set(e, 'RECURRENCE-ID', r.value, r.params);
+      }
+      set(e, 'STATUS', 'CANCELLED');
+      set(e, 'SEQUENCE', String((Number(get(e, 'SEQUENCE')?.value) || 0) + 1));
+    }
+    return e;
+  });
+  return writeTree({
+    part: 'VCALENDAR',
+    body: [{ name: 'VERSION', params: '', value: '2.0' }, { name: 'PRODID', params: '', value: '-//Lobstack//LobstackOS//EN' }, { name: 'METHOD', params: '', value: method }, ...zones, ...parts],
+  });
+}
+
+export interface GuestAnswer {
+  uid: string;
+  address: string;
+  answer: 'ACCEPTED' | 'DECLINED' | 'TENTATIVE';
+}
+/** What a guest's calendar app sent back, or null when this is something else. */
+export function answerIn(ics: string): GuestAnswer | null {
+  let cal: Part;
+  try {
+    cal = readTree(ics);
+  } catch {
+    return null;
+  }
+  if (get(cal, 'METHOD')?.value.trim().toUpperCase() !== 'REPLY') return null;
+  const e = cal.body.find((x): x is Part => isPart(x) && x.part === 'VEVENT');
+  const who = e && attendees(e)[0];
+  const said = who ? param(who, 'PARTSTAT').toUpperCase() : '';
+  if (!e || !who || (said !== 'ACCEPTED' && said !== 'DECLINED' && said !== 'TENTATIVE')) return null;
+  return { uid: get(e, 'UID')?.value.trim() ?? '', address: addressOf(who).toLowerCase(), answer: said };
+}
+/** The event with a guest's answer on it, or null when they aren't on it. */
+export function withAnswer(ics: string, a: GuestAnswer): string | null {
+  const cal = readTree(ics);
+  let hit = false;
+  for (const p of events(cal, a.uid))
+    for (const l of attendees(p)) {
+      if (addressOf(l).toLowerCase() !== a.address) continue;
+      setParam(l, 'PARTSTAT', a.answer);
+      setParam(l, UNTOLD, null);
+      hit = true;
+    }
+  return hit ? writeTree(cal) : null;
 }
 
 /** Take one time out of a repeating event. */

@@ -20,7 +20,7 @@
  *
  * WHAT THE LOBSTACK GATEWAY CAN BE TOLD, AND WHAT IT CANNOT (lobstack repo,
  * src/lib/gateway/intelligence.ts `selectModel`). It takes `model`: `auto`
- * (Nex, the router) or a named model -- and a named model is a CEILING, not a
+ * (Astacor, the router) or a named model -- and a named model is a CEILING, not a
  * pin. A simple request is still served by a smaller model, from any listed
  * company, on Lobstack's keys. There is no request field for allowed models,
  * a top tier or a top price. So on that engine the price limit and the
@@ -31,6 +31,8 @@
 
 import type { ModelDescriptor, RuntimeEngine } from './runtime.js';
 import type { ModelPolicy } from './domain.js';
+import { bareModel, type PaidBy } from './modelPick.js';
+import { PLAN_IDS } from './plans.js';
 
 /* ------------------------------------------------------------------ */
 /* Model companies                                                     */
@@ -51,8 +53,13 @@ export const COMPANY_LABEL: Record<ModelCompany, string> = {
   xai: 'xAI',
 };
 
-/** The Gateway's router, shown as Auto. A wire value, not a model. */
+/** The automatic choice: a model is picked for each call. A wire value, not a model. */
 export const ROUTER_MODEL = 'auto';
+/**
+ * What a person sees for it, everywhere (Brandon, 2026-12-27). It picks among
+ * models and is not the one that answers, so a receipt always names that one.
+ */
+export const ROUTER_NAME = 'Astacor';
 
 export function isRouterModel(id: string | null | undefined): boolean {
   return (id ?? '').trim() === ROUTER_MODEL;
@@ -60,7 +67,7 @@ export function isRouterModel(id: string | null | undefined): boolean {
 
 /** The company that makes a model, by its id, or null when it is none of the four. */
 export function companyOf(modelId: string): ModelCompany | null {
-  const m = modelId.trim().toLowerCase().replace(/^(?:anthropic|openai|google|xai)\//, '');
+  const m = bareModel(modelId.trim()).toLowerCase().replace(/^(?:anthropic|openai|google|xai)\//, '');
   if (m.startsWith('claude')) return 'anthropic';
   if (/^(?:gpt|o\d|chatgpt|codex)/.test(m)) return 'openai';
   if (m.startsWith('gemini')) return 'google';
@@ -257,8 +264,8 @@ const cleanIds = (v: unknown): string[] | null => {
 };
 
 /**
- * Constraints as they came off the wire or out of a column, made safe: only
- * the four US companies, ids that are strings, a limit that is a positive
+ * Constraints as they came off the wire or out of a column, made safe: known
+ * companies, ids that are strings (any maker's), a limit that is a positive
  * number. Null when nothing is left, which is "no limits".
  */
 export function cleanConstraints(v: unknown): RoutingConstraints | null {
@@ -267,7 +274,7 @@ export function cleanConstraints(v: unknown): RoutingConstraints | null {
   const companies = cleanIds(o['companies'])?.filter((x): x is ModelCompany =>
     (MODEL_COMPANIES as readonly string[]).includes(x),
   );
-  const models = cleanIds(o['models'])?.filter((id) => isRouterModel(id) || companyOf(id) !== null) ?? null;
+  const models = cleanIds(o['models']);
   const fallback = cleanIds(o['fallback'])?.filter((id) => !isRouterModel(id)) ?? null;
   const usd = Number(o['maxCallUsd']);
   const maxCallUsd = Number.isFinite(usd) && usd > 0 ? Math.min(Math.round(usd * 10_000) / 10_000, 100) : null;
@@ -528,6 +535,18 @@ export interface RouteInfo {
   requestId?: string | null;
   /** The model that answered is not on this agent's allowed list (checked after the call). */
   outsideAllowed?: boolean;
+  /** Which way paid, when the person's plans decided it (modelPick.ts). */
+  paid?: PaidBy;
+}
+
+const PAID_WAYS: readonly PaidBy['way'][] = ['plans', 'credits', 'local', 'gateway', 'key'];
+function cleanPaid(v: unknown): PaidBy | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const way = PAID_WAYS.find((w) => w === o['way']);
+  if (!way || typeof o['label'] !== 'string' || typeof o['model'] !== 'string') return null;
+  const plan = PLAN_IDS.find((p) => p === o['plan']) ?? null;
+  return { way, plan, label: o['label'].slice(0, 120), model: o['model'].slice(0, 200) };
 }
 
 export function cleanRouteInfo(v: unknown): RouteInfo | null {
@@ -549,13 +568,15 @@ export function cleanRouteInfo(v: unknown): RouteInfo | null {
   }
   if (typeof o['routed'] === 'boolean') out.routed = o['routed'];
   if (o['outsideAllowed'] === true) out.outsideAllowed = true;
+  const paid = cleanPaid(o['paid']);
+  if (paid) out.paid = paid;
   return out;
 }
 
 /** "claude-haiku-4-5" as a person writes it: "Claude Haiku 4.5". For a model no catalogue names. */
 export function prettyModelName(id: string): string {
-  if (isRouterModel(id)) return 'Auto';
-  const words = id.trim().split(/[-_\s]+/).filter(Boolean);
+  if (isRouterModel(id)) return ROUTER_NAME;
+  const words = bareModel(id.trim()).split(/[-_\s]+/).filter(Boolean);
   const out: string[] = [];
   for (const w of words) {
     const prev = out[out.length - 1];

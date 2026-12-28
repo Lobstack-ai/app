@@ -1,18 +1,31 @@
-import { usePersonZoneFile } from './routines.js';
-import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
+import { personTimeZone, usePersonZoneFile } from './routines.js';
+import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, parsePack, serialisePack, type AgentRuntime, type Connector, type Pack } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
-import { WebBrowser } from './webBrowser.js';
+import { WebBrowsers } from './webBrowsers.js';
+import { AgentDownloads } from './agentDownloads.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { computerFor } from './computer/index.js';
+import { PrintDesk } from './print.js';
+import { AgentPrinters, type Printing } from './printAgents.js';
 import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
+import { Backups } from './backup.js';
+import { Energy } from './energy.js';
+import { AgentPause } from './pause.js';
+import { Rates } from './rates.js';
+import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
+import { readJson, writeJson } from './smallFile.js';
+import { Trash } from './trash.js';
 import { MailService } from './mail/service.js';
+import { MailDesk } from './mail/desk.js';
+import { ShownJobs } from './shown.js';
 import { CalendarStore } from './calendar/service.js';
+import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +45,11 @@ import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
 import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
+import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
+import { ModelGetter } from './llama/models.js';
+import { MoveIn } from './moveIn.js';
+import { SetupFile } from './rpcSetup.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
@@ -51,7 +68,8 @@ import {
   upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
-import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgentRuntime } from './outsideAgents.js';
+import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgents } from './outsideAgents.js';
+import { createModels, VIA_PREFIX } from './models/index.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -74,7 +92,7 @@ import { brokenNodeReason } from './nodeRuntime.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.11.32';
+const DAEMON_VERSION = '0.12.0';
 
 /**
  * The daemon.
@@ -275,8 +293,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* Where the outside-app door leaves each run's connection for the engine serving it. */
   const outsideLinks = new OutsideLinkHub();
   /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
+  let energy: Energy | null = null;
   const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
-  const runtime = new RuntimeHost(
+  const agentPause = new AgentPause(join(config.dataDir, 'me', 'paused.json'));
+  /* The windows are told once there is a workspace to tell them through. */
+  let planBus: (() => RpcDeps['bus']) | null = null;
+  const tellPlans = (tell: (bus: RpcDeps['bus']) => void): void => {
+    try {
+      if (planBus) tell(planBus());
+    } catch {
+      /* no workspace is open to hear it */
+    }
+  };
+  const outside = outsideAgents(config.product.id, DAEMON_VERSION, config.sessionDir, {
+    protectedRoots: [config.dataDir],
+    consentKey,
+    onPlanUse: (agentId, use) => models.service.noteUse(agentId, use),
+  });
+  /*
+   * The person's plans (models/): the engines beside the default one, which
+   * model each agent uses and what pays for it. Reached by the `via:` route.
+   */
+  const models = createModels({
+    config,
+    version: DAEMON_VERSION,
+    vault,
+    base: () => runtime.inner,
+    localModels,
+    catalog: outside.catalog,
+    agentEnv: outside.env,
+    setup: (id) => runtime.setupAgent(id, 'install'),
+    hereOnly: () => privacy.modelsStayHere,
+    emit: {
+      changed: () => tellPlans((bus) => bus.emit('models.changed', {})),
+      step: (p) => tellPlans((bus) => bus.emit('plan.step', p)),
+    },
+  });
+  const runtime: RuntimeHost = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
       clientName: config.product.id,
@@ -296,16 +349,22 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
     [
-      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) },
+      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outside.runtime },
+      /* Every other engine the person's plans pay for. It checks "only on this computer" itself, per engine. */
+      { prefix: VIA_PREFIX, runtime: models.pool, here: true },
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
       /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
       { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }), here: true },
     ],
     () => privacy.modelsStayHere,
+    /* Made below, once the computer's own controls are. */
+    (stopped) => energy?.ready(stopped) ?? Promise.resolve(),
+    agentPause,
   );
 
   runtime.webSearch = webSearchAccess(resolved);
+  runtime.plans = models.service;
 
   let ready = false;
 
@@ -468,6 +527,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * request at all until a webhook trigger exists and someone is signed in.
    */
   const triggerHub = new TriggerHub({
+    paused: () => agentPause.on,
     vault,
     site: async () => {
       const { apiKey, baseUrl: base } = await resolveProvider(
@@ -555,18 +615,30 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   /* The person's own browser: one for the daemon, whichever workspace is on screen. Chromium starts when they first open a page. */
-  const webBrowser = new WebBrowser({ dir: join(config.dataDir, 'web') });
+  const webBrowser = new WebBrowsers({ dataDir: config.dataDir, logins: () => logins });
 
   /*
    * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
    * a person" asks through this socket, and the card goes up on the browser's
    * help desk -- or, for a run nobody is watching, a note goes in Needs You.
    */
+  const agentDownloads = new AgentDownloads(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    {
+      folder: () => webBrowser.of().downloadsDir,
+      brought: (d) => webBrowser.brought(d),
+      about: (botId, threadId) => {
+        const { store } = workspaces.active();
+        const b = store.bots.get(botId);
+        return b ? { name: b.name, job: (threadId ? store.threads.get(threadId)?.title : '') ?? '' } : null;
+      },
+    },
+  );
   const humanChecks = new HumanCheckDesk(
     { emit: (event, data) => workspaces.active().bus.emit(event, data) },
     liveBrowser.help,
     (botId, threadId) => workspaces.active().orchestrator.checkRunFor(botId, threadId),
-    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)) },
+    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)), downloads: agentDownloads },
   );
   await humanChecks.start().catch((err: unknown) => log().warn('browser', 'human checks unavailable: the socket did not open', { err }));
 
@@ -583,6 +655,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const printing: Printing = { desk: new PrintDesk(() => renderer), agents: new AgentPrinters(join(config.dataDir, 'me', 'printers.json')), computer: () => computer };
+  const machineWatch = new MachineWatch({ models: join(config.dataDir, 'llama'), agents: join(config.dataDir, 'workspaces'), trash: join(config.dataDir, 'trash') });
+  const nameFile = join(config.dataDir, 'me', 'computer.json');
+  const names = {
+    name: readJson<{ name?: string }>(nameFile)?.name ?? null,
+    set(name: string): void {
+      writeJson(nameFile, { name });
+      names.name = name;
+    },
+  };
   /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
   const storeRatings = new StoreRatings(async () => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
@@ -615,11 +697,51 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     file: join(config.dataDir, 'me', 'mail.json'),
     vault,
     changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+    arrived: (accountId) => void mailDesk.look(accountId),
+    returned: (subject, why) => tellWindows(() => workspaces.active().bus.emit('notice', { level: 'warn', message: `“${subject}” didn’t go. ${why}. It’s in Drafts` })),
   });
   const calendar = new CalendarStore({
     dir: join(config.dataDir, 'me'),
     vault,
     changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+    post: {
+      from: () => mail.sender(),
+      own: () => mail.accounts().map((a) => a.address),
+      invite: (m) => mail.invite(m),
+    },
+  });
+  /* What agents have to do with either: rules, words written into the box, and notes in a call. */
+  const mailDesk: MailDesk = new MailDesk({
+    file: join(config.dataDir, 'me', 'mail-rules.json'),
+    mail,
+    runtime,
+    home: (botId) => workspaces.findBot(botId),
+    stores: () => workspaces.stores(),
+    changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+    saw: async (accountId, fresh) => {
+      await meetingNotes.saw(fresh);
+      await shown.arrived(accountId, fresh);
+    },
+  });
+  const trash = new Trash(join(config.dataDir, 'trash'));
+  const shown: ShownJobs = new ShownJobs({
+    file: join(config.dataDir, 'me', 'shown-jobs.json'),
+    mail,
+    desk: mailDesk,
+    trash: () => trash,
+    home: (botId) => workspaces.findBot(botId),
+    paused: () => agentPause.on,
+    changed: () => tellWindows(() => workspaces.active().bus.emit('shown.changed', {})),
+    say: (say, jobId) => tellWindows(() => workspaces.active().bus.emit('shown.changed', { say, jobId })),
+  });
+  const meetingNotes: MeetingNotesDesk = new MeetingNotesDesk({
+    file: join(config.dataDir, 'me', 'meeting-notes.json'),
+    calendar,
+    mail,
+    desk: mailDesk,
+    home: (botId) => workspaces.findBot(botId),
+    changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+    say: (message) => tellWindows(() => workspaces.active().bus.emit('notice', { level: 'info', message })),
   });
 
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
@@ -683,12 +805,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
+    paused: () => agentPause.on,
     liveBrowser,
     logins,
     credentials,
+    printing,
+    ownApps: {
+      mail,
+      calendar,
+      zone: () => personTimeZone(),
+      /* A person with their own token here is not the owner, and never reads the owner's mail through an agent. */
+      mine: (startedBy) => people.list().length === 0 || startedBy === people.ownerName,
+    },
     terminal,
     desktopDriver,
     paymentsFrozen: () => money?.frozen !== false,
+    payees: { knows: (id, usd) => money?.knows(id, usd) ?? false, approve: (p) => money?.approve(p) },
+    paymentsOverDay: (usd, except) => money?.overDay(usd, except) ?? null,
     userMemory,
     registry,
     runtime,
@@ -745,6 +878,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       };
     },
   });
+  money?.countIn(() => workspaces.stores());
   markStartup('daemon.workspacesOpen');
   void phoneRelay.start();
   void telegramApprovals.start();
@@ -833,6 +967,54 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     log().warn('daemon', 'the door for outside apps did not open; agents cannot be used from other apps this run', { err });
   }
 
+  energy = new Energy(join(config.dataDir, 'me', 'energy.json'), computer, () => workspaces.busyRuns());
+  energy.start();
+
+  /* Backups: the agents of the workspace on screen, as a pack (packs.ts). */
+  const packs = (): PackDeps => {
+    const w = workspaces.active();
+    return { store: w.store, links: fileLinkStore(join(w.dir, 'shared-items.json')), vault, person: null, appVersion: DAEMON_VERSION };
+  };
+  const packIn = (text: string): Pack => {
+    const got = parsePack(text);
+    if (!got.ok) throw new Error(got.problem);
+    return got.pack;
+  };
+  const backups = new Backups({
+    file: join(config.dataDir, 'me', 'backup.json'),
+    vault,
+    trash,
+    changed: (s) => tellWindows(() => workspaces.active().bus.emit('backup.changed', s)),
+    wait: async () => {
+      const b = await energy!.battery();
+      return b !== null && !b.plugged;
+    },
+    agents: {
+      take: () => serialisePack(packFromWorkspace(packs())),
+      count: (text) => packDiffers(packs(), packIn(text)),
+      put: async (text) => {
+        const { changed } = await restorePack(packs(), packIn(text));
+        const { bus, store } = workspaces.active();
+        for (const skill of changed.skills) bus.emit('skill.updated', { skill });
+        for (const bot of changed.bots) bus.emit('bot.updated', { bot });
+        for (const routine of changed.routines) bus.emit('routine.updated', { routine });
+        bus.emit('presence.updated', { presence: store.presence() });
+      },
+    },
+  });
+  backups.start();
+
+  const setup = new SetupFile(join(config.dataDir, 'me', 'setup.json'));
+  const moveIn = new MoveIn({ changed: (m) => tellWindows(() => workspaces.active().bus.emit('move.changed', m)) });
+  const modelGetter = new ModelGetter({
+    dataDir: config.dataDir,
+    changed: (o) => tellWindows(() => workspaces.active().bus.emit('local.offered', o)),
+    ready: async (path, m) => {
+      await localModels.start({ model: path, alias: m.name });
+      await followLocalServer(deps);
+    },
+  });
+
   const deps: RpcDeps = {
     account,
     mcpSignIn,
@@ -879,17 +1061,33 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     liveBrowser,
     webBrowser,
+    agentDownloads,
     logins,
     credentials,
     humanChecks,
     terminal,
     computer,
+    machineWatch,
+    names,
+    get energy() {
+      return energy ?? undefined;
+    },
+    printing,
+    backups,
     lock,
+    agentPause,
+    rates: new Rates(join(config.dataDir, 'me', 'rates.json')),
+    setup,
+    moveIn,
+    modelGetter,
     money,
     privacy,
     storeRatings,
     mail,
+    mailDesk,
+    shown,
     calendar,
+    meetingNotes,
     renderer,
     get desktop() {
       return workspaces.active().desktop;
@@ -912,8 +1110,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     localModels,
     ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
   };
+  planBus = () => deps.bus;
+  models.service.start();
   mail.start();
+  mailDesk.start();
+  shown.start();
   calendar.start();
+  meetingNotes.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
   localModels.onUrlChange = () => {
     void followLocalServer(deps).catch((err: unknown) => log().warn('local', 'could not move the local engine to the new address', { err }));
@@ -999,6 +1202,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   void firstAnswer.maybeSend();
   /* The local model a person turned on last time, and any server a killed daemon left running. */
   void localModels.resume();
+  void modelGetter.resume();
   account.start();
   const auth = await runtime.auth().catch(() => null);
   printBanner(
@@ -1038,6 +1242,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * installer may replace files it holds open (lesson #1, locked DLLs on
      * Windows), and the shell gives this whole shutdown three seconds.
      */
+    await Promise.all([modelGetter.close(), moveIn.close()]).catch(() => undefined);
     await localModels.stop().catch(() => undefined);
     // Early, and waited for: Chromium writes the newest cookies as it closes.
     await webBrowser.close().catch(() => undefined);
@@ -1049,9 +1254,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     telegramApprovals.stop();
     sync.stop();
+    energy?.stop();
+    backups.stop();
     account.stop();
     mail.stop();
     calendar.stop();
+    meetingNotes.stop();
+    shown.stop();
+    models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await Promise.all([nexShare.stop().catch(() => undefined), agentRecords.stop()]);
     await triggerHub.stop();

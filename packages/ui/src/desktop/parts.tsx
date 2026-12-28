@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CONTENT_ID } from '../lib/keyboardNav.js';
 import type { Glyph } from './glyphs.js';
@@ -22,8 +22,8 @@ export interface WindowDoes {
 }
 export const WindowScope = createContext<WindowDoes | null>(null);
 
-/** Where popups go: on the stage, over every window. */
-export const stage = (): HTMLElement => document.querySelector<HTMLElement>('.p-stage') ?? document.body;
+/** Where popups go: on the stage, over every window. While the screen is locked, the lock screen's own. */
+export const stage = (): HTMLElement => document.querySelector<HTMLElement>('.os-locked .p-stage') ?? document.querySelector<HTMLElement>('.p-stage') ?? document.body;
 
 /** Close, minimize, and snap or fill. */
 export function WindowKeys(): JSX.Element | null {
@@ -197,7 +197,7 @@ export const Two = ({ children, note, grow = false }: { children: ReactNode; not
 /** A menu under something: rows, a line for each null. */
 export type MenuRow = { label: string; note?: string | undefined; on?: boolean; disabled?: boolean; run: () => void } | null;
 
-export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: number }; rows: readonly MenuRow[]; onClose: () => void; id?: string }): JSX.Element {
+export function Pop({ at, rows, onClose, id = 'tbmenu', quiet = false, onSide }: { at: { x: number; y: number }; rows: readonly MenuRow[]; onClose: () => void; id?: string; /** Opened with the pointer: the keys work, but nothing is lit until one is pressed. */ quiet?: boolean; /** Left or right goes to the menu beside this one. */ onSide?: (by: 1 | -1) => void }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current!;
@@ -205,16 +205,20 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
     let r = el.getBoundingClientRect();
     const s = stage().getBoundingClientRect();
     // A long list (the times of a day) scrolls, and opens at what is chosen.
-    if (r.height > 360) {
-      el.style.maxHeight = '360px';
+    const most = Math.min(rows.includes(null) ? Infinity : 360, s.height - 44);
+    if (r.height > most) {
+      el.style.maxHeight = `${most}px`;
       el.style.overflowY = 'auto';
       r = el.getBoundingClientRect();
     }
     if (r.right > s.right - 8) el.style.left = `${Math.max(8, s.width - r.width - 8)}px`;
-    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, at.y - r.height)}px`;
+    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, id === 'ctxmenu' ? s.height - r.height - 8 : at.y - r.height)}px`;
     const first = el.querySelector<HTMLButtonElement>('button[data-on]:not(:disabled)') ?? el.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    first?.focus();
-    first?.scrollIntoView({ block: 'nearest' });
+    if (quiet) el.focus({ preventScroll: true });
+    else {
+      first?.focus();
+      first?.scrollIntoView({ block: 'nearest' });
+    }
     const away = (e: PointerEvent): void => {
       if (!el.contains(e.target as Node)) onClose();
     };
@@ -226,14 +230,19 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
       id={id}
       ref={box}
       role="menu"
-      style={{ left: at.x, top: at.y }}
+      tabIndex={-1}
+      style={{ left: at.x, top: at.y, outline: 'none' }}
       onKeyDown={(e) => {
         const all = [...box.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
         const k = all.indexOf(document.activeElement as HTMLButtonElement);
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
-          all[(k + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+          all[k < 0 ? (e.key === 'ArrowDown' ? 0 : all.length - 1) : (k + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+        } else if (onSide && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          e.stopPropagation();
+          onSide(e.key === 'ArrowRight' ? 1 : -1);
         } else if (e.key === 'Escape' || e.key === 'Tab') {
           e.preventDefault();
           e.stopPropagation();
@@ -267,27 +276,102 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
   );
 }
 
+/** The choices of a dropdown: as wide as what was pressed, under it or over it, open at the one chosen. */
+function Choices<T extends string>({ by, label, value, options, onPick, onClose }: { by: HTMLElement; label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; onClose: (back?: boolean) => void }): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const r = by.getBoundingClientRect();
+    const s = stage().getBoundingClientRect();
+    const w = Math.max(r.width, 180);
+    el.style.minWidth = `${w}px`;
+    el.style.left = `${Math.max(8, Math.min(r.left - s.left, s.width - el.offsetWidth - 8))}px`;
+    const up = r.bottom + 6 + el.offsetHeight > s.bottom - 8;
+    el.style.top = `${up ? Math.max(36, r.top - s.top - el.offsetHeight - 6) : r.bottom - s.top + 6}px`;
+    el.classList.toggle(p('up'), up);
+    (el.querySelector<HTMLElement>('[aria-selected="true"]') ?? el.querySelector<HTMLElement>('button'))?.focus();
+    const away = (e: PointerEvent): void => {
+      if (!el.contains(e.target as Node) && !by.contains(e.target as Node)) onClose(false);
+    };
+    globalThis.addEventListener('pointerdown', away, true);
+    return () => globalThis.removeEventListener('pointerdown', away, true);
+  }, []);
+  return createPortal(
+    <div
+      id="ddmenu"
+      ref={box}
+      role="listbox"
+      aria-label={label}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        const all = [...box.current!.querySelectorAll('button')];
+        const k = all.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === 'ArrowDown') all[Math.min(all.length - 1, k + 1)]?.focus();
+        else if (e.key === 'ArrowUp') all[Math.max(0, k - 1)]?.focus();
+        else if (e.key === 'Escape') onClose();
+        else if (e.key === 'Tab') onClose(false);
+        else return;
+        if (e.key !== 'Tab') e.preventDefault();
+      }}
+    >
+      {options.map(([v, name]) => (
+        <button
+          key={v}
+          type="button"
+          role="option"
+          aria-selected={v === value}
+          className={p('dd-o', v === value && 'on')}
+          onClick={() => {
+            onClose();
+            onPick(v);
+          }}
+        >
+          <span>{name}</span>
+          {v === value ? <G i="check" s={14} /> : null}
+        </button>
+      ))}
+    </div>,
+    stage(),
+  );
+}
+
 /** The design's dropdown. */
-export function Pick<T extends string>({ label, value, options, onPick, disabled = false }: { label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+export function Pick<T extends string>({ label, value, options, onPick, disabled = false, kind = 'chipsel' }: { /** The design's class for it, where it isn't a chip. */ kind?: string; label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button
+        ref={button}
         type="button"
-        className={p('dd chipsel', at && 'open')}
+        className={p('dd', kind, open && 'open')}
         aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={at !== null}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         disabled={disabled}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: r.left, y: r.bottom + 6 });
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (open || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+          e.preventDefault();
+          setOpen(true);
         }}
       >
         <span className={p('dd-v')}>{options.find(([v]) => v === value)?.[1] ?? value}</span>
         <G i="chevd2" s={12} />
       </button>
-      {at ? <Pop at={at} onClose={() => setAt(null)} rows={options.map(([v, name]) => ({ label: name, on: v === value, run: () => onPick(v) }))} /> : null}
+      {open ? (
+        <Choices
+          by={button.current!}
+          label={label}
+          value={value}
+          options={options}
+          onPick={onPick}
+          onClose={(back = true) => {
+            setOpen(false);
+            if (back) button.current?.focus();
+          }}
+        />
+      ) : null}
     </>
   );
 }

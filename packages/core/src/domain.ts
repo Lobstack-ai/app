@@ -1,3 +1,4 @@
+import type { AgentAccess } from './agentAccess.js';
 import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
@@ -237,6 +238,10 @@ export interface Bot {
    * at the approval gate as well. Migration 48; absent reads as none.
    */
   toolsOff?: string[];
+  /** What on this computer it can use (agentAccess.ts). Migration 63; absent reads as `DEFAULT_ACCESS`. */
+  access?: AgentAccess;
+  /** Stopped by the person: it takes no job and none of its automations run until they resume it. Migration 63. */
+  paused?: boolean;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;
@@ -805,6 +810,8 @@ export interface RelayStep {
   messageId: Id | null;
   /** Why it did not finish, when it did not. */
   error?: string | null;
+  /** The person wants to say yes before this one starts. */
+  ask?: boolean;
 }
 
 export type RelayState =
@@ -826,6 +833,10 @@ export interface Relay {
   effort?: Effort | null;
   /** What the model is told instead of the raw message (a slash command, a create), if anything. */
   ask?: string | null;
+  /** Held on purpose: the next step waits for the person's yes, or they paused it. */
+  hold?: 'yes' | 'paused' | null;
+  /** When it finished or was stopped. */
+  endedAt?: IsoDate | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1783,7 +1794,7 @@ export interface BotPresence {
  * `review`: a bot looking back at its work and writing episodes (bots that learn, step 2).
  * `replay`: testing a change by re-running past jobs in Dry Run (step 3).
  */
-export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review' | 'replay';
+export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review' | 'replay' | 'writing';
 
 export interface SpendSummary {
   workspaceId: Id;

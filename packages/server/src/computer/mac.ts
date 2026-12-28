@@ -5,6 +5,7 @@
  */
 import type { SystemSettingsPage, WifiNetwork } from '@harness/core';
 import { CantDo, level, quietly, run as realRun, type ComputerDriver, type Run } from './run.js';
+import { macMore } from './macMore.js';
 import { tidy } from './windows.js';
 
 const PAGES: Record<SystemSettingsPage, string> = {
@@ -13,6 +14,16 @@ const PAGES: Record<SystemSettingsPage, string> = {
   sound: 'x-apple.systempreferences:com.apple.Sound-Settings.extension',
   display: 'x-apple.systempreferences:com.apple.Displays-Settings.extension',
   power: 'x-apple.systempreferences:com.apple.Battery-Settings.extension',
+  battery: 'x-apple.systempreferences:com.apple.Battery-Settings.extension',
+  printers: 'x-apple.systempreferences:com.apple.Print-Scan-Settings.extension',
+  vpn: 'x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension',
+  firewall: 'x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall',
+  people: 'x-apple.systempreferences:com.apple.Users-Groups-Settings.extension',
+  reader: 'x-apple.systempreferences:com.apple.Accessibility-Settings.extension?Seeing_VoiceOver',
+  captions: 'x-apple.systempreferences:com.apple.Accessibility-Settings.extension?LiveSpeech',
+  voice: 'x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpeakableItems',
+  language: 'x-apple.systempreferences:com.apple.Localization-Settings.extension',
+  apps: 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension',
 };
 
 /** The Wi-Fi port's name ("en0") in `networksetup -listallhardwareports`. */
@@ -63,6 +74,7 @@ export function macComputer(run: Run = realRun): ComputerDriver {
     return p;
   };
   return {
+    more: macMore(run, port),
     deviceCheck: null,
     async state() {
       const p = await port();
@@ -116,6 +128,10 @@ export function macComputer(run: Run = realRun): ComputerDriver {
     },
     async openSettings(page) {
       await run('open', [PAGES[page]]);
+    },
+    screenOff: async () => void (await run('pmset', ['displaysleepnow'])),
+    async switchPerson() {
+      throw new CantDo('Choose Lock Screen in the Apple menu, then pick who logs in.');
     },
     async checkPerson() {
       throw new CantDo('This computer has no check LobstackOS can ask for.');

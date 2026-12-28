@@ -350,7 +350,7 @@ so the Console can tell the app's usage from your own code's.
 What it buys you that Copilot cannot: **a per-call receipt.** The API
 returns what the request actually cost alongside the answer, so the number in
 the Spend view is the seller's own figure rather than a local guess against a
-rate card that drifts. When the router served something cheaper than what was
+rate card that drifts. When Astacor served something cheaper than what was
 asked for, the receipt also says what the comparison was measured against — and
 the app renders those two cases differently on purpose:
 
@@ -685,8 +685,8 @@ Under every finished reply, **why this model**: which model answered and why
 (for example "Routed to Claude Sonnet 5 — it has 14 tools to use, which needs a
 mid-size model"), with a link to its receipt.
 
-Each agent has a preset: **Cheapest that can do it** (the router inside
-the Lobstack API, picks), **Best quality**, or **A specific model**. Limits are
+Each agent has a preset: **Cheapest that can do it** (Astacor picks
+a model for each step), **Best quality**, or **A specific model**. Limits are
 set for the workspace in **Settings › Advanced › Model routing**, and each
 agent can only narrow them: the allowed model companies and models, the order
 of fallback models, and a price limit per call (use a cheaper model that fits,

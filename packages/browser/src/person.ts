@@ -6,11 +6,17 @@
  * a browser's own interface would.
  */
 
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { BrowserContext } from 'playwright-core';
 import { launchPersistent, launchTargets, usesOsKeychain, type LaunchTarget, type PersistentOptions } from './launch.js';
 import { noBrowserAutofill } from './session.js';
 import type * as Api from './person.api.js';
 import type { AtPoint } from './person.api.js';
+import { loginField } from './loginField.js';
+import { pageMarkLoginFields } from './page-scripts.js';
+import { parseSearchPage } from './web.js';
+export { loginField, pageMarkLoginFields, parseSearchPage };
 
 
 /** Open Chromium on the person's profile. Never one of the agents' profiles: theirs are elsewhere, and each profile holds a lock. */
@@ -18,11 +24,27 @@ export async function openPersonal(dir: string, options: PersistentOptions, targ
   // Decided while the folder is still empty: the next line puts a file in it, and only a new profile may move to the keychain.
   usesOsKeychain(dir);
   noBrowserAutofill(dir);
+  ownSitesOnly(dir);
   const { chromium } = await import('playwright-core');
   const out = await launchPersistent(chromium, dir, options, targets);
   // tsx wraps functions in `__name`, which no page has (session.ts, launch).
   await out.context.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn);');
   return out;
+}
+
+/** Keep sites from following the person to other sites with their cookies, before Chromium first reads the profile. */
+function ownSitesOnly(dir: string): void {
+  const file = join(dir, 'Default', 'Preferences');
+  let prefs: { profile?: Record<string, unknown> } = {};
+  try {
+    prefs = JSON.parse(readFileSync(file, 'utf8')) as typeof prefs;
+  } catch (err) {
+    // Chromium's own file, damaged or half written, is left to Chromium.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return;
+  }
+  if (prefs.profile?.cookie_controls_mode === 1) return;
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify({ ...prefs, profile: { ...prefs.profile, cookie_controls_mode: 1, block_third_party_cookies: true } }), { mode: 0o600 });
 }
 
 export function atPoint([x, y]: [number, number]): AtPoint {
@@ -204,6 +226,71 @@ export function iconAddress(): string {
   return small?.href ?? (/^https?:$/.test(location.protocol) ? new URL('/favicon.ico', location.href).href : '');
 }
 
+/**
+ * Hears a log-in form being sent, for "Save Password?". It runs in a world of
+ * its own (webBrowser.ts), which the page can neither see nor call, on the
+ * top page only. What it hears goes to the daemon's memory and no further
+ * until the person says Save.
+ */
+export const LOGIN_EAR = `(() => {
+  if (window.top !== window || window.__lobEar) return;
+  window.__lobEar = true;
+  let last = '';
+  const hear = (from) => {
+    const root = (from && from.closest && from.closest('form')) || document;
+    const shown = (i) => i.getClientRects().length > 0;
+    const pw = [...root.querySelectorAll('input[type=password]')].filter((i) => shown(i) && i.value);
+    if (pw.length > 3) return;
+    if (!pw.length) {
+      const first = [...root.querySelectorAll('input')].find((i) => shown(i) && i.value && (/username/i.test(i.autocomplete) || (/^(text|email|tel)$/.test(i.type) && /user|e-?mail|login|identifier/i.test(i.name + ' ' + i.id))));
+      if (first) lobHeard(JSON.stringify({ username: first.value, password: '' }));
+      return;
+    }
+    const fresh = pw.length > 1 ? pw[pw.length - 1] : pw[0];
+    const names = [...root.querySelectorAll('input')].filter((i) => /^(text|email|tel)$/.test(i.type) && i.value && (i.compareDocumentPosition(pw[0]) & 4));
+    const user = names.find((i) => /username|email/i.test(i.autocomplete)) || names[names.length - 1] || [...root.querySelectorAll('input[autocomplete=username]')].find((i) => i.value);
+    const said = JSON.stringify({ username: user ? user.value : '', password: fresh.value });
+    if (said === last) return;
+    last = said;
+    lobHeard(said);
+  };
+  addEventListener('submit', (e) => { last = ''; hear(e.target); }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) hear(e.target); }, true);
+  addEventListener('click', (e) => { const b = e.target instanceof Element && e.target.closest('button, input[type=submit], [role=button]'); if (b) hear(b); }, true);
+})()`;
+
+/**
+ * Asks before a page gets the camera, the microphone or notifications.
+ *
+ * A browser with no window of its own has nowhere to ask, so it refuses at
+ * once. This holds the page's request until the person has answered in ours.
+ * It is not the lock: Chromium gives a page nothing until the daemon grants
+ * it (webBrowser.ts), so a page that undoes this gets the plain refusal.
+ */
+export const PERMIT_EAR = `(() => {
+  const ask = globalThis.__lobPermit, tell = globalThis.__lobSay;
+  if (!ask) return;
+  delete globalThis.__lobPermit; delete globalThis.__lobSay;
+  const media = globalThis.MediaDevices && MediaDevices.prototype;
+  if (media && media.getUserMedia) {
+    const own = media.getUserMedia;
+    media.getUserMedia = async function getUserMedia(want) {
+      const w = want || {};
+      if (w.video && !(await ask('camera'))) throw new DOMException('Permission denied', 'NotAllowedError');
+      if (w.audio && !(await ask('microphone'))) throw new DOMException('Permission denied', 'NotAllowedError');
+      return own.call(this, want);
+    };
+  }
+  const Note = globalThis.Notification;
+  if (Note) {
+    const said = (yes) => (yes ? 'granted' : 'denied');
+    globalThis.Notification = new Proxy(Note, {
+      construct(T, args) { if (T.permission === 'granted') tell(JSON.stringify({ title: String(args[0] || '').slice(0, 200), body: String((args[1] || {}).body || '').slice(0, 500) })); return Reflect.construct(T, args); },
+      get(T, k) { return k === 'requestPermission' ? async (done) => { const out = said(await ask('notifications')); if (done) done(out); return out; } : Reflect.get(T, k); },
+    });
+  }
+})()`;
+
 /* The daemon is compiled without a page's types, so it reads person.api.ts. This is where the two would stop matching. */
-const _same: typeof Api = { openPersonal, atPoint, chooseOption, selectedText, watchMenu, hadMenu, findWords, iconAddress };
+const _same: typeof Api = { openPersonal, atPoint, chooseOption, selectedText, watchMenu, hadMenu, findWords, iconAddress, loginField, pageMarkLoginFields, parseSearchPage, LOGIN_EAR, PERMIT_EAR };
 void _same;

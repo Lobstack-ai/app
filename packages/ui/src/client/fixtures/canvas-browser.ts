@@ -25,6 +25,7 @@
  * in the attachment cache under made-up hashes (primeAttachmentBytes), the
  * way a window holds a file it just wrote.
  */
+import { savedLogins } from './logins.js';
 import type {
   BrowserAction,
   BrowserHelpRequest,
@@ -840,6 +841,18 @@ export function canvasBrowserFixture(method: string, params: Record<string, unkn
       }
       return session.help ? [session.help] : [];
     }
+    case 'browser.field': {
+      if (botId !== BROWSING_BOT) return undefined;
+      const here = session.scene === 'bank-login' && session.control === 'person';
+      return here && !session.state.user
+        ? { kind: 'username', box: BOX.userId, logins: savedLogins().filter((l) => l.site === 'trader.example.com') }
+        : { kind: null, asking: session.scene === 'bank-login' || session.scene === 'bank-code' };
+    }
+    case 'browser.fill':
+      if (botId !== BROWSING_BOT) return undefined;
+      session.state = { user: 'northwind-ops' };
+      ctx.later(120, () => frame(ctx));
+      return { ok: true, text: '' };
     case 'browser.watch':
       if (botId !== BROWSING_BOT) return undefined;
       stop();

@@ -59,6 +59,7 @@ describe('the palette', () => {
       'Show or hide the workbench',
       // Not in a conversation, so every repository that can be read.
       'Open code: api-gateway',
+      'Open code: Northwind Agents',
       'Collapse sidebar',
     ]);
     expect(doable.find((e) => e.label === 'Collapse sidebar')!.kbd).toBe('rail');

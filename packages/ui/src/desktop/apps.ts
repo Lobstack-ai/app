@@ -9,6 +9,8 @@ export interface DeskApp {
   /** What it is for, in Start. */
   note: string;
   icon: string;
+  /** Opened by what it shows, never by name: it isn't in Start or search. */
+  quiet?: boolean;
 }
 
 const icon = (name: string): string => `/desktop/${name}.webp`;
@@ -26,7 +28,11 @@ export const DESK_APPS: readonly DeskApp[] = [
   { id: 'settings', name: 'Settings', note: 'Account, permissions, memory, devices', icon: icon('settings') },
   { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
   { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
+  { id: 'markets', name: 'Markets', note: 'Agents that trade at accounts you connect', icon: icon('markets') },
+  { id: 'review', name: 'Review', note: 'What an agent changed', icon: icon('lobstack-code'), quiet: true },
 ];
+/** Windows a file opens in. Not in Start, as in the design: a file opens them. Minimized, one waits in the dock. */
+const VIEWER_APPS: readonly DeskApp[] = (['viewer', 'viewer2', 'viewer3', 'viewer4'] as const).map((id) => ({ id, name: 'Viewer', note: 'Shows a file', icon: icon('files') }));
 export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
 /** Start's pinned apps, six to a row. */
 export const PINNED: readonly AppId[] = ['lobstack', 'files', 'browser', 'mail', 'calendar', 'store', 'wallet', 'work', 'agents', 'code', 'terminal', 'settings'];
@@ -44,9 +50,25 @@ export const WIN_ID: Record<AppId, string> = {
   settings: 'win-settings',
   work: 'win-work',
   code: 'win-lobapp',
+  review: 'win-review',
+  markets: 'win-ext',
+  ext: 'win-web',
+  viewer: 'win-viewer',
+  viewer2: 'win-viewer-2',
+  viewer3: 'win-viewer-3',
+  viewer4: 'win-viewer-4',
 };
 
-export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
+/** A window called by what is in it: a Viewer has its file's name. */
+const called: Partial<Record<AppId, string>> = {};
+export const nameWindow = (id: AppId, name: string): void => void (called[id] = name);
+/** The window for apps from the web goes by the name of the one in it. It is not in Start: its apps are. */
+let ext: DeskApp = { id: 'ext', name: 'App', note: 'A site in a window of its own', icon: icon('browser') };
+export const setExtApp = (app: { name: string; icon: string | null }): void => void (ext = { ...ext, name: app.name, icon: app.icon ?? icon('browser') });
+export const deskApp = (id: AppId): DeskApp => {
+  const app = id === 'ext' ? ext : [...DESK_APPS, ...VIEWER_APPS].find((a) => a.id === id)!;
+  return called[id] ? { ...app, name: called[id] } : app;
+};
 
 /** Which window a place belongs to. Going there opens that window. */
 export function ownerOf(view: View): AppId {
@@ -92,6 +114,13 @@ export const FIRST_PLACES: Places = {
   mail: home,
   calendar: home,
   code: home,
+  review: home,
+  markets: home,
+  viewer: home,
+  viewer2: home,
+  viewer3: home,
+  viewer4: home,
+  ext: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },

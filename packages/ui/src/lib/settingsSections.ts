@@ -28,6 +28,7 @@ export type SettingsSection =
 
 /** Ids older builds and links used. Still accepted everywhere a part is. */
 export type LegacySettingsTab =
+  | 'account'
   | 'engine'
   | 'ai'
   | 'what-agents-can-do'
@@ -65,6 +66,7 @@ export const SETTINGS_SECTION_IDS: readonly SettingsSection[] = [
 ];
 
 const LEGACY: Record<LegacySettingsTab, SettingsOpen> = {
+  account: { section: 'general', anchor: 'account' },
   engine: { section: 'runtime' },
   /* "AI & Usage", then "What agents cost": the runtime list stayed; usage and the plan are in Spend. */
   ai: { section: 'runtime' },

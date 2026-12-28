@@ -42,6 +42,7 @@ import {
   type PermissionDecision,
   type RuntimeEvent,
   type StartSessionSpec,
+  withEdits,
 } from '@harness/core';
 
 import { McpPool, type McpTool } from './mcp.js';
@@ -222,7 +223,7 @@ export class ToolGate {
       emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: verdict.stepError, notRun: true });
       return text(verdict.message, true);
     }
-    const parsed = verdict?.ok ? verdict.args : rawArgs;
+    let parsed = verdict?.ok ? verdict.args : rawArgs;
     emit({
       type: 'tool_start',
       toolCallId: id,
@@ -257,6 +258,7 @@ export class ToolGate {
         server: remote?.server ?? null,
         toolCallId: id,
         args: parsed,
+        takesEdits: true,
       });
       if (decision?.decision === 'simulate') {
         emit({ type: 'tool_end', toolCallId: id, ok: true, result: decision.result, simulated: true });
@@ -267,7 +269,10 @@ export class ToolGate {
         const feedback = decision?.decision === 'deny' ? decision.feedback : undefined;
         return { ...text(deniedText(decision), true), denied: feedback ?? '' };
       }
-      shown = { detail: body.detail };
+      const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
+      parsed = withEdits(parsed, edits);
+      /* Its words changed after it was shown, so there is no "as shown" to hold the tool to. */
+      shown = edits ? undefined : { detail: body.detail };
     }
 
     if (!readOnly) starting?.();

@@ -39,7 +39,7 @@ import type {
   SharedVersion,
   SharingView,
 } from '@harness/core';
-import { PROTOCOL_VERSION } from '@harness/core';
+import { composeReport, PROTOCOL_VERSION } from '@harness/core';
 import { reportLaunch } from '../lib/launchMarks.js';
 import { shouldSuggestSkill } from '@harness/core';
 import { teamTemplate, type FirstAnswerView, type PerfSnapshot } from '@harness/core';
@@ -53,11 +53,13 @@ import type {
   InboundAttachment,
 } from '@harness/core';
 import type { Transport } from '../client/transport.js';
+import { withEar } from '../client/heard.js';
 import { RequestError } from '../client/transport.js';
 import { readableOn } from '../lib/format.js';
 import { queueComposerFill } from '../lib/composerFill.js';
 import { markWelcomed, resolveUiMode, setUiMode } from '../lib/uiMode.js';
 import { IDLE, connectedLine, waitingFor } from '../lib/lobstackSignIn.js';
+import { setupKept } from '../desktop/setup/kept.js';
 import { seedRuns } from '../lib/liveRuns.js';
 import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
@@ -67,6 +69,7 @@ import { terminalState } from '../lib/terminalState.js';
 import { finishedUnseen, unread } from '../lib/unread.js';
 import { loginIdOf, savedRule } from '../lib/remembered.js';
 import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
+import { startedIn } from '../desktop/spaces.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 /** What the window tells the daemon when it connects: its own time zone, so a
@@ -111,6 +114,8 @@ export const EVENTS: readonly EventName[] = [
   'notice',
   'share.updated',
   'lock.changed',
+  'agents.paused',
+  'backup.changed',
   'repo.updated',
   'skill.updated',
   'skill.removed',
@@ -217,10 +222,20 @@ export class Actions {
     const crash = b.previousCrash;
     if (!crash || this.#crashOffered === crash.at) return;
     this.#crashOffered = crash.at;
+    if (setupKept.get().crash) return void this.#sendCrash();
     this.store.toast('warn', 'Lobstack stopped unexpectedly last time, and started again.', {
       label: 'Send report',
       run: () => this.openCrashReport(),
     });
+  }
+
+  /** The person turned on "Send crash reports": what stopped and when, without the log, and a line that says it went. */
+  async #sendCrash(): Promise<void> {
+    const crash = this.store.getSnapshot().previousCrash;
+    const got = await this.prepareReport({ kind: 'daemon', what: 'Lobstack stopped unexpectedly', message: crash?.message ?? '', stack: crash?.stack ?? null });
+    if (!got?.canSend) return;
+    const sent = await this.sendReport(composeReport({ ...got.base, log: [], logNote: 'Sent by itself, so the log was left out.' }));
+    if (sent.ok) this.store.toast('info', 'LobstackOS stopped last time. What happened was sent, as you chose in setup');
   }
 
   openCrashReport(): void {
@@ -249,7 +264,7 @@ export class Actions {
     }
   }
 
-  /** The one call that sends. Only the dialog's Send button reaches it. */
+  /** The one call that sends. Only the dialog's Send button reaches it, and `#sendCrash` for someone who asked for that. */
   async sendReport(payload: ReportPayload): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
     /*
      * Not while reconnecting. The connection holds requests through a short
@@ -412,7 +427,7 @@ export class Actions {
 
       const state = this.store.getSnapshot();
       if (state.bots.length === 0) {
-        this.store.setView({ kind: 'first_bot' });
+        this.store.setView({ kind: 'first_bot', landing: true });
         return;
       }
       if (state.view.kind === 'thread' && state.thread) {
@@ -660,9 +675,9 @@ export class Actions {
   }
 
   /** Fire once with a sample event. The answer says what happened, in words. */
-  async testTrigger(triggerId: Id): Promise<MethodResults['trigger.test'] | null> {
+  async testTrigger(triggerId: Id, dryRun = false): Promise<MethodResults['trigger.test'] | null> {
     try {
-      return await this.transport.request('trigger.test', { triggerId });
+      return await this.transport.request('trigger.test', { triggerId, ...(dryRun ? { dryRun } : {}) });
     } catch (err) {
       this.#fail(err);
       return null;
@@ -1017,6 +1032,7 @@ export class Actions {
       const thread = await this.transport.request('thread.create', {
         channelId,
         botId: fallbackBot,
+        ...startedIn(fallbackBot),
       });
       await this.openThread(thread.id);
     } catch (err) {
@@ -1207,7 +1223,7 @@ export class Actions {
     const opener = channel?.leadBotId && members.includes(channel.leadBotId) ? channel.leadBotId : members[0];
     if (!opener || !body.trim()) return false;
     try {
-      const thread = await this.transport.request('thread.create', { channelId, botId: opener });
+      const thread = await this.transport.request('thread.create', { channelId, botId: opener, ...startedIn(opener) });
       await this.openThread(thread.id);
       await this.send(body);
       return true;
@@ -1267,7 +1283,7 @@ export class Actions {
   /** Start a conversation in a channel, with one of its members. */
   async startThread(channelId: Id, botId: Id): Promise<void> {
     try {
-      const thread = await this.transport.request('thread.create', { channelId, botId });
+      const thread = await this.transport.request('thread.create', { channelId, botId, ...startedIn(botId) });
       await this.openThread(thread.id);
     } catch (err) {
       this.#fail(err);
@@ -2069,8 +2085,9 @@ export class Actions {
    * Home, say. Ready, not sent: the person sees what the bot will be asked.
    */
   async openBotWith(botId: Id, text: string): Promise<void> {
-    queueComposerFill(text);
+    /* After, so the message box that is open now doesn't keep the words for its own conversation. */
     await this.openBot(botId);
+    queueComposerFill(text);
   }
 
   /** A Word file of some Markdown, as bytes and a file name. Null (and a toast) on failure. */
@@ -2636,7 +2653,7 @@ export class Actions {
     await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider(), this.refreshSharing()]);
 
     // Another workspace opens on its own Home, like launch does.
-    this.store.setView({ kind: this.store.getSnapshot().bots.length > 0 ? 'home' : 'first_bot' });
+    this.store.setView(this.store.getSnapshot().bots.length > 0 ? { kind: 'home' } : { kind: 'first_bot', landing: true });
   }
 
   /**
@@ -2785,9 +2802,9 @@ export interface CreateRuntimeOptions {
 
 export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   const store = new Store();
-  const transport: Transport = opts.transport ?? (fixturesRequested()
+  const transport: Transport = withEar(opts.transport ?? (fixturesRequested()
     ? new FixtureTransport()
-    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {}));
+    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {})));
   const actions = new Actions(store, transport);
 
   transport.onStatus((status) => store.setStatus(status));

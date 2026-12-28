@@ -1,0 +1,508 @@
+/*
+ * Lobstack's window, where the app does more than the design draws: an
+ * agent's Markdown, a box to type in that grows, sheets over the window.
+ * Everything the design does draw is in prototype.css.
+ */
+
+/* ── What an agent wrote ── */
+
+.p-lvt li:has(> input[type='checkbox']) {
+  margin-left: -18px;
+  list-style: none;
+}
+
+.p-lvt :is(h3, h4, h5, h6) {
+  margin: 10px 0 4px;
+  font-size: var(--t-ui);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.p-lvt a {
+  color: var(--blue);
+}
+
+.p-lvt hr {
+  height: 1px;
+  border: 0;
+  background: var(--line2);
+}
+
+.p-lvt blockquote,
+.p-lvt .callout {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line2);
+  color: var(--t2);
+}
+
+.p-lvt .callout__title {
+  color: var(--t1);
+  font-weight: 600;
+}
+
+.p-lvt :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: var(--o-r-sm);
+  background: var(--chip);
+  font: var(--o-small) / 18px var(--font-mono);
+}
+
+.p-lvt .code-block {
+  overflow: hidden;
+  margin-bottom: 8px;
+  border-radius: var(--o-r-group);
+  background: var(--win3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.p-lvt .code-block__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--t2);
+  font-size: var(--o-small);
+}
+
+.p-lvt .code-block__copy {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--o-r-sm);
+  color: var(--t2);
+  font-size: var(--o-small);
+}
+
+.p-lvt .code-block__copy:hover {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.p-lvt .code-block pre {
+  overflow: auto;
+  max-height: 480px;
+  margin: 0;
+  padding: 12px;
+  background: none;
+  box-shadow: none;
+  font: var(--o-small) / 19px var(--font-mono);
+}
+
+.p-lvt :is(.md-img, .md-figure img) {
+  max-width: 100%;
+  border-radius: var(--o-r-group);
+}
+
+.p-lvt .md-figure {
+  margin: 0;
+}
+
+.p-lvt .md-figure figcaption {
+  color: var(--t2);
+  font-size: var(--o-small);
+}
+
+/* ── Turns ── */
+
+.p-me .lob-plain,
+.lob-astac .lob-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.p-cp-m {
+  opacity: 0;
+}
+
+:is(.p-me, .p-them):hover .p-cp-m,
+.p-cp-m:focus-visible {
+  opacity: 1;
+}
+
+.lobos .lob-mine:focus-within .p-cp-m {
+  opacity: 1;
+}
+
+.lob-said {
+  text-align: center;
+}
+
+.lob-said b {
+  margin-right: 4px;
+}
+
+.lob-route,
+.lob-took {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: -10px;
+}
+
+.lob-err {
+  margin: 0;
+  color: var(--danger);
+}
+
+.lob-found {
+  animation: lob-found var(--dur-settle) ease-out;
+}
+
+@keyframes lob-found {
+  0%,
+  60% {
+    background-color: var(--sel);
+    box-shadow: 0 0 0 8px var(--sel);
+    border-radius: var(--o-r-sm);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lob-found {
+    animation: none;
+  }
+}
+
+.lob-why {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+
+.lob-new {
+  position: relative;
+  z-index: 2;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.lob-new > .p-btn {
+  position: absolute;
+  bottom: 8px;
+  gap: 6px;
+  background: var(--panel);
+  backdrop-filter: blur(40px);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+/* ── Questions, and cards ── */
+
+.lob-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lob-ask p {
+  margin: 0;
+}
+
+.lob-ask .p-gl-r {
+  min-height: 44px;
+}
+
+.lob-ask .p-gl-r:disabled {
+  color: var(--t2);
+}
+
+.lob-ask .p-gl-r[data-picked] {
+  color: var(--t1);
+}
+
+.lob-cmd {
+  overflow: auto;
+  max-height: 260px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--o-r-group);
+  background: var(--win3);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: var(--o-small) / 19px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lob-doc {
+  overflow: auto;
+  max-height: 340px;
+}
+
+.p-diff .lob-hunk {
+  color: var(--t3);
+}
+
+.lob-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.lob-form .p-fld {
+  position: relative;
+}
+
+.lob-half {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.lob-form .lob-show {
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  font-size: var(--o-small);
+}
+
+/* ── The message box ── */
+
+.p-ch-row {
+  height: auto;
+  min-height: 34px;
+  align-items: flex-end;
+}
+
+.p-ch-row > :is(.p-btn, .p-mp-btn, .p-send) {
+  margin-bottom: 2px;
+}
+
+.p-ch-row > .p-mp-btn {
+  margin-bottom: 3px;
+}
+
+.p-ch-row textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 220px;
+  padding: 7px 6px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--t1);
+  font: inherit;
+  line-height: 20px;
+}
+
+.p-ch-row textarea::placeholder {
+  color: var(--t3);
+}
+
+.lob-line {
+  padding: 5px 8px 3px;
+  color: var(--t2);
+  font-size: var(--o-small);
+}
+
+.p-ch-menu .lob-on {
+  background: var(--sel);
+}
+
+.p-ch-menu .p-two {
+  min-width: 0;
+  text-align: left;
+}
+
+/* ── Conversations ── */
+
+.lob-convs {
+  position: relative;
+}
+
+.lob-convs > .lob-convs-m {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  width: 300px;
+}
+
+.lob-convs-m > small {
+  padding: 6px 10px 4px;
+}
+
+.lob-convs-l {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+}
+
+.lob-convs-l > button {
+  width: 100%;
+  height: 44px;
+  flex: 0 0 auto;
+}
+
+.lob-convs-l > p {
+  margin: 0;
+  padding: 8px 10px;
+}
+
+.lob-find {
+  height: 32px;
+  margin: 4px 5px;
+  padding: 0 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  font-size: var(--o-btn);
+}
+
+.lob-more {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--o-r-sm);
+}
+
+.lob-more:hover {
+  background: var(--chip);
+}
+
+/* ── Over the window ── */
+
+.lob-over {
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+}
+
+.lob-wait {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--chip);
+}
+
+/* A change's own indents, on every line of it. */
+.p-card .p-diff > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.p-card .p-diff > div:not([class]),
+.p-diff .lob-hunk {
+  padding: 0 12px;
+}
+
+/* ── Home, approvals, receipts, teams ── */
+
+.lob-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lob-none {
+  margin: 0;
+  line-height: 21px;
+}
+
+.lob-story {
+  display: contents;
+}
+
+.lob-nomatch {
+  margin: 12px 16px;
+}
+
+.lob-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lob-plainb {
+  min-width: 0;
+  text-align: left;
+}
+
+.lob-lead {
+  margin-left: 6px;
+  font-size: var(--o-small);
+  font-weight: 400;
+}
+
+.lob-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.lob-notes > .p-link {
+  align-self: flex-start;
+}
+
+.lob-note {
+  width: 100%;
+}
+
+.lob-own {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  margin-top: 28px;
+}
+
+/* The accountant's sheet scrolls, so its buttons keep the design's own strip at the bottom. */
+.lobos .p-st-sheet.p-ws-sh > .p-wl-ft {
+  margin: 4px -24px -24px;
+  padding: 14px 24px 20px;
+}
+
+/* ── An automation's own steps and what it did ── */
+
+.lob-when {
+  display: flex;
+  gap: 8px;
+  padding: 0 0 10px 28px;
+}
+
+.lob-when input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lob-pasts {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.lob-past {
+  width: 100%;
+  text-align: left;
+}
+
+.lob-past:hover {
+  color: var(--t1);
+}
+
+/* An agent to install: its folds sit in the card, not at a sheet's edge. */
+.lob-astac {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.lob-astac details {
+  margin: 12px 0 0;
+}
+
+/* A long receipt scrolls under its own buttons. */
+.lob-rfoot {
+  position: sticky;
+  bottom: -20px;
+  margin: auto -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--win);
+}

@@ -247,8 +247,8 @@ describe.skipIf(!HAS)('the person’s browser', { timeout: 120_000 }, () => {
       await w.shut(later);
       s = await until(w, (x) => x.ask?.kind === 'leave', 'asks first');
       await w.answer(s.ask!.id, { ok: false });
-      // Staying is final, however quickly it was said.
-      await new Promise((r) => setTimeout(r, 1_000));
+      // Said at once, and still true when the wait for a stuck page is over.
+      await new Promise((r) => setTimeout(r, 6_500));
       expect(w.state().tabs.some((t) => t.id === later)).toBe(true);
       await w.shut(later);
       s = await until(w, (x) => x.ask?.kind === 'leave', 'asks again');

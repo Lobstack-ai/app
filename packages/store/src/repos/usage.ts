@@ -23,7 +23,7 @@ interface Row {
   incomplete: number;
 }
 
-const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay'];
+const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay', 'writing'];
 const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' || v === 'local' ? v : 'estimated');
 
 export function makeUsageRepo(db: Database): UsageRepo {
@@ -49,7 +49,15 @@ export function makeUsageRepo(db: Database): UsageRepo {
       GROUP BY bot_id, run_id, model ORDER BY at DESC`,
   );
 
+  /* A model id with a maker in front is OpenRouter's, which charges the person itself. */
+  const gatewayStmt = db.prepare(
+    "SELECT cost_usd FROM model_call WHERE created_at >= ? AND cost_basis = 'metered' AND model NOT LIKE '%/%'",
+  );
+
   return {
+    gatewaySince(sinceIso) {
+      return (gatewayStmt.all(sinceIso) as { cost_usd: number }[]).reduce((sum, r) => sum + toMicros(r.cost_usd ?? 0), 0) / 1_000_000;
+    },
     elsewhereSince(sinceIso) {
       const rows = elsewhere.all(sinceIso) as { bot_id: string | null; run_id: string | null; model: string; requests: number; tokens_in: number; at: string }[];
       return rows.map((r) => ({ botId: r.bot_id, runId: r.run_id, model: r.model, requests: r.requests, tokensIn: r.tokens_in, at: r.at }));

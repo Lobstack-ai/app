@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { WEB_ZOOMS, type WebAsk, type WebFrame, type WebInput, type WebTab, type WebUnder } from '@harness/core';
 import { copyText } from '../../lib/clipboard.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
@@ -27,7 +27,7 @@ const spot = (el: HTMLElement, e: { clientX: number; clientY: number }): { x: nu
   return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
 };
 
-export function WebPage({ web, tab, ask, menu, handle }: { web: Web; tab: WebTab; ask: WebAsk | null; /** The rows of a right-click, from what was under it. */ menu: (under: WebUnder) => MenuRow[]; handle: Ref<PageHandle> }): JSX.Element {
+export function WebPage({ web, tab, ask, menu, handle, coming }: { /** Shown until there is a first picture. */ coming?: ReactNode; web: Web; tab: WebTab; ask: WebAsk | null; /** The rows of a right-click, from what was under it. */ menu: (under: WebUnder) => MenuRow[]; handle: Ref<PageHandle> }): JSX.Element {
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -214,6 +214,7 @@ export function WebPage({ web, tab, ask, menu, handle }: { web: Web; tab: WebTab
       onContextMenu={(e) => e.preventDefault()}
       onAuxClick={(e) => e.preventDefault()}
     >
+      {drawn === tab.id ? null : coming}
       <canvas ref={canvas} aria-hidden="true" data-drawn={drawn === tab.id || undefined} />
       <textarea
         ref={keys}

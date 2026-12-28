@@ -27,7 +27,8 @@ function load(): Promise<PdfJs> {
 
 export type PdfDoc = PDFDocumentProxy;
 
-export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
+/** Refuses a locked one with pdf.js's own `PasswordException`, and a broken one with `InvalidPDFException`. */
+export async function openPdf(bytes: Uint8Array, password?: string): Promise<PdfDoc> {
   const pdfjs = await load();
   /* pdf.js transfers the buffer to its worker; hand it a copy so the shared
      byte cache keeps its own. */
@@ -35,6 +36,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
     data: bytes.slice(),
     disableAutoFetch: true,
     useSystemFonts: true,
+    ...(password ? { password } : {}),
   });
   return task.promise;
 }

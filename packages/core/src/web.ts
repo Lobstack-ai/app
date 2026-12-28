@@ -14,14 +14,24 @@ export interface WebTab {
   icon: string | null;
   loading: boolean;
   /** Why the page did not open, in words, with the browser's own code after it. */
-  error: { kind: WebErrorKind; title: string; text: string; code: string } | null;
+  error: { kind: WebErrorKind; title: string; text: string; code: string; /** What is known about the address, for the person who asks why. */ facts?: Array<[string, string]>; /** A site they have been to that is spelled almost the same, or the ones they open most. */ near?: string[] } | null;
+  /** Words the person searched for, with what came back. The page behind is the search site's own list. */
+  results: WebResults | null;
   zoom: number;
   canBack: boolean;
   canForward: boolean;
 }
 
+export interface WebResults {
+  q: string;
+  state: 'looking' | 'ok' | 'none';
+  found: Array<{ title: string; url: string; about: string }>;
+}
+
 export interface WebDownload {
   id: string;
+  /** The agent that brought it. Absent: the person did. */
+  by?: { id: string; name: string };
   name: string;
   /** The site it came from. */
   from: string;
@@ -43,6 +53,8 @@ export interface WebMark {
 /** What a page wants an answer to before it goes on. */
 export type WebAsk =
   | { id: string; tabId: string; kind: 'alert' | 'confirm' | 'prompt' | 'leave'; from: string; text: string; value: string }
+  /** The page wants the camera, the microphone or to send notifications, or started a download nobody pressed for. */
+  | { id: string; tabId: string; kind: 'permit'; from: string; what: WebPermit; file?: string }
   | { id: string; tabId: string; kind: 'files'; from: string; many: boolean; accept: string }
   /** A list on the page. The browser draws it outside the page, so the window draws it here. */
   | { id: string; tabId: string; kind: 'choose'; box: WebBox; options: Array<{ label: string; group: string | null; disabled: boolean; on: boolean }> };
@@ -52,6 +64,51 @@ export interface WebBox {
   y: number;
   w: number;
   h: number;
+}
+
+/** Which browser a call is for: a site's own window (`app:<id>`), or, left out, the person's Browser window. */
+export interface WebIn {
+  in?: string;
+}
+
+export const WEB_PERMITS = ['camera', 'microphone', 'notifications', 'downloads'] as const;
+export type WebPermit = (typeof WEB_PERMITS)[number];
+export type WebPermitted = 'ask' | 'allow' | 'block';
+
+export const WEB_PROFILES = ['Work', 'Personal'] as const;
+export type WebProfile = (typeof WEB_PROFILES)[number];
+
+/** A box of a log-in form the person is in, on the page in front. Never what is typed in it. */
+export interface WebField {
+  tabId: string;
+  kind: 'username' | 'password';
+  box: WebBox;
+}
+
+/** A site in a window of its own, with its own log-in and history. */
+export interface WebApp {
+  id: string;
+  name: string;
+  url: string;
+  icon: string | null;
+}
+
+/** An agent's own browser, as far as the person's window needs it. */
+export interface AgentPage {
+  botId: string;
+  url: string;
+  title: string;
+  control: 'bot' | 'person';
+}
+/** A file an agent's page wants to download. It waits here for the person. */
+export interface AgentDownload {
+  id: string;
+  botId: string;
+  /** The name of the job it is for. */
+  job: string;
+  name: string;
+  from: string;
+  size: number | null;
 }
 
 export const WEB_SEARCHES = ['duckduckgo', 'google', 'bing', 'brave', 'ecosia'] as const;
@@ -73,6 +130,16 @@ export interface WebState {
   /** A page opened a window nobody clicked for. It was held back. */
   held: { url: string; from: string } | null;
   search: WebSearchEngine;
+  profile: WebProfile;
+  /** Trackers and ads stopped on this profile, ever. */
+  stopped: number;
+  field: WebField | null;
+  /** A login the person just used that is not saved, or whose password changed. */
+  keep: { id: string; site: string; username: string; changed: boolean } | null;
+  /** What this site may do, where the person said. */
+  permits: Partial<Record<WebPermit, WebPermitted>>;
+  /** A notification from a site they said may send them. Newer than the last when `n` grows. */
+  said: { n: number; from: string; title: string; body: string } | null;
 }
 
 export interface WebFrame {
