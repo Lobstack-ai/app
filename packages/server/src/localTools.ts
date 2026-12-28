@@ -1388,6 +1388,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
           'can decide or know.'
         : ''),
     readOnly: true,
+    asksPerson: true,
     parameters: {
       type: 'object',
       properties: {

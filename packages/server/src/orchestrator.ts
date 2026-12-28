@@ -1217,7 +1217,7 @@ export class Orchestrator {
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', by: 'person', ...(feedback ? { feedback } : {}) }
-        : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
+        : { decision: 'approve_once', by: 'person', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
   }
