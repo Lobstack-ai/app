@@ -140,7 +140,7 @@ function skillListing(s: SkillItem, skills: readonly Skill[], updates: readonly 
     shelf: 'skills',
     sub: s.category === 'yours' ? 'Yours' : SKILL_CATEGORY_LABELS[s.category],
     name: s.name,
-    line: s.description.split(/(?<=\.) /)[0]!.replace(/\.$/, '') || 'No description yet',
+    line: s.description.split(/(?<!\b(?:e\.g|i\.e|vs|approx)\.)(?<=\.) /)[0]!.replace(/\.$/, '') || 'No description yet',
     about: s.description || 'No description yet. Say when to use it below, so agents know',
     kind: 'Playbook',
     mark: { k: 'tile', path: book },
@@ -387,15 +387,22 @@ export function withPack(was: string | null, l: Listing): string | null {
 
 const HUES = 6;
 export const toneOf = (name: string): number => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % HUES;
+const titled = (words: string): string => words.replace(/[-_.]+/g, ' ').trim().replace(/^\w|\s\w/g, (c) => c.toUpperCase());
+/** What a service is, from its own address: `/v1/data/city-weather` is City Weather. One company sells many, and its name alone would be on all of them. */
+export function serviceName(url: string): string {
+  const u = new URL(url);
+  const words = u.pathname.split('/').filter((x) => /^[a-z][\w.-]{2,30}$/i.test(x) && !/^(api|v\d+|x402|functions|tools?|services?|paid|public|index|resource|data)$/i.test(x));
+  return titled(words.at(-1) ?? u.hostname.replace(/^(www|api)\./, '').split('.')[0]!);
+}
 export function serviceListing(s: PaidService, approved: readonly ApprovedPayee[]): Listing {
   const label = s.host.replace(/^(www|api)\./, '');
-  const name = approved.find((a) => a.id === s.host)?.name || label.split('.')[0]!.replace(/[-_]+/g, ' ').replace(/^\w|\s\w/g, (c) => c.toUpperCase());
+  const name = serviceName(s.url);
   return {
     id: `service:${s.url}`,
     shelf: 'services',
     sub: /\b(convert|pdf|image|generate|translate|validate|check|send|render|tool)/i.test(s.description) ? 'Tools' : 'Data',
     name,
-    line: s.description.split(/(?<=\.) /)[0]!.replace(/\.$/, '') || label,
+    line: s.description.split(/(?<!\b(?:e\.g|i\.e|vs|approx)\.)(?<=\.) /)[0]!.replace(/\.$/, '') || label,
     about: `${s.description.replace(/\.?$/, '.')} Agents pay ${s.prices.join(' or ') || 'by the call'} from their own wallet. You say yes to it once, up to an amount you see, and anything over that asks again. Nothing installs on this computer`,
     kind: s.usd === null ? 'Priced by the call' : `$${s.usd} a call`,
     mark: { k: 'letter', name, tone: toneOf(s.host) },

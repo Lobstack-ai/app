@@ -201,7 +201,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   if (one) {
     return pane(
       `${one.name}’s Wallet`,
-      <AgentWallet key={one.id} bot={one} onMove={own ? () => setSheet('move') : null} />,
+      <AgentWallet key={one.id} bot={one} onMove={own ? () => void load().then(() => setSheet('move')) : null} />,
     );
   }
   if (wallets === null) return pane('Wallet', <p className={p('muted')}>Reading your wallets…</p>);

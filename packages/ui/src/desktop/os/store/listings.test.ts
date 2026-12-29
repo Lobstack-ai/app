@@ -56,8 +56,8 @@ describe('what the Store lists', () => {
     expect(fits(63e9, detect([]))!.words).toBe('Too big');
   });
   it('shows a service’s own price, and whether agents here can pay it', () => {
-    const s: PaidService = { url: 'https://api.weather.example/v1', host: 'api.weather.example', description: 'Weather for any day. And more.', prices: ['0.001 USDC on Base'], usd: 0.001, payable: false };
-    expect(serviceListing(s, [])).toMatchObject({ name: 'Weather', line: 'Weather for any day', kind: '$0.001 a call', have: false, cannot: expect.stringContaining('real money') });
+    const s: PaidService = { url: 'https://api.weather.example/v1/data/city-weather', host: 'api.weather.example', description: 'Weather for any day. And more.', prices: ['0.001 USDC on Base'], usd: 0.001, payable: false };
+    expect(serviceListing(s, [])).toMatchObject({ name: 'City Weather', line: 'Weather for any day', kind: '$0.001 a call', have: false, cannot: expect.stringContaining('real money') });
   });
 });
 
