@@ -147,17 +147,23 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
 /** The most steps a plan may have. More is a project, not a job. */
 export const MAX_PLAN_STEPS = 12;
 
+/** What small models write among their steps and isn't one: the plan's own title, "Approve?", how long it takes. */
+const NOT_A_STEP = /^((the |my )?(proposed |suggested )?(plan|steps)( of action)?\s*[:.]?|(do you |please )?(approve|confirm|proceed)( (this|the) plan)?\s*[?.!]|(shall|should|may|can) i (proceed|start|go ahead|begin)\??|(is (this|that) )?ok(ay)?\s*\?)$/i;
+const ESTIMATE = /^(estimate|estimated time|time estimate|time|duration)\s*[:-]\s*(.+)$/i;
+/** A step's words without the marks around them: numbering, a checkbox, bold. */
+const bareStep = (t: string): string => t.replace(/^(?:[-*•]\s+|\[[ x]?\]\s*|(?:step\s*)?\d+[.):]\s+)+/i, '').replace(/\*\*|__|`/g, '').replace(/^#+\s*/, '').trim();
+
 /** Clean a plan a model proposed: trimmed, non-empty steps, bounded. Throws on nothing usable. */
 export function cleanPlan(raw: { summary?: unknown; steps?: unknown; tools?: unknown; estimate?: unknown }): JobPlan {
   const text = (v: unknown, max: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-  const steps = (Array.isArray(raw.steps) ? raw.steps : [])
-    .map((s) => text(typeof s === 'object' && s !== null && 'text' in s ? (s as { text: unknown }).text : s, 400))
-    .filter(Boolean)
+  const said = (Array.isArray(raw.steps) ? raw.steps : []).map((s) => bareStep(text(typeof s === 'object' && s !== null && 'text' in s ? (s as { text: unknown }).text : s, 400)));
+  const steps = said
+    .filter((t) => t && !NOT_A_STEP.test(t) && !ESTIMATE.test(t))
     .slice(0, MAX_PLAN_STEPS)
     .map((t) => ({ text: t }));
   if (steps.length === 0) throw new Error('A plan needs at least one step.');
   const tools = (Array.isArray(raw.tools) ? raw.tools : []).map((t) => text(t, 60)).filter(Boolean).slice(0, 12);
-  const estimate = text(raw.estimate, 120);
+  const estimate = text(raw.estimate, 120) || (said.map((t) => ESTIMATE.exec(t)?.[2]).find(Boolean) ?? '').replace(/\.$/, '');
   return {
     summary: text(raw.summary, 600),
     steps,

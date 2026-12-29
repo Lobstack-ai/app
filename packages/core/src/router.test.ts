@@ -40,3 +40,10 @@ describe('the light model’s answer', () => {
     expect(routeLabel({ intent: 'delegate' })).toBe('Delegated');
   });
 });
+
+describe('a date in the notes', () => {
+  it('is not a hand-off, and a deadline on real work still is', () => {
+    expect(routeByRules({ text: 'Notes: spoke with Dana at Oakline. She wants a quote for 40 fence panels by Friday, and I promised a sample photo tomorrow. Draft the follow-up email in under 80 words.' })?.intent).not.toBe('delegate');
+    expect(routeByRules({ text: 'Audit every invoice from last quarter by Friday' })?.intent).toBe('delegate');
+  });
+});

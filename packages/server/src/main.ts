@@ -324,6 +324,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     agentEnv: outside.env,
     setup: (id) => runtime.setupAgent(id, 'install'),
     hereOnly: () => privacy.modelsStayHere,
+    coming: async () => {
+      const o = await modelGetter.offer();
+      return o.getting && o.model ? { name: o.model.name, percent: Math.floor((o.getting.received / o.getting.total) * 100) } : null;
+    },
     emit: {
       changed: () => tellPlans((bus) => bus.emit('models.changed', {})),
       step: (p) => tellPlans((bus) => bus.emit('plan.step', p)),
@@ -1013,6 +1017,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ready: async (path, m) => {
       await localModels.start({ model: path, alias: m.name });
       await followLocalServer(deps);
+      /* It may be the one that answers now, and every window names it. */
+      tellWindows(() => workspaces.active().bus.emit('models.changed', {}));
     },
   });
 

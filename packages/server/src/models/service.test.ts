@@ -97,6 +97,7 @@ interface Kit {
   flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
   dir: string;
   local: string[];
+  coming: { at: { name: string; percent: number } | null };
   say: (prompt: string) => Promise<{ text: string; run: ReturnType<Store['runs']['require']> }>;
   deps: (kind?: 'owner' | 'person') => RpcDeps;
 }
@@ -113,6 +114,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const net = { spentMonth: 1.25, keyOk: true, openList: false };
   const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
   const local: string[] = [];
+  const coming: Kit['coming'] = { at: null };
   const engine = (name: string, kind: AgentRuntime['engine'], offers: string[]) => fakeEngine(name, kind, offers, seen, () => behave[name] ?? {});
   const base = engine('base', opts.base ?? 'lobstack', ['claude-sonnet-5', 'claude-sonnet-5-5', 'gpt-6.2-sol']);
   const outside = engine('claude', 'acp', []);
@@ -160,7 +162,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     program: (p: PlanId) => (p === 'claude' ? program : null),
     launch,
     install: async () => void (flags.installed = true),
-    local: { chosen: () => ({ alias: local[0] ?? null, backend: null }), backends: async () => ['vulkan', 'cpu'], runOn: async () => undefined, ollama: async () => [] },
+    local: { chosen: () => ({ alias: local[0] ?? null, backend: null }), backends: async () => ['vulkan', 'cpu'], runOn: async () => undefined, ollama: async () => [], coming: async () => coming.at },
     emit: { changed: () => undefined, step: (p) => void steps.push(p) },
     fetchImpl,
     now: () => flags.now,
@@ -177,7 +179,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     await host.stop();
   });
   return {
-    store, service, orchestrator, host, bot, vault, seen, behave, steps, programs, net, flags, dir, local,
+    store, service, orchestrator, host, bot, vault, seen, behave, steps, programs, net, flags, dir, local, coming,
     say: async (prompt) => {
       const user = store.messages.create({ threadId: thread.id, authorKind: 'human', authorId: 'you', bodyMd: prompt });
       const r = await orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt, trigger: { messageId: user.id, depth: 0 } });
@@ -196,6 +198,33 @@ async function connectClaude(k: Kit): Promise<void> {
   await k.service.finish(k.store, { plan: 'claude', agents: [k.bot.id] });
 }
 const SONNET = 'pick:anthropic/claude-sonnet-5-5';
+
+describe('somebody with no plan and no account', () => {
+  const start = async (): Promise<Kit> => {
+    const k = await kit();
+    k.flags.gateway = false;
+    /* What setup sets: this computer first. */
+    k.service.order(['local', 'plans', 'gateway']);
+    return k;
+  };
+
+  it('names the model on this computer once it is what answers', async () => {
+    const k = await start();
+    expect((await k.service.view(k.store)).default).toMatch(/claude/);
+    k.local.push('Nemotron 3 Nano');
+    expect((await k.service.view(k.store)).default).toBe('local:Nemotron 3 Nano');
+    k.service.set(k.store, SONNET);
+    expect((await k.service.view(k.store)).default).toBe(SONNET);
+  });
+
+  it('says a model is still coming, instead of that nothing is connected', async () => {
+    const k = await start();
+    k.coming.at = { name: 'Nemotron 3 Nano', percent: 49 };
+    const { run } = await k.say('Hello');
+    expect(run.error).toContain('Nemotron 3 Nano is still coming to this computer, 49% so far');
+    expect(k.seen).toHaveLength(0);
+  });
+});
 
 describe('an install that never opened Models and Plans', () => {
   it('runs exactly as before, and nothing is written down', async () => {

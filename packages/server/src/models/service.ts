@@ -117,6 +117,8 @@ export interface ModelsServiceOptions {
     runOn: (backend: string | null) => Promise<unknown>;
     /** An Ollama the person runs. */
     ollama: () => Promise<string[]>;
+    /** One that is downloading now. */
+    coming?: () => Promise<{ name: string; percent: number } | null>;
   };
   emit: { changed: () => void; step: (p: PlanProgress) => void };
   fetchImpl?: typeof fetch;
@@ -407,6 +409,9 @@ export class ModelsService {
     if (opts.runtime) ways = programFirst(opts.runtime, ways);
     if (opts.side) ways = ways.filter((w) => !isOutsideAgentModel(w.engineModel));
     if (!ways.length) {
+      /* Setup starts a model coming to this computer, and people don't wait for it. */
+      const coming = snap.gateway.on || readStoredModel(stored)?.kind === 'local' ? null : await this.o.local.coming?.();
+      if (coming) return { ways, none: `${coming.name} is still coming to this computer, ${coming.percent}% so far. Try again when it’s here, or log in to a plan in Settings › Models and Plans.` };
       /* An older id the plans can't place, and the test engine, stay with the engine this install runs on. */
       const leftIt = this.o.base().engine === 'copilot' && this.s.left.includes('githubcopilot');
       if (!needsPlans(stored) && !snap.hereOnly && !leftIt) return null;
@@ -556,7 +561,10 @@ export class ModelsService {
     if (this.s.default) return this.s.default;
     /* An install that runs on this computer answers with the model it has, whatever the agent names. */
     if (!this.s.used && this.o.base().engine === 'local' && snap.local[0]) return `local:${snap.local[0].name}`;
-    return modelChoiceId(readStoredModel(DEFAULT_MODEL_POLICY.primary)!);
+    const made = modelChoiceId(readStoredModel(DEFAULT_MODEL_POLICY.primary)!);
+    /* Nobody picked one, and this computer's own model is what answers: that is the one to name. */
+    const way = waysFor(DEFAULT_MODEL_POLICY.primary, snap)[0];
+    return way?.paid.way === 'local' ? `local:${way.model}` : made;
   }
 
   async view(store: Store): Promise<ModelsView> {

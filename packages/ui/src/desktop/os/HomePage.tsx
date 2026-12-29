@@ -4,7 +4,7 @@ import { useActions, useAppState } from '../../state/app.js';
 import { botById, type AppState } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { useReadinessFix } from '../../components/Readiness.js';
-import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
+import { useDelegatedJobs } from '../../lib/delegatedWaiting.js';
 import { checkNotes } from '../../components/canvas/checkNotes.js';
 import { formatCents } from '../../lib/format.js';
 import { scrollMotion } from '../../lib/presence.js';
@@ -43,11 +43,12 @@ const read = (): string => {
   }
 };
 
-/** What each agent finished, newest first, one job each. */
-export function finishedBy(recent: readonly RunSummary[], max = 3): Array<{ botId: string; job: string; more: number; threadId: string; runId: string }> {
+/** What each agent finished, newest first, one job each. `asking` are the conversations whose job still waits for the person. */
+export function finishedBy(recent: readonly RunSummary[], asking: ReadonlySet<string> = new Set(), max = 3): Array<{ botId: string; job: string; more: number; threadId: string; runId: string }> {
   const by = new Map<string, { botId: string; job: string; more: number; threadId: string; runId: string }>();
   for (const r of recent) {
-    if (r.run.status !== 'done') continue;
+    /* A plan somebody still has to approve is not a finished job. */
+    if (r.run.status !== 'done' || asking.has(r.run.threadId)) continue;
     const had = by.get(r.run.botId);
     if (had) had.more += 1;
     else by.set(r.run.botId, { botId: r.run.botId, job: r.threadTitle.trim() || r.run.prompt.trim() || 'a job', more: 0, threadId: r.run.threadId, runId: r.run.id });
@@ -107,10 +108,11 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const onJobs = useMemo(() => new Set(laid.flatMap((j) => j.relay.steps.flatMap((s) => (s.status === 'working' && s.runId ? [s.runId] : [])))), [laid]);
   const all = useMemo(() => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [state.pendingApprovals]);
   const waiting = useMemo(() => all.filter((a) => !onJobs.has(a.runId)), [all, onJobs]);
-  const plans = useDelegatedWaiting();
+  const asking = useDelegatedJobs();
+  const plans = asking.map((j) => j.id);
   const total = all.length + plans.length;
   const recent = overview?.recent ?? [];
-  const finished = finishedBy(recent);
+  const finished = finishedBy(recent, new Set(asking.map((j) => j.threadId)));
   const stuck = recent.filter((r) => r.run.status === 'failed').slice(0, 2);
   const newest = recent[0]?.run.id ?? '';
   const [seen, setSeen] = useState(read);
@@ -214,7 +216,8 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                   {finished.map((f) => (
                     <span key={f.botId}>
                       <b>{nameOf(f.botId)}</b> finished <Ref onClick={() => actions.setView({ kind: 'run', runId: f.runId })}>{f.job}</Ref>
-                      {f.more > 0 ? ` and ${f.more} more` : ''}.{' '}
+                      {f.more > 0 ? ` and ${f.more} more` : ''}
+                      {f.more === 0 && f.job.endsWith('…') ? ' ' : '. '}
                     </span>
                   ))}
                 </p>

@@ -695,7 +695,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
                 <Toggle on={share} label="Help make Lobstack better" onChange={(on) => void actions.transport.request('nexShare.set', { on }).then((n) => setShare(n.on), (err: unknown) => actions.store.toast('warn', errorText(err)))} />
               </Prow>
             </div>
-            <small className={p('ob-note w560')}>Change any of these in Settings → Privacy. The Privacy Report shows what left this computer and why</small>
+            <small className={p('ob-note w560')}>Change any of these in Settings › Privacy and Security. The Privacy Report shows what left this computer and why</small>
           </>
         );
       case 'models':

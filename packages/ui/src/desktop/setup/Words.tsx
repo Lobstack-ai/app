@@ -116,7 +116,7 @@ export function WordsStep({ name, pin, hasPin, known, onKnown, onPin }: { name: 
       </div>
       <div className={p('ob-pf')}>
         <small className={p('ob-note', said && 'ob-warn')} role={said ? 'alert' : undefined}>
-          {said ?? 'Made on this computer and shown only here. Write them in this order'}
+          {said ?? 'Made on this computer, shown only here. Keep the order'}
         </small>
         <Btn disabled={!words} onClick={() => setAsks(quiz(words!))}>
           I Wrote Them Down

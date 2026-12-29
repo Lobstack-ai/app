@@ -139,13 +139,16 @@ const MAKE = /\b(make|create|build|draft|write|write up|put together|prepare|gen
 const QUESTION_START = /^(how|what|why|when|where|who|which|is|are|does|do|did|should|would|can i|could i|have you|has|any (tips|ideas)|tips|is there)\b/;
 
 /** An explicit hand-off: the person has said "go away and do this". */
-const HANDOFF = /\b(in the background|background (task|job)|take your time|no rush|report back|get back to me|ping me when|let me know when (it'?s|you'?re|you are|this is) (done|finished|ready)|when you'?re done|while i('?m| am)? (away|out|in|at|asleep|offline|gone)|overnight|by (tomorrow|monday|tuesday|wednesday|thursday|friday|end of (day|week))|go off and|hand (this|it) off|delegate (this|it)|take (this|it) on|own this|run with (this|it)|take care of (this|it|the whole)|handle (this|the whole|all of))\b/;
+const HANDOFF = /\b(in the background|background (task|job)|take your time|no rush|report back|get back to me|ping me when|let me know when (it'?s|you'?re|you are|this is) (done|finished|ready)|when you'?re done|while i('?m| am)? (away|out|in|at|asleep|offline|gone)|overnight|go off and|hand (this|it) off|delegate (this|it)|take (this|it) on|own this|run with (this|it)|take care of (this|it|the whole)|handle (this|the whole|all of))\b/;
 
 /** Verbs of real work: more than an answer. */
 const WORK = /\b(research|investigate|audit|migrate|refactor|upgrade|go through|review (all|every|each|the whole)|analy[sz]e|benchmark|clean up|triage|reconcile|compile|collect|gather|scrape|crawl|monitor|set up|configure|implement|port|rewrite|consolidate|deduplicate|find (all|every)|fix (all|every|the failing|the broken)|update (all|every)|check (all|every|each)|compare (\d+|three|four|five|several|all|every|our))\b/;
 
 /** Several steps: "then", "after that", a numbered or bulleted list. */
 const STEPS = /(\bthen\b|\bafter that\b|\bonce (that'?s|you'?ve|you have)\b|\bfinally\b|\n\s*(\d+[.)]|[-*•])\s+\S[^\n]*\n\s*(\d+[.)]|[-*•])\s+\S)/;
+
+/** The request ends on a deadline: "audit the invoices by Friday". Anywhere else it is somebody's date in the notes ("she wants a quote by Friday"). */
+const DEADLINE = /\bby (tomorrow|monday|tuesday|wednesday|thursday|friday|(the )?end of (the )?(day|week))\s*[.!]*$/;
 
 /** A short, specific instruction is a chat even with a work verb: "fix the typo in the README". */
 const SMALL = /\b(typo|one line|quick(ly)?|just|real quick|small|tiny|this (line|sentence|word|paragraph)|the (first|last|second) (line|paragraph|sentence))\b/;
@@ -191,7 +194,7 @@ export function routeByRules(input: RouteInput): RouteDecision | null {
 
   /* Several steps of real work, or one big one, is a job. */
   const work = WORK.test(t);
-  const steps = STEPS.test(raw.toLowerCase());
+  const steps = STEPS.test(raw.toLowerCase()) || DEADLINE.test(t);
   if (work && !question && !SMALL.test(t) && (steps || words >= 40)) {
     return { intent: 'delegate', confidence: 0.9, source: 'rule', reason: 'Several steps of work' };
   }

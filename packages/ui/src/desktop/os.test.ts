@@ -66,6 +66,11 @@ describe('Home', () => {
     ]);
   });
 
+  it('doesn’t call a plan that still waits for a yes finished', () => {
+    const r = run('a', 'Payouts');
+    expect(finishedBy([r], new Set([r.run.threadId]))).toEqual([]);
+  });
+
   it('gives a job to the agent it names, and to the first when none stands out', () => {
     const bots = [
       { id: 'w', name: 'Repo Watcher', role: 'watches pull requests', systemPrompt: '' },
