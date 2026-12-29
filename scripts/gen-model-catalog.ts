@@ -42,6 +42,8 @@ function clean(svg: string): string | null {
   const s = svg.replace(/<\?xml[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/gi, '').replace(/<(title|desc)>[\s\S]*?<\/\1>/g, '').trim();
   if (!s.startsWith('<svg') || s.length > 20_000) return null;
   for (const t of s.matchAll(/<([a-zA-Z:]+)/g)) if (!SAFE.test(t[1]!)) return null;
+  /* Taking one thing out can leave another behind: anything that isn't a tag by now is refused, not cleaned again. */
+  if (/<(?![a-zA-Z/])/.test(s)) return null;
   if (/\son\w+\s*=|javascript:|&#|url\(\s*(?!["']?#)|(?:href)\s*=\s*["'](?!#)/i.test(s)) return null;
   return `${s.replace(/\s+/g, ' ').replace(/> </g, '><')}\n`;
 }

@@ -10,7 +10,6 @@
  * from the program that will really run, and nothing typed in a blank may
  * close a quote or open a brace: a name can never become code.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { lobstackDeviceHeaders } from './device.js';
@@ -51,7 +50,8 @@ export class PremiumStore {
     if (!NAME.test(id)) throw new PremiumRefused('There’s no package by that name.');
     const { origin, apiKey } = await this.site();
     if (!apiKey) return { locked: 'login', says: 'Log in to Lobstack to get this package.' };
-    const who = createHash('sha256').update(`${origin} ${apiKey}`).digest('hex');
+    /* Another account asks again for itself. In memory only, like the key it came from. */
+    const who = `${origin} ${apiKey}`;
     const had = this.seen.get(id);
     if (had && had.who === who && this.now() - had.at < FRESH_MS) return { locked: null, pack: had.pack };
     let res: Response;
