@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +57,8 @@ def total(items):
 print("Total", total(json.loads(json.dumps(bills))))
 `;
 
+/** The kind of name people do give a folder: a space, and letters an address writes another way. */
+const FOLDER = 'My ~garden #1 (é)';
 let top: string;
 let store: Store;
 let deps: RpcDeps;
@@ -86,7 +88,7 @@ const vars = async (runId: string, p: Paused, frame = 0): Promise<Record<string,
 
 beforeEach(async () => {
   top = realpathSync(mkdtempSync(join(tmpdir(), 'lob-run-')));
-  const folder = join(top, 'garden');
+  const folder = join(top, FOLDER);
   mkdirSync(join(folder, 'src'), { recursive: true });
   writeFileSync(join(folder, 'src/total.js'), JS);
   writeFileSync(join(folder, 'src/total.ts'), JS.replace('(list)', '(list: number[]): number'));
@@ -147,7 +149,7 @@ describe.skipIf(!pty)('running', () => {
     expect(hub.list()).toHaveLength(1);
   }, 30_000);
   it('stops one that would go on for ever', async () => {
-    writeFileSync(join(top, 'garden/src/on.js'), "setInterval(() => {}, 1000);\nconsole.log('up');\n");
+    writeFileSync(join(top, FOLDER, 'src/on.js'), "setInterval(() => {}, 1000);\nconsole.log('up');\n");
     const { run } = await call('code.run', { way: 'file', path: 'src/on.js' });
     await until(() => said.includes('up'), 'it started');
     await call('code.stop', { runId: run.terminalId });
@@ -184,8 +186,21 @@ describe.skipIf(!pty)('debugging', () => {
       expect(states.at(-1)).toMatchObject({ state: 'ended' });
     }, 30_000);
   }
+  it('finds its lines in a folder that goes by another name', async () => {
+    // Windows gives long names a short one as well, and people keep projects behind links.
+    const link = join(top, 'link');
+    symlinkSync(join(top, FOLDER), link, 'junction');
+    repoId = store.repos.create({ name: 'linked', remoteUrl: link, defaultBranch: 'main', kind: 'local' }).id;
+    for (const [path, line] of [['src/total.js', 6], ...(python ? [['src/total.py', 9] as const] : [])] as const) {
+      ended = null;
+      const { run } = await call('code.run', { way: 'file', path, debug: true, stops: [{ path, line }] });
+      expect(await paused()).toMatchObject({ why: 'line', frames: [{ name: 'total', path, line }, { path }] });
+      await call('code.stop', { runId: run.terminalId });
+      await until(() => ended !== null, 'it stopped');
+    }
+  }, 30_000);
   it('with nowhere to stop, starts at the first line; and stops where a program breaks', async () => {
-    writeFileSync(join(top, 'garden/src/broken.js'), "const user = null;\nconsole.log('before');\nconsole.log(user.name);\n");
+    writeFileSync(join(top, FOLDER, 'src/broken.js'), "const user = null;\nconsole.log('before');\nconsole.log(user.name);\n");
     const { run } = await call('code.run', { way: 'file', path: 'src/broken.js', debug: true });
     expect(await paused()).toMatchObject({ why: 'start', frames: [{ line: 1 }] });
     await call('code.step', { runId: run.terminalId, do: 'go' });
@@ -217,7 +232,7 @@ describe.skipIf(!pty)('debugging', () => {
     expect(said).toContain('Total 200');
   }, 30_000);
   it.skipIf(!python)('stops where Python breaks, then prints only the program’s own lines', async () => {
-    writeFileSync(join(top, 'garden/src/broken.py'), 'def go(x):\n    return x["no"]\n\n\ngo({})\n');
+    writeFileSync(join(top, FOLDER, 'src/broken.py'), 'def go(x):\n    return x["no"]\n\n\ngo({})\n');
     const { run } = await call('code.run', { way: 'file', path: 'src/broken.py', debug: true, stops: [{ path: 'src/broken.py', line: 5 }] });
     await paused();
     await call('code.step', { runId: run.terminalId, do: 'go' });
@@ -229,7 +244,7 @@ describe.skipIf(!pty)('debugging', () => {
     expect(said).not.toContain('bdb');
   }, 30_000);
   it.skipIf(!python)('can be paused, and given a line to stop at while it runs', async () => {
-    writeFileSync(join(top, 'garden/src/loop.py'), 'import time\n\ni = 0\nwhile True:\n    i += 1\n    time.sleep(0.01)\n');
+    writeFileSync(join(top, FOLDER, 'src/loop.py'), 'import time\n\ni = 0\nwhile True:\n    i += 1\n    time.sleep(0.01)\n');
     const { run } = await call('code.run', { way: 'file', path: 'src/loop.py', debug: true, stops: [{ path: 'src/loop.py', line: 3 }] });
     const runId = run.terminalId;
     await paused();

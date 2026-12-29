@@ -4,9 +4,10 @@
  * TypeScript by blanking the types out, not by rewriting it.
  */
 
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { isAbsolute, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import type { CodeDebugState, CodeFrame, CodeStepKind, CodeStop, CodeVar } from '@harness/core';
 
@@ -31,10 +32,38 @@ export const freePort = (): Promise<number> =>
     });
   });
 
+/** One folder can go by two names: through a link, or by the short name Windows keeps for it. A program may say either. */
+export function namesOf(root: string): string[] {
+  try {
+    return [...new Set([root, realpathSync.native(root)])];
+  } catch {
+    return [root];
+  }
+}
 /** A path as the project writes it, or null outside of it. */
 export function within(root: string, full: string): string | null {
-  const rel = relative(root, full);
-  return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split(sep).join('/');
+  for (const r of namesOf(root)) {
+    const rel = relative(r, full);
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel.split(sep).join('/');
+  }
+  return null;
+}
+const WINDOWS = process.platform === 'win32';
+/**
+ * Matches a file however Node writes it: as a path or as an address, and with
+ * any character written as itself or as %XX, because Node's own parts don't
+ * agree on which ones to write that way.
+ */
+export function urlOf(full: string): string {
+  const one = (c: string): string => {
+    if (WINDOWS && c === sep) return '[\\\\/]';
+    // Windows doesn't mind how a letter is written, and Node keeps it as it was typed.
+    if (/[a-z]/i.test(c)) return WINDOWS ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c;
+    if (/[\d/]/.test(c)) return c;
+    const bytes = [...Buffer.from(c)].map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join('');
+    return `(?:${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${bytes})`;
+  };
+  return `(?:file:\\/\\/\\/?)?${[...full].map(one).join('')}`;
 }
 
 const MAX = 200;
@@ -219,10 +248,7 @@ export class NodeDebug implements Debuggee {
     for (const s of list) {
       const key = `${s.line}:${s.path}`;
       if (this.set.has(key)) continue;
-      const full = `${this.root}${sep}${s.path.split('/').join(sep)}`;
-      const plain = `(?:${[pathToFileURL(full).href, full].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`;
-      // Windows doesn't mind how a letter is written, and Node keeps it as it was typed.
-      const urlRegex = `^${process.platform === 'win32' ? plain.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`) : plain}$`;
+      const urlRegex = `^(?:${namesOf(this.root).map((r) => urlOf(`${r}${sep}${s.path.split('/').join(sep)}`)).join('|')})$`;
       this.set.set(key, '');
       const r = await this.ask<{ breakpointId: string }>('Debugger.setBreakpointByUrl', { lineNumber: s.line - 1, urlRegex }).catch(() => null);
       if (r) this.set.set(key, r.breakpointId);
