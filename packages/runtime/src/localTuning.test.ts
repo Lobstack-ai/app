@@ -142,6 +142,16 @@ describe('which tools a local model is offered', () => {
     }
   });
 
+  it('"the shared file" reaches the drive the person connected, though no tool there says file', () => {
+    const kinds = { mail: ['search', 'read', 'send', 'reply', 'draft', 'archive', 'delete'], drive: ['search', 'read', 'share'], billing: ['list', 'refund', 'void'] };
+    const big = Object.entries(kinds).flatMap(([kind, verbs]) => verbs.map((v) => ({ name: `office__${kind}_${v}`, description: `office ${kind}_${v}. Does it.`, size: 400, connector: 'office' })));
+    for (const prompt of ['Read the shared file "Lease notes" and post a document with the rent.', 'Email our electrician. You’ll find who that is in the shared file "Who to call".', 'What does the contract in my Google Drive say?']) {
+      const set = pickTools([...CARDS, ...big], [prompt], new Set(), TOOL_FAMILIES);
+      expect(['search', 'read'].filter((v) => !set.has(`office__drive_${v}`)), prompt).toEqual([]);
+    }
+    expect(foundTools([...CARDS, ...big], 'read a shared file', TOOL_FAMILIES)).toContain('office__drive_read');
+  });
+
   it('find_tools finds what a need is about, and says so when nothing is', () => {
     expect(foundTools([...CARDS, ...MAIL], 'send an email', TOOL_FAMILIES)).toContain('office__mail_send');
     expect(foundTools(CARDS, 'change a table row', TOOL_FAMILIES)).toContain('update_rows');

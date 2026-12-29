@@ -57,6 +57,14 @@ function postDocument(w: ReturnType<typeof world>) {
 }
 
 describe('read_library_file', () => {
+  it('finding nothing says where it looked, and that a shared file may be in a connected app', async () => {
+    const w = world();
+    const none = (await w.list()) as unknown as { files: unknown[]; note: string };
+    expect(none.files).toEqual([]);
+    expect(none.note).toMatch(/^No files here yet\. .*connected app/);
+    expect(((await w.list({ search: 'Lease notes' })) as unknown as { note: string }).note).toMatch(/^No file here matches "Lease notes"\. /);
+  });
+
   it('finds a file by the id, the name or the title list_library_files gave, in a channel with no folder', async () => {
     const w = world();
     const { md } = postDocument(w);

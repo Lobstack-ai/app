@@ -175,8 +175,15 @@ const VERBS = new Set(
   ).split(' '),
 );
 
-/* One thing said in different words. "Email Alex" must reach a tool called `mail_send`. */
-const SAME: Record<string, string> = { email: 'mail', inbox: 'mail', gmail: 'mail' };
+/*
+ * One thing said in different words. "Email Alex" must reach a tool called `mail_send`,
+ * and "the shared file" one called `drive_read`: without it an agent looked everywhere
+ * but the drive the person had connected, and said the file didn't exist.
+ */
+const SAME: Record<string, string> = {
+  email: 'mail', inbox: 'mail', gmail: 'mail',
+  drive: 'file', onedrive: 'file', dropbox: 'file', sharepoint: 'file',
+};
 
 function stem(word: string): string {
   let w = word;
