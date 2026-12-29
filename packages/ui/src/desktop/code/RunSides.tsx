@@ -1,140 +1,98 @@
 import { useEffect, useState } from 'react';
-import type { CodeLang, CodePackage } from '@harness/core';
+import type { CodeLang, CodePackage, CodeWay } from '@harness/core';
 import { G, p } from '../p.js';
 import { Btn, Pick } from '../parts.js';
 import { AstacMark, FileMark, None } from './parts.js';
+import type { Tested } from './bench.js';
 import { hasPackage, MANIFEST, withPackage } from './packages.js';
 import { baseName, isAstac, type CodeSession } from './session.js';
 
-/** Run and Debug, Testing, and Packages. */
+/** Testing, and Packages. Run and Debug is in Debug.tsx. */
 
 const PLAY = 'M7 5v14l11-7z';
 const OK = 'M5 12l5 5L20 7';
 
-export function RunSide({ session: s, path, onRun, onDebug }: { session: CodeSession; path: string | null; onRun: () => void; onDebug: () => void }): JSX.Element {
-  const b = s.bench;
-  const file = path && isAstac(path) ? path : null;
-  const { run, paused } = b;
-  const done = run?.debug && run.result && !run.result.ask;
-  return (
-    <>
-      <div className={p('ish')}>
-        <b>Run and debug</b>
-      </div>
-      <div className={p('idbg-cfg')}>
-        {file ? <FileMark path={file} /> : null}
-        <span className={p('grow clip')}>{file ? baseName(file) : 'Pick a .astc file'} · this project’s files</span>
-      </div>
-      <div className={p('row g8 idbg-b')}>
-        <Btn kind="subtle grow" disabled={!file || b.busy} onClick={onRun}>
-          <G d={PLAY} s={13} />
-          <span style={{ marginLeft: 6 }}>Run</span>
-        </Btn>
-        <Btn kind="subtle grow" disabled={!file || b.busy} onClick={onDebug}>
-          <G d="M8 6V4M16 6V4M5 10h14M6 10v6a6 6 0 0 0 12 0v-6M3 14h3M18 14h3" s={13} />
-          <span style={{ marginLeft: 6 }}>Debug</span>
-        </Btn>
-      </div>
-      {paused || done ? (
-        <>
-          <div className={p('idbg-st')}>
-            {paused ? (
-              <>
-                <b>Paused at line {paused.line}</b>
-                <small className={p('muted')}>Waiting for your yes: “{paused.question}”</small>
-                <div className={p('row g8')} style={{ marginTop: 8 }}>
-                  <Btn kind="subtle sm grow" disabled={b.busy} onClick={() => void b.answer(true)}>
-                    Yes, Go on
-                  </Btn>
-                  <Btn kind="subtle sm grow" disabled={b.busy} onClick={() => void b.answer(false)}>
-                    No
-                  </Btn>
-                  <Btn kind="ghost sm" onClick={() => b.stop()}>
-                    Stop
-                  </Btn>
-                </div>
-              </>
-            ) : (
-              <>
-                <b>Finished</b>
-                <small className={p('muted')}>{run!.answers ? 'No more asks' : 'No ask was reached'}</small>
-              </>
-            )}
-          </div>
-          <div className={p('ish2')}>Call stack</div>
-          <div className={p('icm')}>
-            <code>{run!.result!.who || 'main'}.main</code>
-            <span className={p('grow')} />
-            <small className={p('muted num')}>{paused?.line ?? ''}</small>
-          </div>
-          <div className={p('ish2')}>What happened so far</div>
-          {run!.result!.receipts.length ? (
-            run!.result!.receipts.map((r, i) => (
-              <div key={i} className={p('icm')}>
-                <code>{r.action}</code>
-                <span className={p('grow clip muted')}>{r.detail}</span>
-              </div>
-            ))
-          ) : (
-            <p className={p('muted ishint')}>Nothing yet</p>
-          )}
-          <div className={p('ish2')}>
-            Variables <span className={p('tag')}>Later</span>
-          </div>
-          <p className={p('muted ishint')}>Values of every name at the paused line come with the language server</p>
-        </>
-      ) : (
-        <p className={p('muted ishint')}>Debug runs on a copy of this project’s files and pauses at the first ask, so you can see what the agent did before it needs a yes. Nothing real is paid or sent</p>
-      )}
-    </>
-  );
-}
+const PLAIN = 'Written in this file';
 
-export function TestSide({ session: s, path }: { session: CodeSession; path: string | null }): JSX.Element {
+export function TestSide({ session: s, path, onWay }: { session: CodeSession; path: string | null; onWay: (way: CodeWay) => void }): JSX.Element {
   const b = s.bench;
   const file = path && isAstac(path) ? path : null;
   const list = b.tests?.path === file ? b.tests?.list : null;
   const passed = list?.filter((t) => t.ok).length ?? 0;
-  if (!file) {
-    return (
-      <div className={p('vpad')}>
-        <p className={p('muted ishint')}>Open a .astc file to run its tests</p>
-      </div>
-    );
-  }
-  return (
-    <div className={p('vpad')}>
-      <div className={p('row g8')}>
-        <Btn kind="subtle grow" disabled={b.busy} onClick={() => void runTests(s, file)}>
-          <G d={PLAY} s={12} />
-          <span style={{ marginLeft: 6 }}>Run Tests</span>
-        </Btn>
-        {list ? (
-          <small className={p(passed === list.length ? 'num' : 'errt num')}>
-            {passed} of {list.length} passed
+  const own = list?.filter((t) => t.sum === PLAIN) ?? [];
+  const tried = list?.filter((t) => t.sum !== PLAIN) ?? [];
+  const ways = s.programs.ways.filter((w) => w.kind === 'test');
+  const row = (t: Tested): JSX.Element => (
+    <li key={t.name} className={t.ok ? 'code-t ok' : 'code-t no'}>
+      <G {...(t.ok ? { d: OK } : { i: 'x' as const })} s={16} />
+      <div>
+        <b>{t.name}</b>
+        {t.sum && t.sum !== PLAIN ? <small className={p('num')}>{t.sum}</small> : null}
+        {t.checks.filter(([, ok]) => !ok).map(([c]) => (
+          <small key={c} className={p('errt')}>
+            {t.sum === PLAIN ? c : `Not so: ${c}`}
           </small>
-        ) : null}
+        ))}
+        {t.checks.some(([, ok]) => ok) ? <small>{t.checks.filter(([, ok]) => ok).map(([c]) => c).join('. ')}</small> : null}
       </div>
-      {list ? (
-        list.map((t) => (
-          <div key={t.name} className={p('ltest', t.ok ? 'pass' : 'fail')}>
-            <div className={p('row g8')}>
-              <G {...(t.ok ? { d: OK } : { i: 'x' as const })} s={16} />
-              <b className={p('grow')}>{t.name}</b>
+    </li>
+  );
+  return (
+    <div className="code-side">
+      {file ? (
+        <>
+          <Btn kind="white" disabled={b.busy} onClick={() => void runTests(s, file)}>
+            <G d={PLAY} s={14} />
+            <span>{b.busy ? 'Running…' : 'Run Tests'}</span>
+          </Btn>
+          {list ? (
+            <div className={passed === list.length ? 'code-sum ok' : 'code-sum no'} role="status">
+              <b className={p('num')}>
+                {passed} of {list.length} passed
+              </b>
+              <span aria-hidden="true">
+                <i style={{ width: `${(passed / Math.max(1, list.length)) * 100}%` }} />
+              </span>
             </div>
-            {t.sum ? <small className={p('muted num')}>{t.sum}</small> : null}
-            <div className={p('ltc')}>
-              {t.checks.map(([c, ok]) => (
-                <div key={c} className={ok ? undefined : p('bad')}>
-                  {ok ? '✓' : '✗'} {c}
+          ) : (
+            <p className="code-hint">Runs the tests written in this file. Then it runs the file three times on a copy of this project, answering every ask a set way, and checks the rules held. Nothing real is paid or sent</p>
+          )}
+          {own.length ? (
+            <section>
+              <h3>In {baseName(file)}</h3>
+              <ul className="code-ts">{own.map(row)}</ul>
+            </section>
+          ) : null}
+          {tried.length ? (
+            <section>
+              <h3>Tried with set answers</h3>
+              <ul className="code-ts">{tried.map(row)}</ul>
+            </section>
+          ) : null}
+        </>
+      ) : null}
+      {ways.length ? (
+        <section>
+          <h3>This project’s tests</h3>
+          <ul className="code-ways">
+            {ways.map((w) => (
+              <li key={w.id}>
+                <div>
+                  <b>{w.label}</b>
+                  <small title={w.note}>{w.missing ?? w.note}</small>
                 </div>
-              ))}
-            </div>
-          </div>
-        ))
-      ) : (
-        <div className={p('lempty muted')}>Runs the tests written in this file, then runs it three times on a copy of this project’s files, answering every ask a set way, and checks the rules held. Nothing real is paid or sent</div>
-      )}
+                <Btn kind="subtle" disabled={Boolean(w.missing) || s.programs.starting} aria-label={`Run ${w.label}`} onClick={() => onWay(w)}>
+                  <G d={PLAY} s={13} />
+                  <span>Run</span>
+                </Btn>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {!file && !ways.length ? (
+        <None title="No tests here yet">Open a .astc file to run the tests in it. Tests a project runs with npm, Python, Cargo or Go show here too</None>
+      ) : null}
     </div>
   );
 }
@@ -221,7 +179,7 @@ export function PackSide({ session: s, path, onStore }: { session: CodeSession; 
         <Pick label="Language" value={lang} options={[['All', 'All Languages'], ['Astac', 'Astac'], ['Python', 'Python'], ['TypeScript', 'TypeScript'], ['Rust', 'Rust'], ['Go', 'Go']]} onPick={setPicked} />
       </div>
       {lang === 'Astac' ? (
-        <None title="No Astac packages yet">There is nowhere to publish one so far. Everything the language has is built in</None>
+        <None title="Astac packages are in the Store">Whole programs to install or learn from, and Smith, an agent that writes Astac with you. What the language itself needs is built in</None>
       ) : rows === null ? (
         <p className={p('muted ishint')} role="status">
           Searching…
@@ -248,7 +206,7 @@ export function PackSide({ session: s, path, onStore }: { session: CodeSession; 
         </p>
       )}
       <Btn kind="ghost vpad-b" onClick={onStore}>
-        More in the Store
+        {lang === 'Astac' ? 'Open the Store' : 'More in the Store'}
       </Btn>
     </>
   );

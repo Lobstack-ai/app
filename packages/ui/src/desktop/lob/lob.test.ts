@@ -1,3 +1,4 @@
+import { together } from './Steps.js';
 import { describe, expect, it } from 'vitest';
 import type { Approval, Step } from '@harness/core';
 import { xlsx, zipOf } from '../../lib/xlsx.js';
@@ -48,5 +49,19 @@ describe('a line on Performance', () => {
     const at = points([0, 50, 200], 100, 100, 40).split(' ').map((x) => x.split(',').map(Number));
     expect(at.at(-1)![0]).toBe(100);
     for (const [, y] of at) expect(y! >= 0 && y! <= 40).toBe(true);
+  });
+});
+
+describe('steps said together', () => {
+  const s = (title: string, state = 'done'): { title: string; state: string } => ({ title, state });
+  it('says the same thing once, with how often, and keeps what is happening now apart', () => {
+    const list = [s('Read a file'), s('Edited a file'), s('Edited a file'), s('Edited a file'), s('Edited a file', 'failed'), s('Edited a file'), s('Edited a file', 'now')];
+    expect(together(list).map((g) => [g[0]!.title, g[0]!.state, g.length])).toEqual([
+      ['Read a file', 'done', 1],
+      ['Edited a file', 'done', 3],
+      ['Edited a file', 'failed', 1],
+      ['Edited a file', 'done', 1],
+      ['Edited a file', 'now', 1],
+    ]);
   });
 });

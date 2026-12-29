@@ -47,7 +47,8 @@ export interface Pty {
 }
 export type SpawnPty = (
   file: string,
-  args: string[],
+  /** On Windows, also a whole command line: cmd reads its own. */
+  args: string[] | string,
   opts: { name: string; cols: number; rows: number; cwd: string; env: NodeJS.ProcessEnv },
 ) => Pty;
 
@@ -160,16 +161,17 @@ export class TerminalHub {
     return [...this.sessions.values()].map((s) => ({ ...s.info, scrollback: s.scrollback }));
   }
 
-  open(input: { cwd?: string | null; title?: string; botId?: Id | null; threadId?: Id | null; cols?: number; rows?: number; signIn?: boolean }): TerminalInfo {
+  open(input: { cwd?: string | null; title?: string; botId?: Id | null; threadId?: Id | null; cols?: number; rows?: number; signIn?: boolean; /** A program instead of a shell. */ program?: { file: string; args: string[] | string; env: NodeJS.ProcessEnv; run: NonNullable<TerminalInfo['run']>; /** Lines that are about the debugger, not the program. */ hide?: RegExp } }): TerminalInfo {
     if (!this.spawn) throw new Error('This build has no terminal: its native module did not load.');
     if (this.sessions.size >= MAX_TERMINALS) {
       throw new Error(`${MAX_TERMINALS} terminals are open. Close one to open another.`);
     }
-    const shell = (this.opts.shell ?? defaultShell)();
+    const { program } = input;
+    const shell = program ?? (this.opts.shell ?? defaultShell)();
     const cwd = input.cwd && existsSync(input.cwd) ? input.cwd : homedir();
     const cols = clampDim(input.cols, 10, 500, 100);
     const rows = clampDim(input.rows, 4, 200, 24);
-    const pty = this.spawn(shell.file, shell.args, { name: 'xterm-256color', cols, rows, cwd, env: (this.opts.env ?? terminalEnv)() });
+    const pty = this.spawn(shell.file, shell.args, { name: 'xterm-256color', cols, rows, cwd, env: program?.env ?? (this.opts.env ?? terminalEnv)() });
     const terminalId = `term_${randomBytes(6).toString('hex')}`;
     const info: TerminalInfo = {
       terminalId,
@@ -182,11 +184,13 @@ export class TerminalHub {
       exited: false,
       exitCode: null,
       ...(input.signIn ? { signIn: true } : {}),
+      ...(program ? { run: program.run } : {}),
     };
     const session: Session = { info, pty, scrollback: '', pending: '', timer: null };
     this.sessions.set(terminalId, session);
 
-    pty.onData((data) => {
+    pty.onData((raw) => {
+      const data = program?.hide ? raw.replace(program.hide, '') : raw;
       session.scrollback = (session.scrollback + data).slice(-SCROLLBACK_CHARS);
       session.pending += data;
       if (!session.timer) session.timer = setTimeout(() => this.flush(session), FLUSH_MS);
@@ -250,6 +254,13 @@ export class TerminalHub {
     };
     // The tree first, by the shell's pid: once node-pty lets go of the console the shell is gone and its children can't be found from it.
     return (this.opts.killTree ?? killProcessTree)(s.pty.pid).then(releasePty, releasePty);
+  }
+
+  /** Stop what runs in one and leave what it printed: its end is told as any other. */
+  async stop(terminalId: string): Promise<void> {
+    const s = this.sessions.get(terminalId);
+    if (!s || s.info.exited) return;
+    await (this.opts.killTree ?? killProcessTree)(s.pty.pid).catch(() => undefined);
   }
 
   /** On daemon stop: no shell, nor anything started in one, outlives the app that opened it. */

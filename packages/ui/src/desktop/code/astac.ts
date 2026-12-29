@@ -95,9 +95,6 @@ export function scan(text: string): Seen {
   });
   return out;
 }
-export function askLines(text: string): Array<{ line: number }> {
-  return text.split('\n').flatMap((l, i) => (/\bask\s+"/.test(l.replace(/\/\/.*$/, '')) ? [{ line: i + 1 }] : []));
-}
 
 /** What a new file starts as, with a name nobody in the project has. */
 export const starter = (name: string): string => `agent ${name} {\n  uses files\n\n  fn main() {\n    for f in files.list("invoices") {\n      print("Found {f}")\n    }\n  }\n}\n`;

@@ -1,9 +1,11 @@
-import type { AstacAgentWords, AstacChecked, AstacInstall, AstacReceipt, AstacTried } from '@harness/core';
-import { askLines, PERMANENT } from './astac.js';
+import type { AstacAgentWords, AstacChecked, AstacInstall, AstacReceipt, AstacStep, AstacTried, CodeVar } from '@harness/core';
+import { PERMANENT } from './astac.js';
+import type { Halt } from './programs.js';
+import { begin, framesAt, walk, type Walk } from './trace.js';
 import { isAstac, type CodeSession, type Doc, type Problem } from './session.js';
 
 /**
- * Trying Astac in the editor: check, run, stop at the first ask, test. All of
+ * Trying Astac in the editor: check, run, go line by line, test. All of
  * it is the language itself, in the service, on a copy of the project's files
  * held in memory. Nothing is paid, sent or saved for real.
  */
@@ -12,8 +14,10 @@ export type Answering = 'ask' | 'yes' | 'no';
 export interface Run {
   path: string;
   answers: string;
-  /** Stopped to look around: Debug. */
+  /** Gone through line by line: Debug. */
   debug: boolean;
+  /** The line it stands at, among those it ran. Null once it is past the last. */
+  at: number | null;
   give: Record<string, string>;
   /** What it has to be given before it can start. */
   needs: string[] | null;
@@ -108,14 +112,16 @@ export class Bench {
 
   async start(path: string, debug = false, give?: Record<string, string>): Promise<boolean> {
     const needs = this.agentIn(path)?.needs ?? [];
-    this.run = { path, answers: '', debug, give: give ?? {}, needs: needs.some((n) => !give?.[n]?.trim()) ? needs : null, result: null };
+    this.s.programs.shown = null;
+    this.run = { path, answers: '', debug, at: null, give: give ?? {}, needs: needs.some((n) => !give?.[n]?.trim()) ? needs : null, result: null };
     this.s.changed();
     return this.run.needs ? true : this.go();
   }
   async answer(yes: boolean): Promise<void> {
     if (!this.run) return;
+    const past = this.steps.length - 1;
     this.run = { ...this.run, answers: this.run.answers + (yes ? 'y' : 'n') };
-    await this.go();
+    await this.go(past);
   }
   stop(): void {
     this.run = null;
@@ -127,16 +133,20 @@ export class Bench {
     if (this.run?.result) await this.start(this.run.path, false, this.run.give);
   }
 
-  private async go(): Promise<boolean> {
+  /** `past`: it has been gone through up to here already, so it goes on from there. */
+  private async go(past = -1): Promise<boolean> {
     const run = this.run!;
     const { s } = this;
     this.busy = true;
     s.changed();
     try {
       const answers = run.debug || this.answering === 'ask' ? run.answers : (this.answering === 'yes' ? 'y' : 'n').repeat(ALL);
-      const result = await s.ask('code.astacTry', { text: this.text(run.path), answers, ...(Object.keys(run.give).length ? { give: run.give } : {}) });
+      const result = await s.ask('code.astacTry', { text: this.text(run.path), answers, ...(Object.keys(run.give).length ? { give: run.give } : {}), ...(run.debug ? { trace: true } : {}) });
       if (this.run !== run) return false;
-      this.run = { ...run, result };
+      const steps = result.trace?.steps ?? [];
+      const lines = s.programs.linesIn(run.path);
+      this.run = { ...run, result, at: !run.debug ? null : past < 0 ? begin(steps, lines) : walk(steps, past, 'go', lines) };
+      if (run.debug) s.programs.frame = 0;
       if (!result.ok) await this.check(run.path);
       return result.ok;
     } catch (err) {
@@ -149,12 +159,39 @@ export class Bench {
     }
   }
 
-  /** The line it is stopped at. It says what it asks, not where, so it is the ask in that place in the file. */
-  get paused(): { path: string; line: number; question: string } | null {
-    const { run } = this;
-    if (!run?.debug || !run.result?.ask) return null;
-    const asks = askLines(this.text(run.path));
-    return { path: run.path, line: asks[Math.min(run.answers.length, asks.length - 1)]?.line ?? 1, question: run.result.ask.question };
+  /* ---------------- line by line ---------------- */
+
+  get steps(): readonly AstacStep[] {
+    return this.run?.result?.trace?.steps ?? [];
+  }
+  /** Still being gone through: standing at a line, or waiting for a yes. */
+  get debugging(): boolean {
+    return this.halt !== null;
+  }
+  get halt(): Halt | null {
+    const { run, steps } = this;
+    if (!run?.debug || !run.result?.ok) return null;
+    const { ask, stopped } = run.result;
+    if (run.at !== null) return { why: this.s.programs.linesIn(run.path).has(steps[run.at]!.line) ? 'line' : run.at === 0 ? 'start' : 'step', text: null, frames: framesAt(steps, run.at, run.path) };
+    if (!steps.length || (!ask && !stopped)) return null;
+    return { why: ask ? 'ask' : 'error', text: ask ? ask.question : stopped!.msg, frames: framesAt(steps, steps.length - 1, run.path) };
+  }
+  walk(how: Walk): void {
+    const { run, steps } = this;
+    if (!run) return;
+    // Past the last line, the only way is back.
+    const at = run.at ?? steps.length;
+    if (run.at === null && how !== 'back') return;
+    this.run = { ...run, at: walk(steps, at, how, this.s.programs.linesIn(run.path)) };
+    this.s.changed();
+  }
+  varsAt(step: number): CodeVar[] {
+    return (this.steps[step]?.vars ?? []).map(([name, value]) => ({ name, value, ref: null, group: 'here' }));
+  }
+  /** How much of what it printed and did has happened by the line it stands at. */
+  get far(): { out: number; receipts: number } | null {
+    const { run, steps } = this;
+    return run?.debug && run.at !== null ? steps[run.at]! : null;
   }
 
   /* ---------------- tests ---------------- */

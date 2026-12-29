@@ -104,7 +104,7 @@ import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgo
 import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
   AstacChecked, AstacInstall, PremiumLook, AstacTested, AstacTried,
-  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
+  CodeBranch, CodeCommit, CodeDebugState, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeStepKind, CodeStop, CodeText, CodeVar, CodeWay,
 } from './workspaceCode.js';
 import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -1741,10 +1741,20 @@ export interface MethodParams {
   /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
   'code.astacCheck': { text: string };
   /** `answers`: y or n for each thing it asks, in order. */
-  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string> };
+  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string>; /** Also every line it went through, for Debug. */ trace?: boolean };
   'code.astacTest': { text: string };
   /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
   'code.astacInstall': { text: string; go?: boolean };
+
+  /* Running and debugging the project's own programs (server/src/codeRun.ts). Owner only: they run as the person, as in their terminal. */
+  'code.ways': CodePlace & { path?: string };
+  'code.run': CodePlace & { way: string; path?: string; debug?: boolean; stops?: CodeStop[]; cols?: number; rows?: number };
+  'code.stop': { runId: string };
+  'code.step': { runId: string; do: CodeStepKind };
+  'code.stops': { runId: string; stops: CodeStop[] };
+  'code.vars': { runId: string; frame: string; ref?: string };
+  /** Works something out where it is stopped. */
+  'code.say': { runId: string; frame: string; text: string };
 
   /** Packages in the registry of a language, by name. */
   'code.packages': { lang: CodeLang; q: string };
@@ -2756,6 +2766,13 @@ export interface MethodResults {
   'code.astacTry': AstacTried;
   'code.astacTest': AstacTested;
   'code.astacInstall': { install: AstacInstall; bot: Bot | null };
+  'code.ways': { ways: CodeWay[] };
+  'code.run': { run: TerminalInfo };
+  'code.stop': { ok: true };
+  'code.step': { ok: true };
+  'code.stops': { ok: true };
+  'code.vars': { vars: CodeVar[] };
+  'code.say': { value: string; ref: string | null; bad: boolean };
   'code.packages': { packages: CodePackage[]; exact: boolean };
 
   'routine.list': Routine[];
@@ -3456,6 +3473,8 @@ export interface EventPayloads {
   'terminal.exit': { terminalId: string; exitCode: number };
   'terminal.opened': { terminal: TerminalInfo };
   'terminal.closed': { terminalId: string };
+  /** A program being debugged in Lobstack Code stopped somewhere, went on, or ended. */
+  'code.debug': CodeDebugState;
   /** A bot's `shell` command: started, printing, finished. */
   'terminal.bot': BotShellEvent;
   'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };

@@ -231,6 +231,58 @@ export interface AstacTried extends AstacChecked {
   /** What it stopped to ask, or null when it ran to its end. */
   ask: { question: string; who: string; acts: string[]; all: boolean; allows: string[]; stops: string | null } | null;
   stopped: { msg: string; line: number } | null;
+  /** Only when it was tried with `trace`: every line, in order. `full`: it went on for longer than was kept. */
+  trace?: { steps: AstacStep[]; full: boolean };
+}
+
+/* ------------------------ running and debugging ------------------------ */
+
+/** A way to run something in a project: the file in front, or what the project itself says it does. */
+export interface CodeWay {
+  id: string;
+  /** "Run total.py", "npm run dev". */
+  label: string;
+  /** What runs it, or the command behind it. */
+  note: string;
+  kind: 'file' | 'script' | 'test';
+  /** Whether it can be stopped at a line and looked into. */
+  debug: boolean;
+  /** What this computer doesn't have that it needs, in words. */
+  missing: string | null;
+}
+/** A line to stop at. `path` is from the project's folder. */
+export interface CodeStop {
+  path: string;
+  line: number;
+}
+export interface CodeFrame {
+  id: string;
+  name: string;
+  /** Null when it is in something that isn't part of the project. */
+  path: string | null;
+  line: number;
+}
+export interface CodeVar {
+  name: string;
+  value: string;
+  /** What to ask for to see inside it. */
+  ref: string | null;
+  /** Where the name lives: here, around here, or the whole file. */
+  group: 'here' | 'around' | 'file';
+}
+/** What a program being debugged is doing. `runId` is its terminal's. */
+export type CodeDebugState =
+  | { runId: string; state: 'running' | 'ended' }
+  | { runId: string; state: 'paused'; why: 'start' | 'line' | 'step' | 'error' | 'asked'; text: string | null; frames: CodeFrame[] };
+export type CodeStepKind = 'go' | 'over' | 'into' | 'out' | 'pause';
+/** One line a try-out ran: where it was, the functions it was in (outermost first), and the values it had there. */
+export interface AstacStep {
+  line: number;
+  stack: string[];
+  vars: Array<[name: string, value: string]>;
+  /** How much had been printed and done by then. */
+  out: number;
+  receipts: number;
 }
 export interface AstacTested {
   tests: Array<{ name: string; ok: boolean; problem: string | null }>;

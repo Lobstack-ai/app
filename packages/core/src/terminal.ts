@@ -13,6 +13,8 @@ export interface TerminalInfo {
   exitCode: number | null;
   /** Opened by Lobstack to run an agent program's sign-in: the window brings the panel up on it, so the person sees the login. */
   signIn?: boolean;
+  /** A program Lobstack Code is running, not a shell: it is shown there and nowhere else. */
+  run?: { repoId: Id; way: string; label: string; path: string | null; debug: boolean };
 }
 
 /** One `shell` command a bot ran, as the Bots tab shows it. */

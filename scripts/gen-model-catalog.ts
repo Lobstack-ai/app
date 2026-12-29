@@ -39,10 +39,16 @@ writeFileSync(
 /* A logo is a drawing and nothing else: no script, no style, no address, no picture inside. */
 const SAFE = /^(?:svg|g|path|circle|ellipse|rect|line|polygon|polyline|defs|clipPath|mask|linearGradient|radialGradient|stop|title|desc|use|symbol)$/;
 function clean(svg: string): string | null {
-  const s = svg.replace(/<\?xml[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/gi, '').replace(/<(title|desc)>[\s\S]*?<\/\1>/g, '').trim();
+  let s = svg;
+  // Until nothing more comes out: taking one thing out can make another whole.
+  for (let was = ''; was !== s; ) {
+    was = s;
+    s = s.replace(/<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<title>[\s\S]*?<\/title>|<desc>[\s\S]*?<\/desc>/gi, '');
+  }
+  s = s.trim();
   if (!s.startsWith('<svg') || s.length > 20_000) return null;
   for (const t of s.matchAll(/<([a-zA-Z:]+)/g)) if (!SAFE.test(t[1]!)) return null;
-  /* Taking one thing out can leave another behind: anything that isn't a tag by now is refused, not cleaned again. */
+  /* Anything that isn't a tag by now is refused. */
   if (/<(?![a-zA-Z/])/.test(s)) return null;
   if (/\son\w+\s*=|javascript:|&#|url\(\s*(?!["']?#)|(?:href)\s*=\s*["'](?!#)/i.test(s)) return null;
   return `${s.replace(/\s+/g, ' ').replace(/> </g, '><')}\n`;

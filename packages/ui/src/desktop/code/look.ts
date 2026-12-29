@@ -20,7 +20,7 @@ export interface Look {
   chatW: number;
   panelH: number;
 }
-export const WIDTHS = { sideW: 252, chatW: 360, panelH: 220 } as const;
+export const WIDTHS = { sideW: 252, chatW: 360, panelH: 260 } as const;
 const FIRST: Look = { theme: 'lobstack', fs: 13, dense: false, agentPos: 'right', sidePos: 'left', act: 'side', mini: true, crumbs: true, tab: 2, mode: 'Agent', welcome: true, side: true, panel: true, ...WIDTHS };
 const KEY = 'lobstack.code.look';
 const heard = new Set<() => void>();

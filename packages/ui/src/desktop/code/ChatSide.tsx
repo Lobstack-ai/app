@@ -265,14 +265,14 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     <div className={p('vchat')}>
       <div className={p('vch')}>
         <b className={p('grow clip')}>{has ? theirWords(messages[0]!.bodyMd) : 'Chat'}</b>
-        <Btn kind="ghost icon sm" title="New Chat" aria-label="New Chat" onClick={() => (fresh(), box.current?.focus())}>
-          <G i="plus" s={15} />
+        <Btn kind="ghost icon" title="New Chat" aria-label="New Chat" onClick={() => (fresh(), box.current?.focus())}>
+          <G i="plus" s={18} />
         </Btn>
-        <Btn kind="ghost icon sm" title="Sessions" aria-label="Sessions" aria-pressed={listing} onClick={() => (list(), setListing(!listing))}>
-          <G d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4" s={15} />
+        <Btn kind="ghost icon" title="Sessions" aria-label="Sessions" aria-pressed={listing} onClick={() => (list(), setListing(!listing))}>
+          <G d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4" s={18} />
         </Btn>
-        <Btn kind="ghost icon sm" title="Close Chat" aria-label="Close Chat" onClick={onClose}>
-          <G i="x" s={14} />
+        <Btn kind="ghost icon" title="Close Chat" aria-label="Close Chat" onClick={onClose}>
+          <G i="x" s={17} />
         </Btn>
       </div>
       <div ref={body} className={p('vcb')}>
@@ -413,7 +413,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
               void s.allFiles().catch(() => []).then(() => setMenu(spotOf({ clientX: r.left - 4, clientY: r.top - 6 })));
             }}
           >
-            <G i="plus" s={11} />
+            <G i="plus" s={13} />
             Add Context
           </button>
         </div>
@@ -447,8 +447,8 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
             />
           ) : null}
           <span className={p('grow')} />
-          <Btn kind="ghost icon sm" title="Voice" aria-label={speech.kind === 'listening' ? 'Stop listening' : 'Voice'} aria-pressed={speech.kind === 'listening'} disabled={speech.kind === 'thinking' || speech.kind === 'preparing'} onClick={talk}>
-            <G i="mic" s={14} />
+          <Btn kind="ghost icon" title="Voice" aria-label={speech.kind === 'listening' ? 'Stop listening' : 'Voice'} aria-pressed={speech.kind === 'listening'} disabled={speech.kind === 'thinking' || speech.kind === 'preparing'} onClick={talk}>
+            <G i="mic" s={18} />
           </Btn>
           {busy ? (
             <button type="button" className={p('ia-send')} aria-label="Stop" title="Stop" disabled={!run?.id} onClick={() => run?.id && void actions.interrupt(run.id)}>
@@ -458,7 +458,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
             </button>
           ) : (
             <button type="submit" className={p('ia-send')} aria-label="Send" disabled={!text.trim()}>
-              <G d="M12 19V5M6 11l6-6 6 6" s={14} w={2.2} />
+              <G d="M12 19V5M6 11l6-6 6 6" s={16} w={2.2} />
             </button>
           )}
         </div>

@@ -1,6 +1,7 @@
 import type { CodeEntry, CodePlace, CodeRoot, CodeStatus, MethodName, MethodParams, MethodResults } from '@harness/core';
 import type { Actions } from '../../state/app.js';
 import { Bench } from './bench.js';
+import { Programs } from './programs.js';
 import type * as Editor from './monaco.js';
 
 type Monaco = Editor.Monaco;
@@ -77,6 +78,7 @@ export class CodeSession {
   message = '';
   /** Trying, testing and installing Astac programs. */
   readonly bench = new Bench(this);
+  readonly programs: Programs;
   /** Problems in Astac files that aren't open. */
   far: Problem[] = [];
   rev = 0;
@@ -94,7 +96,9 @@ export class CodeSession {
     /** Null before any project is open: the window is there, with nothing in it. */
     readonly place: CodePlace | null,
     readonly actions: Actions,
-  ) {}
+  ) {
+    this.programs = new Programs(this);
+  }
 
   subscribe = (f: () => void): (() => void) => {
     this.subs.add(f);
@@ -145,6 +149,7 @@ export class CodeSession {
       if (!this.docs.size) await this.restoreDrafts();
       await this.reopen();
       void this.bench.checkAll();
+      void this.programs.rejoin();
     } catch (err) {
       this.problem = err instanceof Error ? err.message : String(err);
       this.changed();

@@ -4790,9 +4790,11 @@ export class FixtureTransport implements Transport {
         case 'code.stale':
         case 'code.status':
         case 'code.stopMerge':
+        case 'code.run':
         case 'code.switch':
         case 'code.track':
         case 'code.uncommit':
+        case 'code.ways':
           return demoCode(method, p, [...repos, ...demoRepos()], (id) => threads.find((t) => t.id === id));
         case 'web.agents':
         case 'web.next':

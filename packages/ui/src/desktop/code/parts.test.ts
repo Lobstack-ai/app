@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AstacTried, CodePackage, ModelChoice, ModelsView } from '@harness/core';
-import { askLines, scan } from './astac.js';
+import { scan } from './astac.js';
 import { judge } from './bench.js';
 import { ideas, theirWords, wordsWith } from './words.js';
 import { modelShown } from './coder.js';
@@ -55,10 +55,9 @@ describe('a package in the project’s own list', () => {
 
 describe('reading an Astac file', () => {
   const text = 'type Bill {\n}\nagent Ledger {\n  uses files, pay\n  fn main() {\n    // pay.send!("no")\n    ask "Pay it?" {\n      pay.send!("a", $1, "b")\n    }\n  }\n}\n';
-  it('finds what it is made of, what it reaches and where it asks', () => {
+  it('finds what it is made of and what it reaches', () => {
     expect(scan(text).outline.map((o) => [o.kind, o.name, o.line])).toEqual([['type', 'Bill', 1], ['agent', 'Ledger', 3], ['fn', 'main', 5]]);
     expect(scan(text).calls).toEqual([{ does: 'pay.send!', line: 8 }]);
-    expect(askLines(text)).toEqual([{ line: 7 }]);
   });
   const tried = (over: Partial<AstacTried>): AstacTried => ({ ok: true, problems: [], agents: [], who: 'Ledger', out: [], receipts: [], ask: null, stopped: null, ...over });
   const pays = (status: string): AstacTried['receipts'][number] => ({ time: '09:00', who: 'Ledger', action: 'pay.send', detail: '$1', status });

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CodeBranch, CodeChanged, CodeEntry, CodePlace, CodePull } from '@harness/core';
+import type { CodeBranch, CodeChanged, CodeEntry, CodePlace, CodePull, CodeWay } from '@harness/core';
 import { folderOf, inside } from '../os/files/look.js';
 import { useActions, useAppState } from '../../state/app.js';
 import { formatRelative } from '../../lib/format.js';
@@ -22,13 +22,16 @@ import { canPull, GitSide, ticked, useLog, wordsFor, type GitDoes } from './GitS
 import { lineHeight, setLook, useLook, WIDTHS } from './look.js';
 import { Branches, Palette } from './Palettes.js';
 import { BAD, CARE, DOWN, FILE, FileMark, GIT, None, RIGHT, Spinning, Trouble } from './parts.js';
-import { PackSide, RunSide, runTests, TestSide } from './RunSides.js';
+import { DebugBar, RunSide } from './Debug.js';
+import { canDebug, type Program } from './programs.js';
+import { PackSide, runTests, TestSide } from './RunSides.js';
 import { baseName, dirName, isAstac, sessionFor, tabKey, type Tab } from './session.js';
 import { Ask, useGitHub, type Asking, type Does, type OpenTab } from './Sheets.js';
 import { Explorer, SearchSide, type Naming } from './Sides.js';
 import { CantEdit, Diff, Stale } from './Views.js';
 import { useAsked, useTellBar } from '../windowAsk.js';
 import './code.css';
+import './panels.css';
 
 /**
  * Lobstack Code: the design's own window, for real. The files are the ones on
@@ -374,37 +377,54 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     }
   };
 
-  /* ---------------------------- Astac ---------------------------- */
+  /* ---------------------------- running ---------------------------- */
 
   const b = s.bench;
+  const prog = s.programs;
+  /** What can be run: asked again for each file, and when git says something changed on the disk. */
+  const filesNow = s.status?.files.map((f) => f.path + (f.unstaged ?? f.staged)).join();
+  useEffect(() => void prog.look(path), [prog, path, filesNow]);
+  const toOutput = (r?: Program): void => {
+    if (r) prog.shown = r.info.terminalId;
+    setPane('output');
+    setLook({ panel: true });
+  };
   const withFile = (then: (file: string) => void): void => {
     const f = astac ?? s.tabs.flatMap((t) => (t.kind === 'file' && isAstac(t.path) ? [t.path] : [])).at(-1);
     if (f) return then(f);
     s.note('Open a .astc file first');
   };
-  const runFile = (): void =>
-    withFile((f) => {
-      s.go({ kind: 'file', path: f });
-      setPane('output');
-      setLook({ panel: true });
-      void b.start(f).then((ok) => {
-        const r = b.run?.result;
-        if (!ok) return b.run?.result && !b.run.result.ok ? setPane('problems') : undefined;
-        if (r && !r.ask && !r.stopped && !b.run?.needs) s.note(`${r.who || baseName(f)} finished · ${r.receipts.length} receipt${r.receipts.length === 1 ? '' : 's'}`);
-      });
-    });
-  const debugOf = (f: string): void => {
+  const tryOut = (f: string, debug: boolean): void => {
     s.go({ kind: 'file', path: f });
-    showView('debug');
-    void b.start(f, true).then((ok) => {
-      if (b.run?.needs) return toPane('output');
-      if (ok || !b.run?.result) return;
-      s.note('Fix the problems first');
-      setPane('problems');
-      setLook({ panel: true });
+    toOutput();
+    if (debug) showView('debug');
+    void b.start(f, debug).then((ok) => {
+      const { run } = b;
+      if (run?.needs) return;
+      if (!ok) return run?.result ? setPane('problems') : undefined;
+      if (debug) return prog.pickFrame(0);
+      const r = run?.result;
+      if (r && !r.ask && !r.stopped) s.note(`${r.who || baseName(f)} finished · ${r.receipts.length} receipt${r.receipts.length === 1 ? '' : 's'}`);
     });
   };
-  const debugFile = (): void => withFile(debugOf);
+  const runWay = (way: CodeWay, debug = false): void => {
+    if (way.missing) return s.note(way.missing);
+    toOutput();
+    if (debug) showView('debug');
+    void prog.start(way, way.kind === 'file' ? path : null, debug);
+  };
+  /** The one thing Run does here: the way picked, or what the file in front is. */
+  const go = (debug: boolean): void => {
+    if (empty) return openSheet('pc');
+    const way = prog.wayFor(path);
+    if (way && debug && !way.debug) return s.note(way.missing ?? 'Debug works for Astac, JavaScript, TypeScript and Python files');
+    if (way) return runWay(way, debug);
+    if (astac) return tryOut(astac, debug);
+    s.note('Open a file to run it');
+  };
+  const runFile = (): void => (prog.halt ? (prog.halt.why === 'ask' ? toOutput() : void prog.step('go')) : go(false));
+  const debugFile = (): void => (prog.busy ? void prog.endDebug() : go(true));
+  const canRun = !empty && (astac !== null || prog.wayFor(path) !== null);
   const checkFile = (): void =>
     withFile((f) => {
       setPane('problems');
@@ -416,6 +436,10 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
       showView('tests');
       void runTests(s, f);
     });
+  const stopHere = (line: number): void => {
+    if (path && canDebug(path)) return prog.toggle(path, line);
+    s.note('Breakpoints work in Astac, JavaScript, TypeScript and Python files');
+  };
   const installFile = (): void =>
     withFile((f) => {
       if (!b.agentIn(f)) return s.note(b.checks.get(f)?.ok ? 'There is no agent in this file to install' : 'Fix the problems first, then install it');
@@ -506,8 +530,10 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
   const changed = path !== null && (st?.files.some((f) => f.path === path) ?? false);
   const commands: Command[] = [
     { label: 'Check this file', off: !astac, run: checkFile },
-    { label: 'Run', key: 'F5', off: !astac, run: runFile },
-    { label: 'Debug: run to the first ask', key: 'Shift F5', off: !astac, run: debugFile },
+    { label: prog.halt ? 'Continue' : 'Run', key: 'F5', off: !canRun, run: runFile },
+    { label: prog.busy ? 'Stop debugging' : 'Debug', key: 'Shift F5', off: !canRun, run: debugFile },
+    { label: 'Add or remove a breakpoint', key: 'F9', off: !path || !canDebug(path), run: () => stopHere(cursor.line) },
+    ...prog.ways.filter((w) => w.kind !== 'file').map((w) => ({ label: `Run: ${w.label}`, off: w.missing !== null, run: () => runWay(w) })),
     { label: 'Run tests', off: !astac, run: testFile },
     { label: 'Install as agent', off: !astac, run: installFile },
     { label: 'Publish on the Store', off: !astac, run: publishFile },
@@ -560,10 +586,11 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
 
   const drop = (id: string, rows: () => Item[]) => (e: React.MouseEvent<HTMLElement>): void => setMenu(menu?.id === id ? null : menuFrom(id, e, root.current!, rows()));
   const runRows = (): Item[] => [
-    { label: 'Run', note: 'F5', run: runFile },
-    { label: 'Debug to the First Ask', note: 'Shift F5', run: debugFile },
-    { label: 'Check', note: 'Ctrl Enter', run: checkFile },
-    { label: 'Run Tests', run: testFile },
+    { label: 'Run', note: 'F5', run: () => go(false) },
+    ...(prog.wayFor(path)?.debug ?? astac !== null ? [{ label: 'Debug', note: 'Shift F5', run: () => go(true) }] : []),
+    ...(astac ? ([null, { label: 'Check', run: checkFile }, { label: 'Run Tests', run: testFile }] satisfies Item[]) : []),
+    ...(prog.ways.some((w) => w.kind !== 'file') ? [null] : []),
+    ...prog.ways.filter((w) => w.kind !== 'file').slice(0, 8).map((w): Item => ({ label: w.label, run: () => runWay(w) })),
   ];
   const moreRows = (): Item[] => [
     ...(astac ? ([{ label: 'Install as Agent…', run: installFile }, { label: 'Publish on the Store…', run: publishFile }, null] satisfies Item[]) : []),
@@ -658,7 +685,12 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     const inShell = Boolean(el?.closest?.('.xterm'));
     if (k === 'Escape' && zen) return setZen(false), true;
     if (e.ctrlKey && (k === '`' || e.code === 'Backquote')) return toPane('terminal'), true;
-    if (e.key === 'F5' && !mod && astac) return (e.shiftKey ? debugFile : runFile)(), true;
+    if (e.key === 'F5' && !mod && canRun) return (e.shiftKey ? debugFile : runFile)(), true;
+    if (e.key === 'F9' && !mod && path) return stopHere(cursor.line), true;
+    if (prog.busy && !mod) {
+      const how = e.key === 'F10' ? (e.altKey ? 'back' : 'over') : e.key === 'F11' ? (e.shiftKey ? 'out' : 'into') : e.key === 'F6' ? 'pause' : null;
+      if (how) return void prog.step(how), true;
+    }
     // After Ctrl K, for a moment. Monaco keeps its own chords: only these two are the window's.
     if (Date.now() - chord.current < 1_600 && !inShell) {
       chord.current = 0;
@@ -677,7 +709,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
       return run ? (run(), true) : false;
     }
     if (k === 'Enter') {
-      if (!astac || !el?.closest?.('.os-monaco')) return false;
+      if (!canRun || !el?.closest?.('.os-monaco')) return false;
       return runFile(), true;
     }
     const run = {
@@ -725,6 +757,9 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
   };
+  /* The file in front is always among the tabs that show. */
+  const tabNow = tabKey(s.at);
+  useEffect(() => void root.current?.querySelector('[data-tab-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [tabNow, s.tabs.length]);
   const sash = (which: 'sideW' | 'chatW' | 'panelH', data: string, label: string): JSX.Element => (
     <div className={which === 'panelH' ? p('vsash h') : p('vsash v')} data-vsash={data} role="separator" aria-label={label} aria-orientation={which === 'panelH' ? 'horizontal' : 'vertical'} onPointerDown={drag(which)} onDoubleClick={() => setLook({ [which]: WIDTHS[which] })} />
   );
@@ -809,7 +844,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
 
   const toggle = (on: boolean, press: () => void, d: string, label: string): JSX.Element => (
     <button type="button" className={p('vtg', on && 'on')} title={label} aria-label={label} aria-pressed={on} onClick={press}>
-      <G d={d} s={15} />
+      <G d={d} s={17} />
     </button>
   );
   const wrong = s.problem ?? trouble;
@@ -828,11 +863,11 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
           <WindowKeys />
         </div>
         <span className={p('vt-nav')}>
-          <Btn kind="ghost icon sm" aria-label="Back" disabled={!s.canBack} onClick={() => s.travel(-1)}>
-            <G d="M15 6l-6 6 6 6" s={14} />
+          <Btn kind="ghost icon" aria-label="Back" disabled={!s.canBack} onClick={() => s.travel(-1)}>
+            <G d="M15 6l-6 6 6 6" s={17} />
           </Btn>
-          <Btn kind="ghost icon sm" aria-label="Forward" disabled={!s.canForward} onClick={() => s.travel(1)}>
-            <G d={RIGHT} s={14} />
+          <Btn kind="ghost icon" aria-label="Forward" disabled={!s.canForward} onClick={() => s.travel(1)}>
+            <G d={RIGHT} s={17} />
           </Btn>
         </span>
         <button type="button" className={p('vcc')} aria-label={s.root ? `${s.root.name}. Open another project` : 'Open a project'} onClick={() => openSheet('pc')}>
@@ -898,7 +933,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
             <div className={p('side lside iside vside')}>
               <div className={p('vsth')}>
                 <span className={p('grow')}>{VIEWS.find(([v]) => v === view)![1]}</span>
-                <Btn kind="ghost icon sm" title="More actions" aria-label="More actions" aria-haspopup="menu" disabled={empty} onClick={drop('side', sideRows)}>
+                <Btn kind="ghost icon" title="More actions" aria-label="More actions" aria-haspopup="menu" disabled={empty} onClick={drop('side', sideRows)}>
                   <G d={DOTS} s={18} w={3} />
                 </Btn>
               </div>
@@ -921,9 +956,9 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                 ) : view === 'git' ? (
                   <GitSide session={s} git={git} active={path} />
                 ) : view === 'debug' ? (
-                  <RunSide session={s} path={path} onRun={runFile} onDebug={debugFile} />
+                  <RunSide session={s} path={path} onRun={() => go(false)} onDebug={() => go(true)} onOutput={toOutput} />
                 ) : view === 'tests' ? (
-                  <TestSide session={s} path={path} />
+                  <TestSide session={s} path={path} onWay={(w) => runWay(w)} />
                 ) : (
                   <PackSide session={s} path={path} onStore={() => actions.setView({ kind: 'apps' })} />
                 )}
@@ -942,14 +977,14 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                 const label = t.kind === 'welcome' ? 'Welcome' : t.kind === 'diff' ? `${baseName(t.path)} (Changes)` : baseName(t.path);
                 const dirty = t.kind === 'file' && s.docs.get(t.path)?.dirty;
                 return (
-                  <span key={key} className={p('ltb', on && 'on', dirty && 'dirty')} onAuxClick={(e) => e.button === 1 && close(t)}>
+                  <span key={key} data-tab-on={on || undefined} className={p('ltb', on && 'on', dirty && 'dirty')} onAuxClick={(e) => e.button === 1 && close(t)}>
                     {t.kind === 'welcome' ? <span className={p('vfi wel')} /> : <FileMark path={t.path} />}
                     <button type="button" role="tab" aria-selected={on} title={t.kind === 'welcome' ? undefined : t.path} onClick={() => s.go(t)}>
                       {label}
                       {dirty ? <span className="sr-only">, not saved</span> : null}
                     </button>
                     <button type="button" className={p('ltx')} aria-label={`Close ${label}`} onClick={() => close(t)}>
-                      <G i="x" s={12} />
+                      <G i="x" s={14} />
                     </button>
                   </span>
                 );
@@ -957,10 +992,10 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
             </div>
             {s.at.kind === 'file' ? (
               <div className={p('vea')}>
-                {astac ? (
+                {canRun ? (
                   <>
                     <span className={p('vrun')}>
-                      <button type="button" className={p('vrun-m')} title="Run (F5)" aria-label="Run" onClick={runFile}>
+                      <button type="button" className={p('vrun-m')} title="Run (F5)" aria-label="Run" onClick={() => go(false)}>
                         <G d={PLAY} s={14} />
                         <span>Run</span>
                       </button>
@@ -968,6 +1003,10 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                         <G d={DOWN} s={11} />
                       </button>
                     </span>
+                  </>
+                ) : null}
+                {astac ? (
+                  <>
                     <button type="button" className={p('vea-b')} title="Install as an agent" disabled={!b.agentIn(astac)} onClick={installFile}>
                       <G d={IN} s={15} />
                       <span>Install</span>
@@ -978,10 +1017,10 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                     </button>
                   </>
                 ) : null}
-                <Btn kind="ghost icon sm" title="Split Editor" aria-label="Split Editor" aria-pressed={split !== null} onClick={() => setSplit(split ? null : path)}>
-                  <G d="M4 4h16v16H4zM12 4v16" s={15} />
+                <Btn kind="ghost icon" title="Split Editor" aria-label="Split Editor" aria-pressed={split !== null} onClick={() => setSplit(split ? null : path)}>
+                  <G d="M4 4h16v16H4zM12 4v16" s={17} />
                 </Btn>
-                <Btn kind="ghost icon sm" title="More Actions" aria-label="More Actions" aria-haspopup="menu" onClick={drop('more', moreRows)}>
+                <Btn kind="ghost icon" title="More Actions" aria-label="More Actions" aria-haspopup="menu" onClick={drop('more', moreRows)}>
                   <G d={DOTS} s={18} w={3} />
                 </Btn>
               </div>
@@ -1004,6 +1043,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
               ))}
             </div>
           ) : null}
+          <DebugBar session={s} onOutput={() => toOutput()} />
           {file?.stale ? <Stale session={s} path={file.path} gone={file.stale === 'gone'} dirty={file.dirty} /> : null}
           <Suspense fallback={<div className="os-monaco" aria-busy="true" />}>
             {s.at.kind === 'welcome' ? (
@@ -1026,7 +1066,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                         if (!f) return s.note('This walkthrough needs a .astc file. Make one with New Astac File');
                         await s.openFile(f);
                         await b.check(f);
-                        debugOf(f);
+                        tryOut(f, true);
                       }),
                 }}
               />
@@ -1035,7 +1075,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
             ) : file?.model ? (
               split && s.docs.get(split)?.model ? (
                 <div className={p('vsplit-row')}>
-                  <CodeEditor session={s} doc={file} look={look} onReady={(e) => (editor.current = e)} onCursor={setCursor} onMenu={editorMenu} onGutter={() => astac && s.note('Breakpoints aren’t in Astac yet. Debug stops at each ask')} />
+                  <CodeEditor session={s} doc={file} look={look} onReady={(e) => (editor.current = e)} onCursor={setCursor} onMenu={editorMenu} onGutter={stopHere} />
                   <div className={p('vsplit')}>
                     <div className={p('vsplit-h')}>
                       <FileMark path={split} />
@@ -1049,7 +1089,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                   </div>
                 </div>
               ) : (
-                <CodeEditor session={s} doc={file} look={look} onReady={(e) => (editor.current = e)} onCursor={setCursor} onMenu={editorMenu} onGutter={() => astac && s.note('Breakpoints aren’t in Astac yet. Debug stops at each ask')} />
+                <CodeEditor session={s} doc={file} look={look} onReady={(e) => (editor.current = e)} onCursor={setCursor} onMenu={editorMenu} onGutter={stopHere} />
               )
             ) : file ? (
               <CantEdit session={s} path={file.path} why={file.why} size={file.size} />
@@ -1060,7 +1100,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
           {look.panel ? (
             <div className={p('ibot', max && 'max')}>
               {sash('panelH', 'panel', 'Resize panel')}
-              <Bottom session={s} pane={pane} setPane={setPane} path={astac ?? b.run?.path ?? null} max={max} onMax={() => setMax(!max)} onClose={() => setLook({ panel: false })} />
+              <Bottom session={s} pane={pane} setPane={setPane} max={max} onMax={() => setMax(!max)} onClose={() => setLook({ panel: false })} />
             </div>
           ) : null}
         </div>
