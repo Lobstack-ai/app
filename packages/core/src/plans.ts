@@ -45,7 +45,7 @@ export interface ModelMaker {
 }
 
 export interface ModelChoice {
-  /** What an agent stores: `auto`, `pick:<maker>/<model>`, `local:<file or name>`, `or:<id>`. */
+  /** What an agent stores: `auto`, `pick:<maker>/<model>`, `local:<file or name>`, `or:<id>`, `sell:<seller>/<its own id>`. */
   id: string;
   name: string;
   maker: string;
@@ -61,12 +61,84 @@ export interface ModelChoice {
   pays: { way: PayWay | 'auto' | 'key'; plan: PlanId | null; label: string } | null;
 }
 
+/* ---- the whole catalog (models.dev) ---- */
+
+export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'open' | 'free' | 'makes';
+export type CatalogSort = 'new' | 'cheap' | 'long' | 'sold';
+
+/** One model, however many sell it. */
+export interface CatalogModel {
+  /** models.dev's own name for it: `openai/gpt-oss-120b`. */
+  id: string;
+  name: string;
+  /** Whose logo it carries. */
+  maker: string;
+  makerName: string;
+  note: string;
+  /** YYYY-MM-DD, or empty. */
+  released: string;
+  ctx: number | null;
+  /** Can use apps, so an agent can run on it. */
+  tools: boolean;
+  thinks: boolean;
+  sees: boolean;
+  /** Anybody may download it. */
+  open: boolean;
+  /** Somebody gives it away. */
+  free: boolean;
+  /** `image`, `audio` or `video`, when it doesn't answer in words. */
+  gives: string | null;
+  sellers: number;
+  /** Dollars for a million tokens at the cheapest seller. Null when none says. */
+  inUsd: number | null;
+  outUsd: number | null;
+}
+export interface CatalogOffer {
+  seller: string;
+  sellerName: string;
+  /** The seller's own name for the model. */
+  model: string;
+  inUsd: number | null;
+  outUsd: number | null;
+  /** The person has a key there. */
+  on: boolean;
+  /** Lobstack can use a key there. */
+  takesKey: boolean;
+  /** The seller's own page. */
+  site: string | null;
+}
+export interface CatalogPage {
+  /** When the list was read. */
+  at: string | null;
+  total: number;
+  found: number;
+  models: CatalogModel[];
+  makers: Array<{ id: string; name: string; count: number }>;
+  sellers: Array<{ id: string; name: string; count: number; on: boolean; takesKey: boolean }>;
+}
+
+/** A company the person added a key for, from the catalog. */
+export interface SellerView {
+  id: string;
+  name: string;
+  since: string;
+  /** False: the company answers its list to anybody, so only the first job can tell whether the key is good. */
+  checked: boolean;
+  /** How many of its models an agent can use. */
+  models: number;
+  problem: string | null;
+}
+
 export interface ModelsView {
   /** For new agents and anything that doesn't pick its own. */
   default: string;
   makers: ModelMaker[];
   models: ModelChoice[];
   plans: PlanView[];
+  /** Other companies the person has a key for. */
+  sellers: SellerView[];
+  /** How many models the whole catalog has, and how many companies sell them. */
+  catalog: { models: number; sellers: number };
   order: PayWay[];
   /** The model each agent uses, by agent id. One not listed uses the default. */
   agents: Record<string, string>;

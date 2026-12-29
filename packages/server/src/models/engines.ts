@@ -27,7 +27,11 @@ import { MODELS_STAY_HERE } from '@harness/runtime';
 export const VIA_PREFIX = 'via:';
 
 export const POOL_ENGINES = ['gateway', 'copilot', 'local', 'ollama', 'openai', 'anthropic', 'xai', 'gemini', 'mistral', 'openrouter'] as const;
-export type PoolEngine = (typeof POOL_ENGINES)[number];
+/** A company in the catalog the person has a key for (catalog.ts): `at-groq`. */
+export type SellerEngine = `at-${string}`;
+export type PoolEngine = (typeof POOL_ENGINES)[number] | SellerEngine;
+export const sellerEngine = (seller: string): SellerEngine => `at-${seller}`;
+export const sellerOf = (engine: string): string | null => (/^at-[a-z0-9][a-z0-9.-]{0,60}$/.test(engine) ? engine.slice(3) : null);
 
 export const viaModel = (engine: PoolEngine, model: string): string => `${VIA_PREFIX}${engine}:${model}`;
 
@@ -35,7 +39,8 @@ export function parseVia(id: string): { engine: PoolEngine; rest: string } | nul
   if (!id.startsWith(VIA_PREFIX)) return null;
   const body = id.slice(VIA_PREFIX.length);
   const cut = body.indexOf(':');
-  const engine = POOL_ENGINES.find((e) => e === body.slice(0, cut));
+  const name = body.slice(0, cut);
+  const engine = POOL_ENGINES.find((e) => e === name) ?? (sellerOf(name) ? (name as SellerEngine) : undefined);
   return engine && cut < body.length - 1 ? { engine, rest: body.slice(cut + 1) } : null;
 }
 

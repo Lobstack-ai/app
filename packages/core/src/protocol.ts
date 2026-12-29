@@ -97,7 +97,7 @@ import type {
 } from './thisComputer.js';
 import type { LocalOffer, MovedFile, MoveFrom, MoveState, SetupState } from './setup.js';
 import type { TrashItem } from './trash.js';
-import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
+import type { ModelChoice, CatalogFilter, CatalogModel, CatalogOffer, CatalogPage, CatalogSort, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView, PaidService } from './money.js';
 import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
@@ -2008,6 +2008,12 @@ export interface MethodParams {
   'models.runOn': { value: string };
   /** OpenRouter's whole list, by name or maker. */
   'models.search': { q: string };
+  /** The whole catalog, a page at a time. */
+  'models.catalog': { q?: string; maker?: string; seller?: string; only?: CatalogFilter[]; sort?: CatalogSort; from?: number };
+  /** One model from it, with everyone who sells it. */
+  'models.offers': { id: string };
+  /** A key for a company in the catalog. Empty: forget it. */
+  'models.sellerKey': { seller: string; key: string };
   /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
   'plan.start': { plan: PlanId };
   'plan.cancel': { plan: PlanId };
@@ -2805,6 +2811,9 @@ export interface MethodResults {
   'models.refresh': ModelsView;
   'models.runOn': ModelsView;
   'models.search': { models: ModelChoice[]; found: number };
+  'models.catalog': CatalogPage;
+  'models.offers': { model: CatalogModel; offers: CatalogOffer[] };
+  'models.sellerKey': ModelsView;
   'plan.start': PlanProgress;
   'plan.cancel': { ok: true };
   'plan.finish': ModelsView;

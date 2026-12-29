@@ -9,6 +9,7 @@ import type { PlanId } from '@harness/core';
 import { BYOK_VENDOR_BASE_URL } from '@harness/runtime';
 import { bindKey, boundOrigin, byokCredentialRef, keyDestination, readByokCredential, readProviderSettings, writeByokCredential, writeProviderSettings, type ByokVendor } from '../providers.js';
 import { rememberSecretForRedaction, type SecretVault } from '../vault.js';
+import { addressOf } from './catalog.js';
 import type { PoolEngine } from './engines.js';
 import { OPENROUTER } from './openrouter.js';
 
@@ -34,6 +35,7 @@ export const KEY_PLACES: Readonly<Partial<Record<PlanId, KeyPlace>>> = {
 };
 
 const OWN_REF = (plan: PlanId): string => `provider:plan:${plan}`;
+const SELLER_REF = (seller: string): string => `provider:seller:${seller}`;
 
 export class PlanKeys {
   constructor(
@@ -65,6 +67,23 @@ export class PlanKeys {
     const bound = boundOrigin(settings, 'byok', at.vendor);
     if (bound && bound !== to) return null;
     return { key, baseUrl: own.byok.baseUrl || BYOK_VENDOR_BASE_URL[at.vendor] };
+  }
+
+  /** A key for a company in the catalog, kept with the address it was saved for. */
+  async readSeller(seller: string): Promise<{ key: string; baseUrl: string } | null> {
+    const kept = await this.vault.get(SELLER_REF(seller));
+    const key = (kept.apiKey ?? '').trim();
+    if (key) rememberSecretForRedaction(key);
+    /* The app's own copy says where it goes. If an update moved it, the person says yes again by adding the key again. */
+    return key && kept.baseUrl && kept.baseUrl === addressOf(seller) ? { key, baseUrl: kept.baseUrl } : null;
+  }
+
+  async writeSeller(seller: string, key: string): Promise<void> {
+    const baseUrl = addressOf(seller);
+    if (!baseUrl) throw new Error('Lobstack can’t use a key there.');
+    if (!key) return void (await this.vault.remove(SELLER_REF(seller)));
+    rememberSecretForRedaction(key);
+    await this.vault.put(SELLER_REF(seller), { apiKey: key, baseUrl });
   }
 
   async write(plan: PlanId, key: string): Promise<void> {

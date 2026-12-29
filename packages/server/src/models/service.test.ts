@@ -13,6 +13,7 @@ import type { RpcDeps } from '../rpc.js';
 import { RuntimeHost } from '../runtimeHost.js';
 import { memoryVault, type SecretVault } from '../vault.js';
 import { EnginePool, parseVia, VIA_PREFIX, viaModel, type PoolEngine } from './engines.js';
+import { ModelsCatalog } from './catalog.js';
 import { PlanKeys } from './keys.js';
 import { ModelsList } from './list.js';
 import { ModelsService } from './service.js';
@@ -92,7 +93,7 @@ interface Kit {
   behave: Record<string, Behave>;
   steps: PlanProgress[];
   programs: { facts: ProgramFacts; loggedOut: number; logins: number };
-  net: { spentMonth: number; keyOk: boolean };
+  net: { spentMonth: number; keyOk: boolean; openList: boolean };
   flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
   dir: string;
   local: string[];
@@ -109,7 +110,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const behave: Kit['behave'] = {};
   const steps: PlanProgress[] = [];
   const programs = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
-  const net = { spentMonth: 1.25, keyOk: true };
+  const net = { spentMonth: 1.25, keyOk: true, openList: false };
   const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
   const local: string[] = [];
   const engine = (name: string, kind: AgentRuntime['engine'], offers: string[]) => fakeEngine(name, kind, offers, seen, () => behave[name] ?? {});
@@ -121,11 +122,13 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     openai: engine('openai', 'byok', ['gpt-6.2-sol']),
     anthropic: { ...engine('anthropic', 'byok', ['claude-sonnet-5-5']), auth: async () => ({ authenticated: net.keyOk, method: 'byok', detail: net.keyOk ? '' : 'The vendor rejected that key: no' }) },
     openrouter: engine('openrouter', 'byok', []),
+    'at-groq': { ...engine('groq', 'byok', ['openai/gpt-oss-120b']), auth: async () => ({ authenticated: net.keyOk, method: 'byok', detail: net.keyOk ? '' : 'The vendor rejected that key: no' }) },
     local: engine('local', 'local', []),
   };
   const pool = new EnginePool({ make: async (e) => pooled[e] ?? Promise.reject(new Error(`no ${e}`)), hereOnly: () => flags.hereOnly });
   const list = new ModelsList({ file: null, now: () => flags.now, online: () => false });
   const fetchImpl = (async (url: string) => {
+    if (url === 'https://api.groq.com/openai/v1/models') return new Response('{}', { status: net.openList ? 200 : 401 });
     if (url.endsWith('/api/v1/key')) return net.keyOk ? Response.json({ data: { usage_monthly: net.spentMonth } }) : new Response('', { status: 401 });
     if (url.endsWith('/api/v1/models')) return Response.json({ data: [
       { id: 'anthropic/claude-haiku-5.5', name: 'Anthropic: Claude Haiku 5.5', supported_parameters: ['tools'], pricing: { prompt: '0.0000001', completion: '0.0000005' }, context_length: 1_000_000 },
@@ -148,6 +151,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const service = new ModelsService({
     state: new StateFile(join(dir, 'plans.json')),
     list,
+    catalog: new ModelsCatalog(null),
     keys: new PlanKeys(vault, join(dir, 'provider.json')),
     pool,
     base: () => base,
@@ -443,7 +447,7 @@ describe('what is let out, and to whom', () => {
     const k = await kit();
     const h = modelsHandlers({ forget: async () => undefined, replaced: async () => undefined });
     const params: Record<string, unknown> = { model: 'auto', order: ['plans'], plan: 'claude', key: 'x', q: '', value: 'auto', agents: [] };
-    expect(Object.keys(h)).toHaveLength(11);
+    expect(Object.keys(h)).toHaveLength(14);
     for (const [name, fn] of Object.entries(h)) {
       await expect((async () => (fn as (p: unknown, d: RpcDeps) => unknown)(params, k.deps('person')))(), name).rejects.toThrow(/Only the person/);
     }
@@ -476,5 +480,76 @@ describe('small rules', () => {
   it('a pooled engine’s id says which engine it is, and nothing else is one', () => {
     expect(parseVia('via:openrouter:qwen/qwen4:free')).toEqual({ engine: 'openrouter', rest: 'qwen/qwen4:free' });
     for (const x of ['via:nope:x', 'via:openai:', 'openai:x', 'via:openai']) expect(parseVia(x)).toBeNull();
+  });
+});
+
+describe('a key for a company in the catalog', () => {
+  const groqModel = (k: Kit): string => k.service.offersOf(k.service.catalogPage({ seller: 'groq', only: ['tools'] }).models[0]!.id).offers.find((o) => o.seller === 'groq')!.model;
+
+  it('is asked about, kept in the vault with its address, and runs the agent there', async () => {
+    const k = await kit();
+    await k.service.sellerKey('groq', 'gsk_test_1234567890');
+    const v = await k.service.view(k.store);
+    expect(v.sellers).toEqual([expect.objectContaining({ id: 'groq', name: 'Groq', checked: true, problem: null })]);
+    expect(v.sellers[0]!.models).toBeGreaterThan(0);
+    expect(v.makers.some((m) => m.id === 'groq')).toBe(true);
+    expect(JSON.stringify(v)).not.toContain('gsk_test');
+    expect(readFileSync(join(k.dir, 'plans.json'), 'utf8')).not.toContain('gsk_test');
+    const id = `sell:groq/${groqModel(k)}`;
+    k.service.set(k.store, id, k.bot.id);
+    expect((await k.service.view(k.store)).models.find((m) => m.id === id)?.pays).toEqual({ way: 'key', plan: null, label: 'Your Groq key' });
+    const r = await k.say('hello');
+    expect(r.text).toBe('groq answered.');
+    expect(r.run.route?.paid).toMatchObject({ way: 'key', plan: null, label: 'Your Groq key' });
+  });
+
+  it('that is wrong costs nothing that worked before', async () => {
+    const k = await kit();
+    await k.service.sellerKey('groq', 'gsk_good_1234567890');
+    k.net.keyOk = false;
+    await expect(k.service.sellerKey('groq', 'gsk_bad_1234567890')).rejects.toThrow(/Groq didn’t accept that key/);
+    expect((await new PlanKeys(k.vault, join(k.dir, 'provider.json')).readSeller('groq'))?.key).toBe('gsk_good_1234567890');
+    expect((await k.service.view(k.store)).sellers).toHaveLength(1);
+  });
+
+  it('says when the company answers its list to anybody, so nothing was proven', async () => {
+    const k = await kit();
+    k.net.openList = true;
+    await k.service.sellerKey('groq', 'gsk_test_1234567890');
+    expect((await k.service.view(k.store)).sellers[0]!.checked).toBe(false);
+  });
+
+  it('is refused later: said once, and the agent goes another way', async () => {
+    const k = await kit();
+    await k.service.sellerKey('groq', 'gsk_test_1234567890');
+    k.service.set(k.store, `sell:groq/${groqModel(k)}`, k.bot.id);
+    k.local.push('qwen');
+    k.behave['groq'] = { stop: { why: 'logged_out', until: null } };
+    await k.say('hello');
+    expect((await k.service.view(k.store)).sellers[0]!.problem).toMatch(/doesn’t accept your key/);
+  });
+
+  it('is forgotten with an empty one, and never used with "only on this computer" on', async () => {
+    const k = await kit();
+    await k.service.sellerKey('groq', 'gsk_test_1234567890');
+    k.flags.hereOnly = true;
+    expect(await k.service.waysForModel(`sell:groq/${groqModel(k)}`)).toMatchObject({ ways: [] });
+    await expect(k.service.sellerKey('groq', 'gsk_other_1234567890')).rejects.toThrow(/only use models on this computer/);
+    k.flags.hereOnly = false;
+    await k.service.sellerKey('groq', '');
+    expect((await k.service.view(k.store)).sellers).toEqual([]);
+    expect(await new PlanKeys(k.vault, join(k.dir, 'provider.json')).readSeller('groq')).toBeNull();
+  });
+
+  it('can’t be given to somebody Lobstack has no address for', async () => {
+    const k = await kit();
+    for (const id of ['azure', 'lmstudio', 'nobody', '../x', '__proto__']) await expect(k.service.sellerKey(id, 'k_1234567890')).rejects.toThrow(/can’t use a key there/);
+  });
+
+  it('only the owner may add one or look', async () => {
+    const k = await kit();
+    const h = modelsHandlers({ forget: async () => undefined, replaced: async () => undefined });
+    await expect((async () => h['models.sellerKey']({ seller: 'groq', key: 'x' }, k.deps('person')))()).rejects.toThrow(/Only the person who runs/);
+    await expect((async () => h['models.catalog']({}, k.deps('person')))()).rejects.toThrow(/Only the person who runs/);
   });
 });
