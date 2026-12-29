@@ -4549,6 +4549,9 @@ export class FixtureTransport implements Transport {
         case 'models.refresh':
         case 'models.runOn':
         case 'models.search':
+        case 'models.catalog':
+        case 'models.offers':
+        case 'models.sellerKey':
         case 'plan.start':
         case 'plan.cancel':
         case 'plan.finish':
@@ -4590,6 +4593,7 @@ export class FixtureTransport implements Transport {
         case 'money.plan':
         case 'money.send':
         case 'store.ratings':
+        case 'store.astac':
         case 'store.myRating':
         case 'machine.networkDo':
         case 'store.rate':

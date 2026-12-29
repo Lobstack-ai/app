@@ -143,6 +143,74 @@ argument was a restatement of the diff.
   },
 
   {
+    slug: 'robot-fault-review',
+    file: `---
+name: robot-fault-review
+description: "Work out why a robot stopped from its logs: build one timeline, find the first thing that went wrong, and say what a person has to check by hand."
+metadata:
+  title: "Find why a robot stopped"
+  category: engineering
+  tags: [robotics, debugging]
+---
+
+## When to use this
+
+A robot stopped, slowed down or did something odd, and there is a log, a bag
+or a list of faults from around that time.
+
+## How
+
+1. Put every source on one clock first. Controllers, cameras and the computer
+   beside them often disagree by seconds, so find one event they all saw and
+   measure from it.
+2. Go back to the last moment everything was normal, then read forward. The
+   first odd value is the lead. The fault that stopped it usually came later.
+3. Sort what you find: a limit doing its job, a sensor that lied, a part
+   wearing out, or software asking for something impossible.
+4. Look for the same pattern on earlier days. A motor current that creeps up
+   over weeks is wear. A jump in one minute is a jam or a loose cable.
+5. Report the timeline, the likely cause, how sure you are, and what somebody
+   should look at with the power off.
+
+Never suggest raising a limit to make a stop go away, and never clear a fault
+yourself. The stop may have been right.
+`,
+  },
+
+  {
+    slug: 'robot-change-check',
+    file: `---
+name: robot-change-check
+description: "Check a change to robot code or settings before it reaches a real robot: what could now move, how fast, and how to try it safely."
+metadata:
+  title: "Check a change before a robot runs it"
+  category: engineering
+  tags: [robotics, review]
+---
+
+## When to use this
+
+Somebody changed code, a launch file or a setting that a robot will run.
+
+## How
+
+1. Name every joint, wheel or tool the change can reach. If you can't tell,
+   that is the finding.
+2. Check the units and the frame of every number that changed. Degrees read as
+   radians, and millimetres as metres, are how arms go through tables.
+3. Compare speed, force and reach limits before and after. Say it first if any
+   got looser, even by accident.
+4. Ask what happens when it fails halfway: a lost connection, a missing camera
+   frame, a late message. The answer should be that it stops.
+5. Write the trial in order: simulation, then the robot with nothing near it at
+   its slowest speed and a hand on the stop, then normal speed.
+
+Say plainly which of those steps you did yourself and which are still to do.
+Passing in simulation is not the same as working.
+`,
+  },
+
+  {
     slug: 'failing-build',
     file: `---
 name: failing-build

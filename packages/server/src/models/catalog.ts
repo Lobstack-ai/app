@@ -107,6 +107,10 @@ export function readCatalog(body: unknown, at: string | null, makers: Record<str
     }
   }
   if (!rows.size) return null;
+  /* A company that lists everything at nothing sells a plan, or hasn't said. That isn't free. */
+  const charges = new Set<string>();
+  for (const r of rows.values()) for (const [id, , i, o] of r.at) if (i || o) charges.add(id);
+  for (const r of rows.values()) for (const x of r.at) if (!charges.has(x[0])) x[2] = x[3] = null;
   const named: Record<string, string> = {};
   for (const r of rows.values()) named[r.by] = makers[r.by] ?? sellers[r.by]?.name ?? pretty(r.by);
   return { at, sellers, makers: named, models: [...rows.values()] };
@@ -194,15 +198,17 @@ export class ModelsCatalog {
       if (!maker || m.by === maker) for (const s of new Set(m.at.map(([x]) => x))) sellers.set(s, (sellers.get(s) ?? 0) + 1);
     }
     const shown = found.filter((m) => (!maker || m.by === maker) && (!seller || m.at.some(([s]) => s === seller)));
-    const sort: CatalogSort = p.sort === 'cheap' || p.sort === 'long' || p.sort === 'sold' ? p.sort : 'new';
+    const sort: CatalogSort = p.sort === 'cheap' || p.sort === 'long' || p.sort === 'sold' || p.sort === 'new' ? p.sort : 'top';
     const today = new Date().toISOString().slice(0, 10);
+    /* What people sell a lot of now: a model counts half as much every five months. */
+    const top = (m: Kept): number => (m.out ? m.at.length * 0.5 ** (Math.max(0, Date.parse(today) - Date.parse(m.out)) / (150 * 86_400_000)) : 0);
     const price = (m: Kept): number => cheapest(m)?.[3] ?? Infinity;
     /* A name that starts with what was typed comes before one that only holds it. */
     const near = (m: Kept): number => (words.length && m.name.toLowerCase().startsWith(words[0]!) ? 0 : 1);
     shown.sort(
       (a, b) =>
         near(a) - near(b) ||
-        (sort === 'cheap' ? price(a) - price(b) : sort === 'long' ? (b.ctx ?? 0) - (a.ctx ?? 0) : sort === 'sold' ? b.at.length - a.at.length : (b.out <= today ? b.out : '').localeCompare(a.out <= today ? a.out : '')) ||
+        (sort === 'cheap' ? price(a) - price(b) : sort === 'long' ? (b.ctx ?? 0) - (a.ctx ?? 0) : sort === 'sold' ? b.at.length - a.at.length : sort === 'top' ? top(b) - top(a) : (b.out <= today ? b.out : '').localeCompare(a.out <= today ? a.out : '')) ||
         b.at.length - a.at.length ||
         a.name.localeCompare(b.name),
     );

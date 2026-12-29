@@ -216,11 +216,15 @@ import type {
  * 24: deleting an agent or a team with everything it holds (`data.holds`,
  * `data.delete`, `data.leftovers`, `workspace.holds`).
  *
+ * 25: every model there is, and a key for any company that sells them
+ * (`models.catalog`, `models.offers`, `models.sellerKey`), and premium Astac
+ * packages (`store.astac`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */

@@ -61,7 +61,8 @@ import { loadSpaces, spacesNow } from './spaces.js';
 import { MAIN_SPACE } from '@harness/core';
 import { sayQuietly } from './tell.js';
 import { useDeskSpaces } from './useDeskSpaces.js';
-import { useWall } from './wallpaper.js';
+import { Collecting } from './custom/shelf.js';
+import { useWall, wallInfo } from './wallpaper.js';
 import { Wallpaper } from './Wall.js';
 import { appPrefs, deskPrefs } from './prefs.js';
 import { Cursors } from './shell/Cursors.js';
@@ -479,7 +480,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   return (
     <DeskScope.Provider value={desk}>
     <div className="lobos">
-      <div onContextMenu={onMenu} className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall}>
+      <div onContextMenu={onMenu} className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall} data-ink={wallInfo(wall)?.ink}>
         <Wallpaper />
         {area ? <DeskIcons screen={{ w: area.w, h: area.h + BAR }} /> : null}
         {area ? <Widgets screen={{ w: area.w, h: area.h + BAR }} onLobstack={() => open('lobstack')} /> : null}
@@ -553,6 +554,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <SetupAgain />
         <Ease />
         <Cursors />
+        <Collecting />
         <Saver actions={actions} />
         <ClipPop />
         <Tools front={front} />

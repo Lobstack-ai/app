@@ -2,6 +2,8 @@ import { BOT_TEMPLATE_GROUPS, BOT_TEMPLATES, CATALOG_GROUPS, SKILL_CATEGORY_LABE
 import { appGroup, appItems, matchesSearch, skillItems, type AppItem, type SkillItem } from '../../../lib/appsCatalog.js';
 import { toolLabel } from '../../../lib/connector.js';
 import { draftFrom } from '../agents/draft.js';
+import type { WallInfo } from '../../wallpaper.js';
+import premium from './premium.json';
 
 /*
  * Everything the Store lists, as one kind of thing: a name, what it is, what
@@ -10,9 +12,10 @@ import { draftFrom } from '../agents/draft.js';
  * library, the paid services). Nothing is rated, sized or priced by us.
  */
 
-export type Shelf = 'agents' | 'apps' | 'services' | 'models' | 'lob' | 'windows' | 'skills' | 'looks' | 'drivers';
-export type Page = 'discover' | Shelf | 'installed' | 'updates' | 'publish';
-export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
+export type Shelf = 'agents' | 'premium' | 'apps' | 'services' | 'models' | 'lob' | 'skills' | 'looks' | 'drivers';
+/** Robotics is a look across the shelves, not a shelf: an agent for robots is still an agent. */
+export type Page = 'discover' | Shelf | 'robotics' | 'shelf' | 'installed' | 'updates' | 'publish';
+export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'art'; src: string } | { k: 'letter'; name: string; tone: number };
 export type Touch = readonly ['yes' | 'ask' | 'no', string];
 
 export interface Listing {
@@ -46,22 +49,26 @@ export interface Listing {
   model?: LocalModel;
   pack?: Pack;
   wall?: string;
+  premium?: Premium;
+  /** For people who build and run robots. */
+  robots?: boolean;
 }
 
 const book = 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM8 7h7';
 export const SHELVES: Record<Shelf, { name: string; icon: string; line: string }> = {
   agents: { name: 'Agents', icon: 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0', line: 'Agents that do the work. Each one shows what it can touch before you make it' },
+  premium: { name: 'Premium', icon: 'M6 3h12l4 6-10 12L2 9zM2 9h20M8.5 9L12 21l3.5-12L12 3z', line: 'Written in Astac by Lobstack. Each one is checked and tested, and can do what its page says and nothing else' },
   apps: { name: 'Apps', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', line: 'For your agents. You choose which agent uses which app' },
   services: { name: 'Services', icon: 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5M16 13.5h.01', line: 'Things agents can pay for by the call. You see the price before anyone pays' },
   models: { name: 'Models', icon: 'M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7', line: 'Free ones run on this computer and never send your work anywhere. Cloud ones use a plan you have' },
   lob: { name: 'Packages', icon: 'M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14', line: 'Building blocks for code. A package can never touch more than the project it goes in' },
-  windows: { name: 'Windows Apps', icon: 'M4 5.5l7-1v7H4zM13 4.2l7-1v8.3h-7zM4 13h7v7l-7-1zM13 13h7v8l-7-1z', line: 'What opens here, and what to use when it doesn’t' },
   skills: { name: 'Knowledge', icon: book, line: 'Playbooks agents can follow, and your own ways of working' },
-  looks: { name: 'Looks', icon: 'M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4zM7.5 12.5h.01M10 8h.01M14.5 8h.01', line: 'Wallpapers for your desktop' },
+  looks: { name: 'Customize', icon: 'M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4zM7.5 12.5h.01M10 8h.01M14.5 8h.01', line: 'Make LobstackOS look like yours' },
   drivers: { name: 'Hardware', icon: 'M6 7h12v10H6zM9 3v4M15 3v4M9 17v4M15 17v4M3 10h3M3 14h3M18 10h3M18 14h3', line: 'Drivers for graphics cards, printers and other devices' },
 };
-export const MAIN: readonly Shelf[] = ['agents', 'apps', 'services', 'models', 'lob', 'windows'];
-export const MORE: readonly Shelf[] = ['skills', 'looks', 'drivers'];
+export const ROBOTICS = { name: 'Robotics', icon: 'M5 21h8M9 21v-5M9 16a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM10.5 11.5L15 5M15 5a2 2 0 1 0 0-.01M16.8 5.8L20 9M20 9l-2 2M20 9l1.5 2.5', line: 'Agents, playbooks and code for people who build and run robots' };
+export const MAIN: ReadonlyArray<Shelf | 'robotics'> = ['agents', 'premium', 'robotics', 'apps', 'models', 'looks', 'lob'];
+export const MORE: readonly Shelf[] = ['services', 'skills', 'drivers'];
 
 const low1 = (s: string): string => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
@@ -140,6 +147,7 @@ function skillListing(s: SkillItem, skills: readonly Skill[], updates: readonly 
     ours: s.category !== 'yours',
     have: s.skillId !== null,
     update: updates.some((u) => u.skillId === s.skillId),
+    ...(/^robot-/.test(s.key) ? { robots: true } : {}),
     touch: [
       ['yes', 'Be read by agents you give it to'],
       ['no', 'Do anything itself. It’s written instructions'],
@@ -172,6 +180,58 @@ const agentListing = (t: BotTemplate, mine: ReadonlySet<string>): Listing => ({
   have: mine.has(t.id),
   touch: draftTouch(t),
   template: t,
+  ...(t.id === 'robot-keeper' ? { robots: true } : {}),
+});
+
+/* ---- premium ---- */
+
+/** What a premium package says about itself. The program isn't here: lobstack.ai has it (server/src/storeAstac.ts). */
+export interface Premium {
+  id: string;
+  version: string;
+  name: string;
+  art: string;
+  sub: string;
+  line: string;
+  about: string;
+  needs: string[];
+  doesnt: string;
+  settings: Array<{ id: string; ask: string; kind: string; default: string; min?: number; max?: number }>;
+  tests: number;
+  library?: boolean;
+  recipes?: number;
+  chapters?: number;
+  can: string[];
+  asksFirst: string[];
+  sites: string[];
+  limit: string | null;
+  runs: string | null;
+  apps: string[];
+}
+const up1 = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+export const PREMIUM = premium as readonly Premium[];
+const premiumListing = (x: Premium, programs: ReadonlySet<string>): Listing => ({
+  id: `premium:${x.id}`,
+  shelf: 'premium',
+  sub: x.sub,
+  name: x.name,
+  line: x.line,
+  about: x.about,
+  kind: x.library ? 'Parts for your programs' : x.recipes ? 'Agent, cookbook and skillbook' : 'Agent in Astac',
+  mark: { k: 'art', src: `/store/${x.art}.webp` },
+  maker: null,
+  ours: true,
+  have: programs.has(x.name.replace(/\W/g, '')),
+  touch: [
+    ...x.can.map((c) => ['yes', up1(c)] as const),
+    ...x.apps.map((a) => ['yes', `Use an app called ${a}`] as const),
+    ...x.sites.map((s) => ['yes', s === 'example.com' ? 'Open the one website you give it' : `Open ${s}`] as const),
+    ...(x.library ? [['yes', 'What the program you use it in can already do'] as const] : []),
+    ...x.asksFirst.map((c) => ['ask', up1(c)] as const),
+    ['no', x.doesnt],
+  ],
+  premium: x,
+  ...(x.sub === 'Robotics' ? { robots: true } : {}),
 });
 
 /* ---- models ---- */
@@ -235,9 +295,11 @@ export interface Pack {
   from: string;
   /** Go's full name for it. */
   path?: string;
+  /** How it is used, when that isn't its own name. */
+  use?: string;
 }
 export const LANG_BRAND: Record<Language, string> = { Python: 'python', TypeScript: 'typescript', Rust: 'rust', Go: 'go' };
-const pk = (name: string, lang: Language, version: string, line: string, path?: string): Listing => ({
+const pk = (name: string, lang: Language, version: string, line: string, more: { path?: string; use?: string; robots?: true } = {}): Listing => ({
   id: `pkg:${name}`,
   shelf: 'lob',
   sub: lang,
@@ -253,7 +315,8 @@ const pk = (name: string, lang: Language, version: string, line: string, path?: 
     ['yes', 'What your project can already use'],
     ['no', 'Anything outside that project'],
   ],
-  pack: { lang, version, from: FROM[lang], ...(path ? { path } : {}) },
+  pack: { lang, version, from: FROM[lang], ...(more.path ? { path: more.path } : {}), ...(more.use ? { use: more.use } : {}) },
+  ...(more.robots ? { robots: true } : {}),
 });
 const FROM: Record<Language, string> = { Python: 'pypi.org', TypeScript: 'npmjs.com', Rust: 'crates.io', Go: 'pkg.go.dev' };
 export const PACKS: readonly Listing[] = [
@@ -271,14 +334,25 @@ export const PACKS: readonly Listing[] = [
   pk('tokio', 'Rust', '1.55.0', 'Do many things at once'),
   pk('reqwest', 'Rust', '0.13.5', 'Ask websites and services for data'),
   pk('rusqlite', 'Rust', '0.44.0', 'Use a SQLite database'),
-  pk('cobra', 'Go', '1.10.2', 'Build commands for the terminal', 'github.com/spf13/cobra'),
-  pk('gin', 'Go', '1.12.0', 'A fast web server', 'github.com/gin-gonic/gin'),
-  pk('pgx', 'Go', '5.14.0', 'Talk to a PostgreSQL database', 'github.com/jackc/pgx/v5'),
+  pk('cobra', 'Go', '1.10.2', 'Build commands for the terminal', { path: 'github.com/spf13/cobra' }),
+  pk('gin', 'Go', '1.12.0', 'A fast web server', { path: 'github.com/gin-gonic/gin' }),
+  pk('pgx', 'Go', '5.14.0', 'Talk to a PostgreSQL database', { path: 'github.com/jackc/pgx/v5' }),
+  pk('lerobot', 'Python', '0.7.1', 'Teach real robots from examples', { robots: true }),
+  pk('mujoco', 'Python', '4.2.0', 'Try a robot in a physics simulator first', { robots: true }),
+  pk('gymnasium', 'Python', '1.4.0', 'Worlds for training and testing robots', { robots: true }),
+  pk('rerun-sdk', 'Python', '0.47.0', 'See what a robot saw, on a timeline', { use: 'import rerun as rr', robots: true }),
+  pk('roslibpy', 'Python', '2.1.0', 'Talk to ROS from any computer', { robots: true }),
+  pk('opencv-python', 'Python', '5.1.0.95', 'Find things in pictures and video', { use: 'import cv2', robots: true }),
+  pk('pyserial', 'Python', '3.5', 'Talk to boards over a cable', { use: 'import serial', robots: true }),
+  pk('roslib', 'TypeScript', '2.1.0', 'Talk to ROS from a web page', { use: 'import * as ROSLIB from "roslib"', robots: true }),
+  pk('r2r', 'Rust', '0.9.7', 'Write ROS 2 nodes in Rust', { robots: true }),
+  pk('serialport', 'Rust', '4.10.1', 'Talk to boards over a cable', { robots: true }),
 ];
 /** The file a language keeps its packages in, and how one is used. */
 export const PACK_FILE: Record<Language, string> = { Python: 'requirements.txt', TypeScript: 'package.json', Rust: 'Cargo.toml', Go: 'go.mod' };
 export const useLine = (l: Listing): string => {
-  const { lang, path } = l.pack!;
+  const { lang, path, use } = l.pack!;
+  if (use) return use;
   if (lang === 'Python') return `import ${l.name}`;
   if (lang === 'TypeScript') return l.name === 'zod' ? 'import { z } from "zod"' : `import ${l.name === 'date-fns' ? '{ format }' : l.name} from "${l.name}"`;
   return lang === 'Rust' ? `use ${l.name}::*;` : `import "${path}"`;
@@ -351,12 +425,15 @@ export interface World {
   detect: LocalDetectView | null;
   services: readonly PaidService[];
   approved: readonly ApprovedPayee[];
-  walls: ReadonlyArray<readonly [string, string]>;
+  walls: readonly WallInfo[];
+  /** Names of the Astac programs that are agents here. */
+  programs: ReadonlySet<string>;
 }
 export function listings(w: World): Listing[] {
   const own = (w.detect?.ollama.models ?? []).filter((m) => !LOCAL.some((l) => sameTag(l.tag, m)));
   return [
     ...BOT_TEMPLATES.map((t) => agentListing(t, w.made)),
+    ...PREMIUM.map((x) => premiumListing(x, w.programs)),
     ...TEAM_TEMPLATES.map(
       (t): Listing => ({
         id: `team:${t.id}`,
@@ -404,20 +481,21 @@ export function listings(w: World): Listing[] {
     ...PACKS,
     ...skillItems(w.library, w.skills).map((s) => skillListing(s, w.skills, w.updates)),
     ...w.walls.map(
-      ([id, name]): Listing => ({
-        id: `look:${id}`,
+      (x): Listing => ({
+        id: `look:${x.id}`,
         shelf: 'looks',
-        sub: 'Wallpapers',
-        name,
-        line: id === 'dusk' ? 'Evening over the hills' : id === 'graphite' ? 'Plain and quiet' : 'Silk ribbons in light and dark',
-        about: 'A wallpaper drawn for LobstackOS. It follows light and dark by itself',
-        kind: 'Wallpaper',
-        mark: { k: 'wall', wall: id },
+        sub: x.set,
+        name: x.name,
+        line: x.line,
+        about: `${x.line}. ${x.set === 'Live' ? 'It’s drawn as you watch, stops while its window is hidden, and holds still with motion turned off' : x.ink ? 'Made for LobstackOS. Names on your desktop turn light or dark to suit it' : 'Made for LobstackOS. It follows light and dark by itself'}`,
+        kind: x.set === 'Live' ? 'Live wallpaper' : 'Wallpaper',
+        mark: { k: 'wall', wall: x.id },
         maker: null,
         ours: true,
         have: true,
         touch: [['no', 'Anything. It’s a picture']],
-        wall: id,
+        wall: x.id,
+        ...(x.set === 'Robotics' ? { robots: true } : {}),
       }),
     ),
   ];
@@ -429,7 +507,7 @@ export function find(all: readonly Listing[], typed: string): Listing[] {
   const words = q.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const hit = (l: Listing): boolean => {
-    const hay = `${l.name} ${l.line} ${l.about} ${l.sub} ${l.kind} ${l.maker ?? 'Lobstack'} ${SHELVES[l.shelf].name}`.toLowerCase();
+    const hay = `${l.name} ${l.line} ${l.about} ${l.sub} ${l.kind} ${l.maker ?? 'Lobstack'} ${SHELVES[l.shelf].name}${l.robots ? ' robotics robots ros' : ''}${l.wall ? ' wallpaper theme look' : ''}`.toLowerCase();
     return words.every((w) => hay.includes(w)) || (l.app ? matchesSearch(l.app, q) : l.skill ? matchesSearch(l.skill, q) : false);
   };
   const rank = (l: Listing): number => (l.name.toLowerCase().startsWith(q) ? 0 : l.name.toLowerCase().includes(q) ? 1 : 2);

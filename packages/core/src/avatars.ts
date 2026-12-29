@@ -96,6 +96,7 @@ const TEMPLATE_TIPS: Readonly<Record<string, LobTipId>> = {
   research: 'bolt',
   'reply-drafter': 'sphere',
   'bug-fixer': 'cube',
+  'robot-keeper': 'ring',
   chaser: 'ring',
 };
 

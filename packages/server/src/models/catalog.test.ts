@@ -17,6 +17,21 @@ const none = (): boolean => false;
 const m = (id: string, canonical: string, more: object = {}) => ({ id, name: id, canonical_model_id: canonical, tool_call: true, modalities: { input: ['text'], output: ['text'] }, cost: { input: 1, output: 2 }, limit: { context: 1000 }, release_date: '2026-01-01', ...more });
 
 describe('the catalog that comes with the app', () => {
+  it('never calls a subscription free', () => {
+    const c = readCatalog(
+      {
+        plan: { name: 'A Plan', models: { a: m('a', 'x/a', { cost: { input: 0, output: 0 } }), b: m('b', 'x/b', { cost: { input: 0, output: 0 } }) } },
+        shop: { name: 'A Shop', models: { a: m('a', 'x/a'), c: m('c', 'x/c', { cost: { input: 0, output: 0 } }) } },
+      },
+      null,
+      {},
+    )!;
+    const at = (id: string, seller: string): unknown => c.models.find((x) => x.id === id)!.at.find(([s]) => s === seller)!.slice(2);
+    expect(at('x/a', 'plan')).toEqual([null, null]);
+    expect(at('x/b', 'plan')).toEqual([null, null]);
+    expect(at('x/c', 'shop')).toEqual([0, 0]);
+    expect(shippedCatalog().models.find((x) => x.id.startsWith('anthropic/claude-opus'))!.at.some(([, , i, o]) => i === 0 && o === 0)).toBe(false);
+  });
   it('has every maker and seller, and more than a thousand models', () => {
     const c = shippedCatalog();
     expect(c.models.length).toBeGreaterThan(1200);

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ApprovedPayee, LocalDetectView, LocalPull, PaidService, SkillLibraryEntry, SkillUpdate } from '@harness/core';
+import { astacProgram, type ApprovedPayee, type LocalDetectView, type LocalPull, type PaidService, type SkillLibraryEntry, type SkillUpdate } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { templateFor } from '../../../lib/appsCatalog.js';
 import { useModels } from '../../models.js';
-import { WALLS } from '../../wallpaper.js';
+import { GALLERY } from '../../wallpaper.js';
 import { CODERS, listings, LOCAL, type Listing } from './listings.js';
 
 /** What the Store has to know about this computer. Each part is read when its shelf is first opened, and says so until then. */
@@ -103,9 +103,10 @@ export function useHere(): Here {
 
   const made = useMemo(() => new Set(state.bots.filter((b) => !b.archived).flatMap((b) => templateFor(b)?.id ?? [])), [state.bots]);
   const coders = useMemo(() => new Set<string>(CODERS.map((c) => c.plan).filter((id) => models?.plans.some((x) => x.id === id && x.on))), [models]);
+  const programs = useMemo(() => new Set(state.bots.filter((b) => !b.archived).flatMap((b) => astacProgram(b.runtime) ?? [])), [state.bots]);
   const all = useMemo(
-    () => listings({ catalog: state.catalog, connectors: state.connectors, library: library ?? [], skills: state.skills, updates, made, coders, detect, services: services ?? [], approved, walls: WALLS }),
-    [state.catalog, state.connectors, library, state.skills, updates, made, coders, detect, services, approved],
+    () => listings({ catalog: state.catalog, connectors: state.connectors, library: library ?? [], skills: state.skills, updates, made, coders, detect, services: services ?? [], approved, walls: GALLERY, programs }),
+    [state.catalog, state.connectors, library, state.skills, updates, made, coders, detect, services, approved, programs],
   );
   return { all, library, updates, detect, pulls, sizes, services, servicesOff, approved, readUpdates, readLocal, setPulls, setApproved, askServices, weigh };
 }

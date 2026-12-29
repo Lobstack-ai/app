@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CATALOG_GROUPS, type Id } from '@harness/core';
+import { astacProgram, CATALOG_GROUPS, type Id } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { goApp } from '../goApp.js';
+import { useShelf } from '../custom/shelf.js';
 import { startPlan } from '../models.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Nav, Side } from '../parts.js';
@@ -9,11 +10,15 @@ import { setWall, useWall } from '../wallpaper.js';
 import { openNewAgent } from './agents/newAgentAt.js';
 import { useHere } from './store/here.js';
 import { ItemPage } from './store/ItemPage.js';
-import { CODERS, find, fits, hasModel, MAIN, MORE, SHELVES, type Listing, type Page, type Shelf } from './store/listings.js';
+import { CatalogItem, FIRST, lookFor } from './store/Catalog.js';
+import { CODERS, find, fits, hasModel, MAIN, MORE, ROBOTICS, SHELVES, type Listing, type Page, type Shelf } from './store/listings.js';
+import { GetPremium, PremiumShelf } from './store/Premium.js';
+import { Robotics } from './store/Robotics.js';
+import { useQuestGo, YourShelf } from './store/YourShelf.js';
 import type { Act } from './store/parts.js';
 import { useRatings } from './store/Ratings.js';
 import { AddPack, ApproveService, ConnectApp, GetModel, RemoveIt, ReportIt } from './store/Sheets.js';
-import { Discover, Found, Hardware, Installed, Knowledge, Looks, Models, OwnPage, Packages, Publish, Services, ShelfPage, TelegramPage, WindowsApps } from './store/Shelves.js';
+import { Customize, Discover, Found, Hardware, Installed, Knowledge, Models, OwnPage, Packages, Publish, Services, ShelfPage, TelegramPage } from './store/Shelves.js';
 import { Updates } from './store/Updates.js';
 
 /** Store: everything new comes from here, and everything you have is kept here. */
@@ -37,6 +42,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   const actions = useActions();
   const store = actions.store;
   const wall = useWall();
+  const earned = useShelf();
   const here = useHere();
   useRatings();
   const [at, setAt] = useState<At>(START);
@@ -57,7 +63,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
     setAt(trail.at(-1) ?? START);
     setTrail((t) => t.slice(0, -1));
   };
-  const open = (id: string): void => go(id.startsWith('page:') ? { page: id.slice(5) as Page } : { page: here.all.find((l) => l.id === id)?.shelf ?? at.page, id });
+  const open = (id: string): void => go(id.startsWith('cat:') ? { page: 'models', id } : id.startsWith('page:') ? { page: id.slice(5) as Page } : { page: here.all.find((l) => l.id === id)?.shelf ?? at.page, id });
 
   /* Asked for from somewhere else: an agent's page, a conversation's setup card, Settings. */
   const asked = state.apps;
@@ -79,7 +85,10 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
     } else if (page?.kind === 'connected') go({ page: 'installed' });
     else if (page?.kind === 'paste') go({ page: 'own' });
     else if (page?.kind === 'telegram') go({ page: 'telegram' });
-    else if (item) go({ page: (shelf as Page) ?? 'apps', id: item });
+    else if (item?.startsWith('find:')) {
+      lookFor({ q: item.slice(5) });
+      go({ page: 'models', sub: 'Every Model' });
+    } else if (item) go({ page: (shelf as Page) ?? 'apps', id: item });
     else if (shelf) go({ page: shelf as Page });
     else if (query) go({ q: query });
     else if (filter === 'skills') go({ page: 'skills' });
@@ -130,6 +139,10 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       return room && !room.ok ? { label: 'Won’t Fit', title: `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb} GB` } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
     }
     if (x.pack) return { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
+    if (x.premium) {
+      const bot = x.have ? state.bots.find((b) => !b.archived && astacProgram(b.runtime) === x.premium!.name.replace(/\W/g, '')) : undefined;
+      return bot ? { label: 'Open', run: () => actions.setView({ kind: 'agent', botId: bot.id }) } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
+    }
     if (x.wall) return wall === x.wall ? { label: 'On Your Desktop', done: true } : { label: 'Use It', run: () => setWall(x.wall as Parameters<typeof setWall>[0]) };
     return see();
   };
@@ -137,8 +150,20 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   const installed = useMemo(() => here.all.filter((x) => (x.app || x.skill || x.model || x.service) && x.have), [here.all]);
   const shelf = (s: Shelf): Listing[] => here.all.filter((x) => x.shelf === s);
   const shared = { act, onOpen: open, here };
+  const quest = useQuestGo((page, s) => go({ page, ...(s ? { sub: s } : {}) }));
   const body = ((): JSX.Element => {
     if (at.q.trim()) return <Found q={at.q.trim()} found={find(here.all, at.q)} {...shared} />;
+    if (at.id?.startsWith('cat:'))
+      return (
+        <CatalogItem
+          key={at.id}
+          id={at.id.slice(4)}
+          onSeller={(seller) => {
+            lookFor({ ...FIRST, seller });
+            go({ page: 'models', sub: 'Every Model' });
+          }}
+        />
+      );
     if (at.id) {
       if (!l)
         return ready ? (
@@ -149,7 +174,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
         ) : (
           <p className={p('muted')}>Reading the Store…</p>
         );
-      const like = here.all.filter((x) => x.id !== l.id && x.shelf === l.shelf && !x.cannot && (l.shelf === 'agents' || x.sub === l.sub)).slice(0, 4);
+      const like = here.all.filter((x) => x.id !== l.id && x.shelf === l.shelf && !x.cannot && (l.shelf === 'agents' || l.shelf === 'premium' || x.sub === l.sub)).slice(0, 4);
       return (
         <ItemPage
           key={l.id}
@@ -180,12 +205,26 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
         return <Models all={shelf('models')} {...sub} {...shared} />;
       case 'lob':
         return <Packages all={shelf('lob')} {...sub} {...shared} />;
-      case 'windows':
-        return <WindowsApps onOpen={(kind) => open(`app:${kind}`)} has={(kind) => here.all.some((x) => x.id === `app:${kind}`)} />;
+      case 'premium':
+        return <PremiumShelf all={shelf('premium')} {...sub} act={act} onOpen={open} />;
+      case 'robotics':
+        return (
+          <Robotics
+            all={here.all}
+            act={act}
+            onOpen={open}
+            onModels={() => {
+              lookFor({ only: ['sees', 'tools'] });
+              go({ page: 'models', sub: 'Every Model' });
+            }}
+          />
+        );
+      case 'shelf':
+        return <YourShelf onGo={quest} />;
       case 'skills':
         return <Knowledge all={shelf('skills')} {...sub} {...shared} onOwn={() => go({ page: 'own' })} />;
       case 'looks':
-        return <Looks all={shelf('looks')} {...shared} />;
+        return <Customize {...sub} onShelf={() => go({ page: 'shelf' })} />;
       case 'drivers':
         return <Hardware detect={here.detect} />;
       case 'installed':
@@ -199,7 +238,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       case 'telegram':
         return <TelegramPage onApp={() => open('app:telegram')} has={here.all.some((x) => x.id === 'app:telegram')} />;
       default:
-        return ready ? <Discover {...shared} go={(page, id) => go({ page, ...(id ? { id } : {}) })} /> : <p className={p('muted')}>Reading the Store…</p>;
+        return ready ? <Discover {...shared} go={(page, s) => go({ page, ...(s ? { sub: s } : {}) })} /> : <p className={p('muted')}>Reading the Store…</p>;
     }
   })();
 
@@ -218,13 +257,14 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
     <div className={p('wfull row stwrap')}>
       <Side label="Store" className="st-side">
         {row('discover', 'Discover', SPARK)}
-        {MAIN.map((s) => row(s, SHELVES[s].name, SHELVES[s].icon))}
+        {MAIN.map((s) => (s === 'robotics' ? row(s, ROBOTICS.name, ROBOTICS.icon) : row(s, SHELVES[s].name, SHELVES[s].icon)))}
         <button type="button" className={p('nav st-moreb')} aria-expanded={more} onClick={() => setMore(!more)}>
           <G i="chevd2" s={16} />
           <span className={p('grow')}>{more ? 'Less' : 'More'}</span>
         </button>
         {more ? MORE.map((s) => row(s, SHELVES[s].name, SHELVES[s].icon)) : null}
         <div className={p('lsec')}>Yours</div>
+        {row('shelf', 'Your Shelf', 'M4 5v14M20 5v14M4 11h16M4 18h16M8 11V6h3v5M14 11V8h3v3', earned.length > 0 ? <small className={p('muted num')}>{earned.length}</small> : null)}
         {row('installed', 'Installed', 'M5 12l5 5L20 7', installed.length > 0 ? <small className={p('muted num')}>{installed.length}</small> : null)}
         {row('updates', 'Updates', REFRESH, here.updates.length > 0 ? <span className={p('st-badge num')}>{here.updates.length}</span> : null)}
         <div className={p('grow')} />
@@ -273,6 +313,8 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
                 go({ page: 'apps', id: about.id, connectorId });
               }}
             />
+          ) : about.premium ? (
+            <GetPremium key={about.id} l={about} onClose={close} />
           ) : about.service ? (
             <ApproveService l={about} here={here} onClose={close} />
           ) : about.model ? (

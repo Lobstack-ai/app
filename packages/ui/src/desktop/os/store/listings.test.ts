@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectorCatalogEntry, LocalDetectView, PaidService } from '@harness/core';
-import { appTouch, find, fits, listings, locked, PACKS, serviceListing, withPack, type World } from './listings.js';
+import { skillLibrary } from '@harness/core';
+import { appTouch, find, fits, listings, locked, PACKS, PREMIUM, serviceListing, withPack, type World } from './listings.js';
 
 const detect = (models: string[], ramMb = 65536): LocalDetectView => ({ hardware: { platform: 'linux', arch: 'x64', ramMb, gpus: [], vulkan: true, rocm: false, backend: 'vulkan', alternatives: [], reason: '' }, ollama: { running: true, url: '', version: '1', models } });
-const world = (over: Partial<World> = {}): World => ({ catalog: [], connectors: [], library: [], skills: [], updates: [], made: new Set(), coders: new Set(), detect: null, services: [], approved: [], walls: [['sea', 'Drift, Sea']], ...over });
+const world = (over: Partial<World> = {}): World => ({ catalog: [], connectors: [], library: [], skills: [], updates: [], made: new Set(), coders: new Set(), detect: null, services: [], approved: [], walls: [{ id: 'sea', name: 'Drift, Sea', set: 'Drift', line: 'Silk ribbons' }], programs: new Set(), ...over });
 const entry = (over: Partial<ConnectorCatalogEntry>): ConnectorCatalogEntry => ({ kind: 'x', label: 'X', blurb: 'Reads X.', transport: 'http', fields: [], sampleTools: [], category: 'productivity', auth: 'signin', status: 'available', examples: [], ...over }) as unknown as ConnectorCatalogEntry;
 const pack = (name: string) => PACKS.find((p) => p.name === name)!;
 
@@ -17,6 +18,20 @@ describe('what the Store lists', () => {
     expect(all.find((l) => l.id === 'model:gemma4:12b')!.have).toBe(true);
     expect(all.find((l) => l.id === 'model:mine:latest')).toMatchObject({ name: 'mine', have: true });
     expect(all.find((l) => l.id === 'model:gpt-oss:120b')!.have).toBe(false);
+  });
+  it('says what a premium program can do, and holds none of it', () => {
+    const all = listings(world({ programs: new Set(['FrontDesk']) }));
+    const p = all.filter((l) => l.premium);
+    expect(p.length).toBeGreaterThanOrEqual(8);
+    expect(p.find((l) => l.id === 'premium:front-desk')!.have).toBe(true);
+    expect(p.find((l) => l.id === 'premium:engineer')!.have).toBe(false);
+    for (const l of p) expect(l.touch.some(([k]) => k === 'no'), l.id).toBe(true);
+    /* This repository is public, and the programs are not. */
+    expect(JSON.stringify(PREMIUM)).not.toMatch(/\bagent [A-Z]\w* \{|\bfn \w+\(|\{\{/);
+  });
+  it('finds what is for robots on every shelf', () => {
+    const shelves = new Set(find(listings(world({ library: skillLibrary([]) })), 'robotics').map((l) => l.shelf));
+    expect([...shelves]).toEqual(expect.arrayContaining(['agents', 'premium', 'lob', 'skills']));
   });
   it('finds by any word, best name first', () => {
     const all = listings(world());

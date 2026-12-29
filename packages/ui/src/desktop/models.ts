@@ -44,7 +44,7 @@ export function useModels(): ModelsView | null {
   return now;
 }
 
-type Changes = Extract<MethodName, 'models.set' | 'models.order' | 'models.refresh' | 'models.runOn' | 'plan.finish' | 'plan.key' | 'plan.logout'>;
+type Changes = Extract<MethodName, 'models.set' | 'models.order' | 'models.refresh' | 'models.runOn' | 'models.sellerKey' | 'plan.finish' | 'plan.key' | 'plan.logout'>;
 /** Change something and show what it is now. False, with the reason said, when it didn't work. */
 export async function changeModels<M extends Changes>(actions: Actions, method: M, params: MethodParams[M]): Promise<boolean> {
   try {
@@ -61,7 +61,7 @@ export function modelOf(v: ModelsView, id: string): ModelChoice {
   const found = v.models.find((m) => m.id === id) ?? remembered.get(id);
   if (found) return found;
   const [kind = '', rest = id] = id.includes(':') ? [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)] : ['', id];
-  const maker = kind === 'local' ? 'local' : kind === 'or' ? 'openrouter' : kind === 'pick' ? rest.split('/')[0]! : 'lobstack';
+  const maker = kind === 'local' ? 'local' : kind === 'or' ? 'openrouter' : kind === 'pick' || kind === 'sell' ? rest.split('/')[0]! : 'lobstack';
   return { id, name: rest.split('/').at(-1) || 'A model', maker, note: 'Not on the list any more', tag: null, inUsd: null, outUsd: null, ctx: null, pays: null };
 }
 /** What OpenRouter's search found, so a model picked there keeps its name. */

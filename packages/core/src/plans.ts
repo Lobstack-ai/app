@@ -64,7 +64,8 @@ export interface ModelChoice {
 /* ---- the whole catalog (models.dev) ---- */
 
 export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'open' | 'free' | 'makes';
-export type CatalogSort = 'new' | 'cheap' | 'long' | 'sold';
+/** `top`: sold by many, and not old. */
+export type CatalogSort = 'top' | 'new' | 'cheap' | 'long' | 'sold';
 
 /** One model, however many sell it. */
 export interface CatalogModel {

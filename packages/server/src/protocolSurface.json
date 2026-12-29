@@ -1,5 +1,5 @@
 {
-  "version": 24,
+  "version": 25,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -286,10 +286,13 @@
     "message.send",
     "metrics.agent",
     "metrics.workspace",
+    "models.catalog",
+    "models.offers",
     "models.order",
     "models.refresh",
     "models.runOn",
     "models.search",
+    "models.sellerKey",
     "models.set",
     "models.view",
     "money.approve",
@@ -470,6 +473,7 @@
     "space.reopen",
     "space.save",
     "spend.summary",
+    "store.astac",
     "store.myRating",
     "store.rate",
     "store.ratings",

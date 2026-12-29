@@ -9,6 +9,8 @@ import { AppAgents, AppTools, Connection } from './AppPart.js';
 import { fits, gb, locked, SHELVES, skillText, useLine, type Listing } from './listings.js';
 import { ActButton, Blk, Card, Face, Sec, type Act } from './parts.js';
 import { canRate, RateIt, useStars } from './Ratings.js';
+import { WallThumb } from '../../Wall.js';
+import { PremiumWords } from './Premium.js';
 import { SkillAgents, SkillVersions, SkillWords } from './SkillPart.js';
 import type { Here } from './here.js';
 
@@ -78,11 +80,11 @@ export function ItemPage({
   };
   const strip = [
     stars ? cell(stars.count === 1 ? '1 rating' : `${stars.count.toLocaleString()} ratings`, <span className={p('num')}>{stars.average.toFixed(1)}</span>, 'out of 5', 'rate') : null,
-    l.model ? cell('Download', size ? gb(size) : 'Not known', 'free') : l.pack ? cell('Language', l.pack.lang, l.pack.from) : l.service ? cell('Price', l.kind.replace(' a call', ''), 'a call') : cell('Kind', l.kind.split(' · ')[0], l.shelf === 'agents' ? 'yours to change' : entry?.transport === 'http' ? 'through its own server' : 'on this computer'),
+    l.model ? cell('Download', size ? gb(size) : 'Not known', 'free') : l.pack ? cell('Language', l.pack.lang, l.pack.from) : l.service ? cell('Price', l.kind.replace(' a call', ''), 'a call') : l.premium ? cell('Tests', <span className={p('num')}>{l.premium.tests}</span>, 'of its own') : cell('Kind', l.kind.split(' · ')[0], l.shelf === 'agents' ? 'yours to change' : entry?.transport === 'http' ? 'through its own server' : 'on this computer'),
     l.ours ? cell('Check', 'Lobstack', l.shelf === 'apps' ? 'made the connection' : 'made by us') : cell('Comes from', l.maker ?? 'You', l.model ? 'in Ollama’s library' : l.pack ? 'its own registry' : l.service ? 'not Lobstack' : 'its own maker'),
     cell('Asks first', <span className={p('num')}>{asks}</span>, asks === 1 ? 'thing' : 'things', 'touch'),
     cell('Category', l.sub, SHELVES[l.shelf].name),
-    l.model ? cell('This computer', room?.words ?? 'Not known', room ? (room.tight ? 'little room left' : room.ok ? 'room to spare' : `needs ${room.needGb} GB`) : 'until it’s weighed') : l.pack ? cell('Version', <span className={p('num')}>{l.pack.version}</span>, 'pinned') : l.app ? cell('Log-in', !entry || !locked(entry) ? 'None' : entry.auth === 'signin' ? 'Yours' : 'A key', !entry || !locked(entry) ? 'not needed' : 'agents never see it') : l.team ? cell('Agents', <span className={p('num')}>{l.kind.replace(/\D+/g, '')}</span>, 'working together') : null,
+    l.model ? cell('This computer', room?.words ?? 'Not known', room ? (room.tight ? 'little room left' : room.ok ? 'room to spare' : `needs ${room.needGb} GB`) : 'until it’s weighed') : l.pack ? cell('Version', <span className={p('num')}>{l.pack.version}</span>, 'pinned') : l.premium ? cell('Comes with', 'Team', 'for every computer in it') : l.app ? cell('Log-in', !entry || !locked(entry) ? 'None' : entry.auth === 'signin' ? 'Yours' : 'A key', !entry || !locked(entry) ? 'not needed' : 'agents never see it') : l.team ? cell('Agents', <span className={p('num')}>{l.kind.replace(/\D+/g, '')}</span>, 'working together') : null,
   ];
 
   const warn = l.cannot ?? (connector?.status === 'error' ? `${l.name} isn’t working. ${connector.statusMessage?.split('\n')[0] ?? 'Its log-in may have run out'}` : l.update ? 'New words are ready for it. They wait for your yes' : room && !room.ok ? `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb}` : room?.tight ? 'Fits on this computer, but leaves little memory for anything else' : null);
@@ -180,6 +182,12 @@ export function ItemPage({
         </Blk>
       ) : null}
       <About text={l.about} />
+      {l.premium ? <PremiumWords x={l.premium} onAgain={l.have ? onAnother : null} /> : null}
+      {l.wall ? (
+        <div className="os-wbig">
+          <WallThumb wall={l.wall} />
+        </div>
+      ) : null}
       {connector ? <AppAgents key={connector.id} connector={connector} name={l.name} /> : null}
       {connector ? <Connection key={`c${connector.id}`} connector={connector} entry={entry} onPick={onConnector} onAnother={entry && !l.app!.soon ? onAnother : null} /> : null}
       {l.app ? <AppTools key={`t${connector?.id ?? ''}`} connector={connector} entry={entry} /> : null}
@@ -224,10 +232,10 @@ export function ItemPage({
             [
               ['Provider', l.app ? `Lobstack, for ${l.name}` : l.ours ? 'Lobstack' : (l.maker ?? 'You')],
               ['Category', `${SHELVES[l.shelf].name} · ${l.sub}`],
-              ['Runs on', l.model || l.shelf === 'agents' ? 'This computer' : entry?.transport === 'http' && entry.url && URL.canParse(entry.url) ? new URL(entry.url).host : l.service ? l.service.host : 'This computer'],
-              ['Price', l.service ? l.service.prices.join(' or ') || 'By the call' : l.id.startsWith('coder:') ? 'Your own plan' : l.shelf === 'agents' ? 'Free. It uses the model you pick' : l.app ? 'Free here. The app itself may charge you' : 'Free'],
+              ['Runs on', l.model || l.premium || l.shelf === 'agents' ? 'This computer' : entry?.transport === 'http' && entry.url && URL.canParse(entry.url) ? new URL(entry.url).host : l.service ? l.service.host : 'This computer'],
+              ['Price', l.service ? l.service.prices.join(' or ') || 'By the call' : l.id.startsWith('coder:') ? 'Your own plan' : l.premium ? 'Comes with Team' : l.shelf === 'agents' ? 'Free. It uses the model you pick' : l.app ? 'Free here. The app itself may charge you' : 'Free'],
               l.app ? ['Agents that have it', String(state.bots.filter((b) => !b.archived && connector && b.connectorIds.includes(connector.id)).length)] : null,
-              skill ? ['Version', String(skill.currentVersion ?? 1)] : null,
+              l.premium ? ['Version', l.premium.version] : skill ? ['Version', String(skill.currentVersion ?? 1)] : null,
             ] as Array<[string, string] | null>
           )
             .filter((x) => x !== null)

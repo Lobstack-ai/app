@@ -3,7 +3,8 @@ import { kept } from './kept.js';
 
 /** How this LobstackOS looks and behaves, as chosen in Settings. Each is kept on this computer (kept.ts). */
 
-export type Accent = 'blue' | 'sea' | 'clay' | 'moss' | 'stone';
+/** The design's own five, or one from a hue (custom/colors.ts). */
+export type Accent = 'blue' | 'sea' | 'clay' | 'moss' | 'stone' | 'hue';
 export type Size = 's' | 'm' | 'l';
 
 /** Personalization › Desktop and Dock. */
@@ -19,6 +20,7 @@ export const deskPrefs = kept('harness.desktop.look', {
   dockHide: false,
   dockAgents: true,
   accent: 'blue' as Accent,
+  hue: 300,
 });
 
 /** Where each icon on the desktop was put, by its column and row. */
@@ -78,7 +80,13 @@ export const regionPrefs = kept('harness.region', { region: '', week: 'auto' as 
 export const appPrefs = kept('harness.apps', { web: 'browser' as 'browser' | 'yours', start: ['lobstack'] as AppId[] });
 
 /** Personalization › Theme and Wallpaper › Agent Cursors. */
-export const cursorPrefs = kept('harness.cursors', { show: 'away' as 'away' | 'always' | 'never' });
+export type CursorShape = 'arrow' | 'comet' | 'ring' | 'pixel' | 'spark' | Charm;
+/** What is on your shelf in the Store, each earned once (custom/shelf.ts). An agent can carry one instead of an arrow. */
+export type Charm = 'bell' | 'sphere' | 'plane' | 'planet' | 'brush' | 'arch' | 'cube' | 'arm' | 'crane';
+export const cursorPrefs = kept('harness.cursors', { show: 'away' as 'away' | 'always' | 'never', shape: 'arrow' as CursorShape, size: 'm' as Size, name: true, doing: true, trail: true });
+/** Your own pointer. */
+export type Pointer = 'system' | 'ink' | 'pixel' | 'comet' | 'ring';
+export const pointerPrefs = kept('harness.pointer', { shape: 'system' as Pointer });
 
 /** The theme's own third choice: light by day, dark at night. */
 export const autoTheme = kept('harness.theme.auto', { on: false });
