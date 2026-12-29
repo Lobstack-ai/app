@@ -1,3 +1,4 @@
+import { readable } from '@harness/core';
 import { customSize, PALETTES, SIZES, toolkitHead, type CanvasSize, type Palette } from './toolkit.js';
 
 /**
@@ -131,7 +132,7 @@ export function cleanDesignHtml(input: { html: string; css?: string }, images: I
   const missing = new Set<string>();
   const tooBig = new Set<string>();
   const inline = (raw: string): string => {
-    const name = decodeURIComponent(raw.replace(/^attachment:/i, '').trim());
+    const name = readable(raw.replace(/^attachment:/i, '').trim());
     const img = images(name);
     if (!img || !IMAGE_TYPES.test(img.mediaType)) {
       missing.add(name);

@@ -515,6 +515,7 @@
     "thread.archive",
     "thread.create",
     "thread.dismissSkillHint",
+    "thread.earlier",
     "thread.export",
     "thread.get",
     "thread.list",

@@ -51,6 +51,7 @@ import {
   type WebUnder,
   type WebView,
   type WebVisit,
+  readable,
 } from '@harness/core';
 import type { LaunchTarget } from '@harness/browser/launch';
 import {
@@ -1448,7 +1449,7 @@ export class WebBrowser {
   async fetchTo(id: string, url: string): Promise<void> {
     const { page } = this.tab(id);
     if (!page || !isWeb(url)) throw bad('That can’t be saved');
-    const d: WebDownload = { id: randomUUID().slice(0, 8), name: downloadName(decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download')), from: hostOf(url), state: 'going', got: 0, total: null, path: null, at: new Date().toISOString() };
+    const d: WebDownload = { id: randomUUID().slice(0, 8), name: downloadName(readable(new URL(url).pathname.split('/').pop() || 'download')), from: hostOf(url), state: 'going', got: 0, total: null, path: null, at: new Date().toISOString() };
     this.downloads.unshift(d);
     this.changed();
     const tmp = join(this.opts.dir, `saving-${d.id}`);
@@ -1457,7 +1458,7 @@ export class WebBrowser {
       if (!res.ok()) throw new Error(`HTTP ${res.status()}`);
       const said = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers()['content-disposition'] ?? '')?.[1];
       const type = res.headers()['content-type']?.split(';')[0] ?? '';
-      let name = said ? downloadName(decodeURIComponent(said)) : d.name;
+      let name = said ? downloadName(readable(said)) : d.name;
       const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg', 'text/html': '.html', 'application/pdf': '.pdf' }[type];
       if (!extname(name) && ext) name += ext;
       const body = await res.body();

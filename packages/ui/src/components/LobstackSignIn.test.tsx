@@ -51,7 +51,7 @@ describe('the Log In with Lobstack button', () => {
     expect(html).toContain('Log In with Lobstack');
     expect(html).toContain(WELCOME_LINE);
     // Pricing v2: one $5, then free on your own key or Copilot. No weekly credit.
-    expect(WELCOME_LINE).toBe('$5 to start. Then free forever with your own key or GitHub Copilot.');
+    expect(WELCOME_LINE).toBe('You start with $5 of AI credit. After that it’s free with a plan you already have, or your own key.');
     expect(WELCOME_LINE).not.toMatch(/a week/);
   });
 

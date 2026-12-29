@@ -25,6 +25,7 @@ import { findPrinters } from './findPrinters.js';
 import type { ScreenLock } from './lock.js';
 import { plainName } from './rpcFiles.js';
 import { jpegSize, Scans } from './scans.js';
+import { onScreen } from './pinned.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
@@ -133,7 +134,7 @@ async function withPin(deps: RpcDeps, pin: string | undefined): Promise<void> {
 
 function told(deps: RpcDeps, lock: ScreenLock): LockState {
   const state = seen(deps, lock);
-  deps.bus.emit('lock.changed', { locked: state.locked });
+  onScreen(deps).bus.emit('lock.changed', { locked: state.locked });
   return state;
 }
 
@@ -323,7 +324,7 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
     owner(deps);
     if (!deps.agentPause) throw no(ErrorCodes.CONFLICT, 'Agents can’t be paused here.');
     if (typeof p.on !== 'boolean') throw no(ErrorCodes.BAD_REQUEST, 'Paused, or not?');
-    if (deps.agentPause.set(p.on)) deps.bus.emit('agents.paused', { on: p.on });
+    if (deps.agentPause.set(p.on)) onScreen(deps).bus.emit('agents.paused', { on: p.on });
     return { on: deps.agentPause.on };
   },
 

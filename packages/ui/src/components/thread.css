@@ -1105,6 +1105,10 @@
  * scroller and zero-height, so it floats over the foot of the list without
  * adding to its height (which would itself move the list).
  */
+.thread-older {
+  display: block;
+  margin: 0 auto;
+}
 .thread-newpill {
   position: sticky;
   bottom: var(--s-3);

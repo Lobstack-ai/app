@@ -869,8 +869,8 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
                 <Row icon={<BrandTile k="gmail" size={28} />} title="Google" note="Gmail and Google Workspace">
                   <Btn onClick={() => add('gmail')}>Log In</Btn>
                 </Row>
-                <Row i="mail" title="Microsoft" note="Outlook and Microsoft 365">
-                  <Btn onClick={() => actions.store.toast('warn', MICROSOFT_MAIL)}>Log In</Btn>
+                <Row i="mail" title="Microsoft" note="Outlook and Microsoft 365 can’t be added yet">
+                  <Btn kind="ghost" onClick={() => actions.store.toast('info', MICROSOFT_MAIL)}>Why?</Btn>
                 </Row>
                 <Row i="mail" title="Another provider" note="Any address, with IMAP">
                   <Btn onClick={() => add(null)}>Set Up</Btn>

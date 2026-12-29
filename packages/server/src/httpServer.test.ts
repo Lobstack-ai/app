@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SANDBOXED_PAGE_CSP, createHttpServer } from './httpServer.js';
@@ -24,11 +25,12 @@ import { SANDBOXED_PAGE_CSP, createHttpServer } from './httpServer.js';
 const HASH = 'a'.repeat(64);
 const servers: Array<{ close: () => void }> = [];
 
-async function serve(read: (sha: string) => Buffer | null): Promise<string> {
+async function serve(read: (sha: string) => Buffer | null, uiDir?: string): Promise<string> {
   const server = createHttpServer({
     version: 'test',
     isReady: () => true,
     readAttachment: read,
+    ...(uiDir ? { uiDir } : {}),
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   servers.push({ close: () => server.close() });
@@ -37,6 +39,32 @@ async function serve(read: (sha: string) => Buffer | null): Promise<string> {
 
 afterEach(() => {
   for (const s of servers.splice(0)) s.close();
+});
+
+/* `/%` used to stop the daemon, and with it every agent that was working (#210). */
+describe('an address nobody can read', () => {
+  const raw = (base: string, path: string): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const u = new URL(base);
+      request({ host: u.hostname, port: u.port, path }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      })
+        .on('error', reject)
+        .end();
+    });
+  it.each(['/%', '/%E0%A4%A', '/a/%zz/b', '//'])('is turned away, and the next request is answered: %s', async (path) => {
+    const base = await serve(() => null, import.meta.dirname);
+    expect(await raw(base, path)).toBe(400);
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
+  });
+  it('and one request going wrong inside is one failed answer', async () => {
+    const base = await serve(() => {
+      throw new Error('disk');
+    });
+    expect((await fetch(`${base}/attachments/${HASH}`)).status).toBe(500);
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
+  });
 });
 
 describe('serving attachment content', () => {

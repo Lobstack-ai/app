@@ -335,6 +335,25 @@ function loadToken(dataDir: string): string {
   return token;
 }
 
+/** A port, or a reason in plain words before anything has started. 0 takes any free one. */
+export function portOf(said: string): number {
+  const port = /^\d{1,5}$/.test(said.trim()) ? Number(said) : NaN;
+  if (!(port <= 65_535)) throw new Error(`"${said}" isn’t a port. Set --port or HARNESS_PORT to a whole number from 0 to 65535.`);
+  return port;
+}
+const TOKEN_MIN = 16;
+/**
+ * A token somebody chose. Whoever has it can do everything the owner can, so an
+ * empty or short one is refused, not used.
+ */
+export function tokenOf(said: string | null | undefined): string | null {
+  if (said === null || said === undefined) return null;
+  const token = said.trim();
+  const why = !token ? 'is empty' : token.length < TOKEN_MIN ? `is too short to be safe (${token.length} characters, it needs ${TOKEN_MIN})` : null;
+  if (why) throw new Error(`HARNESS_TOKEN ${why}. Make one with: openssl rand -base64 32. Or leave it unset, and one is made for you.`);
+  return token;
+}
+
 function parseFlags(argv: string[]): Map<string, string> {
   const flags = new Map<string, string>();
   for (const arg of argv) {
@@ -458,7 +477,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     vaultFile: join(dataDir, 'vault.json'),
     sessionDir,
     host,
-    port: Number(pick('port', 'HARNESS_PORT', '8787')),
+    port: portOf(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
     engineOverride,
     providerFile: join(dataDir, 'provider.json'),
@@ -467,7 +486,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     workDir,
     // The shell's per-launch token is never written down; the file is for a
     // daemon started any other way, which has nobody to hand it one.
-    token: launch.token ?? process.env.HARNESS_TOKEN ?? loadToken(dataDir),
+    token: tokenOf(launch.token ?? process.env.HARNESS_TOKEN) ?? loadToken(dataDir),
     uiDir: uiDirRaw ? resolve(uiDirRaw) : null,
     publicUrl: publicUrl || null,
     notifyWebhook: notifyWebhook || null,

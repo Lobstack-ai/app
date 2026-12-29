@@ -92,9 +92,9 @@ export const reportHandlers: { [M in Methods]: Handler<M> } = {
   'store.services': async (p, deps) => {
     owner(deps, 'Only the person who owns this computer can look for things to pay for.');
     try {
-      const found = await searchBazaar(String(p.query ?? '').trim() || 'data', { limit: 40 });
+      const found = await searchBazaar(String(p.query ?? '').trim() || 'data');
       return {
-        services: found.map((f) => {
+        services: found.filter((f) => URL.canParse(f.url)).map((f) => {
           const usd = f.prices.map((x) => Number.parseFloat(x)).filter((n) => Number.isFinite(n) && n > 0);
           return { url: f.url, host: new URL(f.url).hostname, description: f.description, prices: f.prices, usd: usd.length > 0 ? Math.min(...usd) : null, payable: f.monad };
         }),

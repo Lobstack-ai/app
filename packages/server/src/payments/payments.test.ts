@@ -1,3 +1,4 @@
+import { searchBazaar } from './discover.js';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1064,5 +1065,22 @@ describe('the person’s own wallet', () => {
   it('does not take a damaged file for an empty one', () => {
     writeFileSync(file, '{"frozen": tr');
     expect(open).toThrow();
+  });
+});
+
+/* The directory answers with an error, and no list, to a search for nothing or for more than 20 (found 2026-12-29: the Store's Services page was empty for everybody). */
+describe('looking for services', () => {
+  it.each([
+    ['', 40, null],
+    ['  weather ', 5, 'weather'],
+  ] as const)('asks only what the directory answers: “%s”', async (query, limit, sent) => {
+    let asked = new URL('http://x');
+    const fetchImpl = (async (u: URL) => {
+      asked = u;
+      return Response.json({ resources: [{ resource: 'https://a.example/x', accepts: [] }] });
+    }) as unknown as typeof fetch;
+    expect(await searchBazaar(query, { limit, fetchImpl })).toHaveLength(1);
+    expect(asked.searchParams.get('query')).toBe(sent);
+    expect(Number(asked.searchParams.get('limit'))).toBeLessThanOrEqual(20);
   });
 });

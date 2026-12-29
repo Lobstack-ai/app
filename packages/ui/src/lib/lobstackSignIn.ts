@@ -29,10 +29,10 @@ export const IDLE: SignInPhase = { kind: 'idle' };
 /**
  * The one line under the button (pricing v2). Only what the contract
  * guarantees: a new account's credit can be withheld past a daily cap, so this
- * is the plan's rule, not a promise to this account. "Free forever" is the
- * person's own key or Copilot, which never touch the Gateway.
+ * is the plan's rule, not a promise to this account. What is free after
+ * it is the person's own plan or key, which never touch the Gateway.
  */
-export const WELCOME_LINE = '$5 to start. Then free forever with your own key or GitHub Copilot.';
+export const WELCOME_LINE = 'You start with $5 of AI credit. After that it’s free with a plan you already have, or your own key.';
 
 export function waitingFor(started: SignInStarted): SignInPhase {
   return { kind: 'waiting', claimId: started.claimId, url: started.url, code: started.code, expiresAt: started.expiresAt };

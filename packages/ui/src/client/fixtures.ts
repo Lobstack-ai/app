@@ -3793,6 +3793,8 @@ export class FixtureTransport implements Transport {
           return threads.filter((t) => t.channelId === p['channelId']);
         case 'thread.get':
           return this.#threadView(String(p['threadId']));
+        case 'thread.earlier':
+          return { ...this.#threadView(String(p['threadId'])), messages: [], runs: [], steps: [], toolCalls: [], approvals: [], artifacts: [], attachments: [], earlier: 0 };
         case 'thread.create': {
           const thread = this.#createThread(String(p['channelId']), String(p['botId']));
           demoSpaceThread(thread.id, thread.botId, p['spaceId'] as string | undefined);

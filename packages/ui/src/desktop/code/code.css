@@ -296,3 +296,7 @@
 .lobos .p-vc-me { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lobos .p-vc-box textarea { field-sizing: content; min-height: 40px; max-height: 200px; }
 .lobos .p-vc-hello .p-ia-sug { text-align: left; }
+.p-btn.code-older {
+  align-self: center;
+  flex: none;
+}

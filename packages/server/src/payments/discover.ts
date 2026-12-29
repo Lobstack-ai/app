@@ -3,12 +3,14 @@
  *
  * Coinbase runs the Bazaar's index; every facilitator that supports the
  * extension (Monad's among them) lists the services it settles for. Search is
- * `GET /discovery/search?query=` (checked 2026-10-07: it returns `resources`,
+ * `GET /discovery/search?query=` (checked 2026-12-29: it returns `resources`,
  * each with `resource`, `type` and `accepts`). Results that accept Monad are
  * marked and put first, because those are the ones a bot here can pay.
  */
 import { fromAtomic, MONAD_MAINNET, MONAD_TESTNET, type PaymentNetwork } from '@harness/core';
 
+/** The most it gives at once. Asked for more, it answers with an error and no list at all (since 2026-12). */
+const MOST = 20;
 export const BAZAAR_SEARCH = 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/search';
 
 interface Accept {
@@ -56,10 +58,11 @@ function price(a: Accept): string {
 export async function searchBazaar(query: string, opts: { limit?: number; fetchImpl?: typeof fetch; network?: PaymentNetwork } = {}): Promise<FoundService[]> {
   const f = opts.fetchImpl ?? fetch;
   const url = new URL(BAZAAR_SEARCH);
-  url.searchParams.set('query', query.slice(0, 200));
-  url.searchParams.set('limit', String(Math.min(50, Math.max(1, opts.limit ?? 20))));
+  /* Nothing typed: what is there. It refuses an empty search. */
+  if (query.trim()) url.searchParams.set('query', query.trim().slice(0, 200));
+  url.searchParams.set('limit', String(Math.min(MOST, Math.max(1, opts.limit ?? MOST))));
   const res = await f(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`the Bazaar answered ${res.status}`);
+  if (!res.ok) throw new Error(`the directory answered ${res.status}`);
   const body = (await res.json()) as { resources?: Resource[]; items?: Resource[] };
   const list = body.resources ?? body.items ?? [];
   const monadIds = new Set([MONAD_MAINNET.id, MONAD_TESTNET.id]);

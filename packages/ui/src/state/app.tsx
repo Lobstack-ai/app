@@ -977,15 +977,41 @@ export class Actions {
    *
    * `thread.get` carries the steps and tool calls for every run, so there is no
    * `run.get` fan-out here and no window in which a `step.created` arrives with
-   * nowhere to land.
+   * nowhere to land. A long one comes with its newest part, and with everything
+   * back to `reach` when a message further up was asked for.
    */
-  async openThread(threadId: Id): Promise<void> {
+  async openThread(threadId: Id, reach?: Id): Promise<void> {
+    /* Two asked for in a row: the last one is the one wanted, whichever answers first. */
+    const asked = (this.#opening += 1);
     this.store.set({ threadLoading: true });
     try {
-      this.store.openThreadView(await this.transport.request('thread.get', { threadId }));
+      const was = this.store.getSnapshot();
+      /* Opened again while it is open (the connection came back): what was read further up stays. */
+      const from = reach ?? (was.thread?.id === threadId ? was.messageIds[0] : undefined);
+      const view = await this.transport.request('thread.get', { threadId, ...(from ? { reach: from } : {}) });
+      if (asked === this.#opening) this.store.openThreadView(view);
     } catch (err) {
+      if (asked !== this.#opening) return;
       this.store.set({ threadLoading: false });
       this.#fail(err);
+    }
+  }
+  #opening = 0;
+
+  /** Read the part of the open conversation before what is on screen. False: there is no more, or it couldn't be read. */
+  async loadEarlier(): Promise<boolean> {
+    const { thread, messageIds, earlier } = this.store.getSnapshot();
+    const before = messageIds[0];
+    if (!thread || !before || earlier === 0) return false;
+    try {
+      const view = await this.transport.request('thread.earlier', { threadId: thread.id, before });
+      const now = this.store.getSnapshot();
+      if (now.thread?.id !== thread.id || now.messageIds[0] !== before) return false;
+      this.store.addEarlier(view);
+      return view.messages.length > 0;
+    } catch (err) {
+      this.#fail(err);
+      return false;
     }
   }
 
@@ -996,7 +1022,7 @@ export class Actions {
 
   /** Open a conversation and bring one message into view (search results, history links). */
   async openThreadAt(threadId: Id, messageId: Id | null = null): Promise<void> {
-    await this.openThread(threadId);
+    await this.openThread(threadId, messageId ?? undefined);
     if (messageId) this.store.set({ focusMessageId: messageId });
   }
 
@@ -2665,6 +2691,8 @@ export class Actions {
    */
   async #adopt(result: WorkspaceSwitch): Promise<void> {
     const was = this.store.getSnapshot().activeWorkspaceId;
+    /* A conversation still being read belongs to the workspace being left. */
+    this.#opening += 1;
     this.store.forgetWorkspaceContents();
     this.store.applyBootstrap(result.bootstrap);
     this.#applyUiMode(was);
