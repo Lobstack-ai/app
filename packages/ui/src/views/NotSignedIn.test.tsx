@@ -33,7 +33,7 @@ describe('the sign-in gate', () => {
     const other = html.indexOf('Other ways to run your agents');
     expect(signIn).toBeGreaterThan(-1);
     expect(other).toBeGreaterThan(signIn);
-    expect(html).toContain('You start with $5 of AI credit. After that it’s free with a plan you already have, or your own key.');
+    expect(html).toContain('LobstackOS is free. Use a plan you already have, your own key, or a model on this computer. Lobstack’s own models come with a paid plan.');
   });
 
   it('keeps Copilot and your own key behind a quiet disclosure on a new install', () => {

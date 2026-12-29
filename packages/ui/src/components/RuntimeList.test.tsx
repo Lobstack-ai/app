@@ -135,7 +135,7 @@ describe('Settings › Runtime', () => {
     expect(text).toContain('On every runtime:');
     // Hermes is in preview: the promise over the list says preview agents ask before edits only.
     expect(text).toContain('Preview agents ask before edits only');
-    expect(text).toContain('Your Lobstack account — free credit to start');
+    expect(text).toContain('Your Lobstack account, on a paid plan');
     expect(text).toContain('Default');
     expect(text).toContain('Other runtimes');
     expect(text).toContain('Have an API key instead?');

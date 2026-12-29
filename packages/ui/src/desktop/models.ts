@@ -1,3 +1,4 @@
+import { agentName } from '../lib/runtimes.js';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { MethodName, MethodParams, ModelChoice, ModelMaker, ModelsView, PlanId, PlanView } from '@harness/core';
 import { useActions } from '../state/app.js';
@@ -61,6 +62,8 @@ export function modelOf(v: ModelsView, id: string): ModelChoice {
   const found = v.models.find((m) => m.id === id) ?? remembered.get(id);
   if (found) return found;
   const [kind = '', rest = id] = id.includes(':') ? [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)] : ['', id];
+  /* An agent on another program (Hermes, OpenCode) thinks with what that program was set up with. */
+  if (kind === 'acp') return { id, name: agentName(rest), maker: rest, note: 'The program picks the model itself', tag: null, inUsd: null, outUsd: null, ctx: null, pays: null };
   const maker = kind === 'local' ? 'local' : kind === 'or' ? 'openrouter' : kind === 'pick' || kind === 'sell' ? rest.split('/')[0]! : 'lobstack';
   return { id, name: rest.split('/').at(-1) || 'A model', maker, note: 'Not on the list any more', tag: null, inUsd: null, outUsd: null, ctx: null, pays: null };
 }
@@ -72,7 +75,7 @@ export const modelFor = (v: ModelsView, botId: string): string => v.agents[botId
 export const makerOf = (v: ModelsView, id: string): ModelMaker => v.makers.find((m) => m.id === id) ?? { id, name: id, plan: null };
 
 /** How it would be paid for, as the design says it under a model. */
-export const paysWith = (m: ModelChoice): string => m.pays?.label ?? 'Not connected yet';
+export const paysWith = (m: ModelChoice): string => m.pays?.label ?? (m.id.startsWith('acp:') ? 'Your own account with it' : 'Not connected yet');
 
 /** What the design says about each plan. Whether you have it, and which one, comes from the service. */
 export interface PlanWords {

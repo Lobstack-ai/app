@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { PerfCounters, type DevicesList, type PerfSnapshot } from '@harness/core';
+import { PerfCounters, type DevicesList, type ModelsView, type PerfSnapshot } from '@harness/core';
 import { FixtureTransport } from '../../../client/fixtures.js';
 import { settingsOpenFor } from '../../../lib/settingsSections.js';
 import { Actions, RuntimeProvider } from '../../../state/app.js';
 import { Store } from '../../../state/store.js';
 import { placeFor, VIEW } from '../SettingsApp.js';
+import { modelOf, paysWith } from '../../models.js';
 import { Devices } from './Devices.js';
+import { Program } from './Models.js';
 import { PAGES, type PageId } from './pages.js';
 import { Speed } from './Update.js';
 
@@ -47,6 +49,25 @@ describe('every page of Settings', () => {
       expect(draw(r, <Page />), tab).toContain(`id="sx-${open.anchor}"`);
     }
     expect(placeFor(settingsOpenFor('phone'))).toBe('devices');
+  });
+});
+
+describe('Models and Plans', () => {
+  it('offers an agent on a program that is ready, and opens the one that is there', async () => {
+    const r = await booted();
+    const row = { id: 'acp:opencode', kind: 'agent' as const, name: 'OpenCode', line: 'Uses the provider you set up in OpenCode', mark: { kind: 'initials' as const, text: 'OC' }, status: null, isDefault: false };
+    expect(draw(r, <Program row={row} />)).toContain('Make an Agent');
+    expect(draw(r, <Program row={{ ...row, status: 'needs_sign_in' }} />)).not.toContain('Make an Agent');
+    expect(draw(r, <Program row={{ ...row, status: 'not_installed', installUrl: 'https://opencode.ai' }} />)).not.toContain('Make an Agent');
+    const bot = await r.actions.createBot({ name: 'Coder', role: '', systemPrompt: '' }, { open: false });
+    await r.actions.updateBot(bot!.id, { runtime: 'acp:opencode' });
+    expect(draw(r, <Program row={row} />)).toContain('Open Coder');
+  });
+
+  it('names a program an agent thinks with, instead of saying it isn’t connected', () => {
+    const v = { models: [], makers: [], agents: {}, default: '' } as unknown as ModelsView;
+    const m = modelOf(v, 'acp:opencode');
+    expect([m.name, m.maker, paysWith(m)]).toEqual(['OpenCode', 'opencode', 'Your own account with it']);
   });
 });
 

@@ -983,7 +983,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
                 {word}
               </div>
               <h1 className="sr-only">Hello</h1>
-              <p>{again ? 'Go through setup again. Your agents, files and receipts stay as they are' : 'This is LobstackOS. Setting up your computer takes about five minutes'}</p>
+              <p>{again ? 'Go through setup again. Your agents, files and receipts stay as they are' : 'This is LobstackOS. Setup takes about five minutes'}</p>
               <button type="button" className={p('ob-go')} onClick={() => by(1)}>
                 Get Started
               </button>

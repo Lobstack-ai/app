@@ -18,7 +18,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,8 +117,25 @@ async function page(expression, shot) {
     ws.close();
   }
 }
-/** The desktop is up: its own frame is drawn, and none of the screens that say it couldn't start. */
-async function working(shot) {
+/** How many times a window has told the service that a person can use it. It says so only once the desktop is drawn and has its agents. */
+function usable() {
+  const at = join(existsSync(NEW) ? NEW : OLD, 'logs', 'daemon.log');
+  return existsSync(at) ? readFileSync(at, 'utf8').split('launch, to a usable window').length - 1 : 0;
+}
+/** A picture of the whole screen, for a window nobody can look inside. */
+function screen(shot) {
+  const file = join(OUT, `${shot}-screen.png`).replace(/'/g, "''");
+  const said = run('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('${file}')`], { may: true });
+  if (said) say(`no picture of the screen: ${said.slice(0, 200)}`);
+}
+/** The desktop is up: the window says a person can use it, and nothing it shows says it couldn't start. */
+async function working(shot, before) {
+  await until('the window to say it can be used', 90_000, () => usable() > before);
+  say('the window says it can be used');
+  await wait(3_000);
+  screen(shot);
+  const inside = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
+  if (!inside) return void say('its page can’t be read from here, so the picture is what there is to look at');
   const text = await until('the desktop to draw', 60_000, async () => {
     const seen = await page(`(() => { const t = document.body.innerText.trim(); return document.querySelector('.lobos') && t.length > 40 && !/^(Starting|Opening|Connecting)/i.test(t) ? t : null; })()`);
     return seen;
@@ -140,7 +157,12 @@ function where() {
   if (!exe) throw new Error(`${dir} has no program in it: ${readdirSync(dir).join(', ')}`);
   return { dir, exe: join(dir, exe) };
 }
+/* WebView2 reads this from the registry too, and there it holds for a program run as an administrator, as everything on a build machine is. */
+function letUsLook(exe) {
+  for (const root of ['HKLM', 'HKCU']) run('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', basename(exe), '/t', 'REG_SZ', '/d', `--remote-debugging-port=${DEBUG_PORT}`, '/f'], { may: true });
+}
 function open(exe) {
+  letUsLook(exe);
   const child = spawn(exe, [], { detached: true, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}` } });
   child.unref();
 }
@@ -163,20 +185,23 @@ async function windows() {
   const file = readdirSync(join(BUNDLE, 'nsis')).find((f) => f.endsWith('-setup.exe'));
   if (!file) throw new Error('There is no installer to try');
   const setup = join(BUNDLE, 'nsis', file);
+  let seen = 0;
 
   console.log(`\nA computer that never had Lobstack: ${file}`);
   clear();
   install(setup);
   let at = where();
   say(`installed in ${at.dir}`);
+  seen = usable();
   open(at.exe);
   await started(VERSION);
-  await working('1-new');
+  await working('1-new', seen);
   if (!existsSync(NEW)) throw new Error('Its folder is not called LobstackOS');
   await quit();
+  seen = usable();
   open(at.exe);
   await started(VERSION);
-  await working('2-opened-again');
+  await working('2-opened-again', seen);
   await quit();
 
   console.log('\nTaking it off again');
@@ -195,9 +220,10 @@ async function windows() {
   say(`that is ${before}`);
   install(join(dir, before));
   at = where();
+  seen = usable();
   open(at.exe);
   await started(null);
-  await working('3-last-version');
+  await working('3-last-version', seen);
   const from = existsSync(OLD) && !lstatSync(OLD).isSymbolicLink() ? OLD : NEW;
   const spaces = readdirSync(join(from, 'workspaces'));
   writeFileSync(join(from, 'kept.txt'), 'something of theirs');
@@ -207,9 +233,10 @@ async function windows() {
   install(setup);
   await down();
   at = where();
+  seen = usable();
   open(at.exe);
   await started(VERSION);
-  await working('4-updated');
+  await working('4-updated', seen);
   if (readFileSync(join(NEW, 'kept.txt'), 'utf8') !== 'something of theirs') throw new Error('What was there did not come along');
   const now = readdirSync(join(NEW, 'workspaces'));
   if (spaces.some((s) => !now.includes(s))) throw new Error(`Workspaces went missing: ${spaces} became ${now}`);
@@ -246,9 +273,12 @@ async function mac() {
     run('xattr', ['-dr', 'com.apple.quarantine', app], { may: true });
   }
   for (const [i, name] of ['1-new', '2-opened-again'].entries()) {
+    const seen = usable();
     run('open', ['-a', app]);
     await started(VERSION);
-    await wait(12_000);
+    await until('the window to say it can be used', 90_000, () => usable() > seen);
+    say('the window says it can be used');
+    await wait(5_000);
     run('screencapture', ['-x', join(OUT, `mac-${name}.png`)], { may: true });
     say(i === 0 ? 'it opened' : 'and it opened again');
     run('pkill', ['-f', `${app}/Contents/MacOS`], { may: true });
