@@ -37,6 +37,7 @@ import type { BrowserContext, Download, ElementHandle, Frame, Locator, Page, Res
 import { resolveExecutablePath } from './config.js';
 import { canShowWindow, forgetWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, startsInWindow, type LaunchTarget } from './launch.js';
 import { detectChallenge, humanCheckSkipped, type Challenge } from './challenge.js';
+import { isEmptyErrorResponse, isRefusal, refusalSentence } from './refusal.js';
 import { loginField } from './loginField.js';
 import type { LoginSpot } from './person.api.js';
 import { downloadAsker } from './agentDownload.js';
@@ -699,10 +700,7 @@ export class BrowserSession {
       const changed = this.personHasIt(generation);
       if (changed) return changed;
       this.lastBlocked = null;
-      const response = await page.goto(url, {
-        waitUntil: 'domcontentloaded',
-        timeout: this.options.navigationTimeoutMs,
-      });
+      const response = await this.goto(page, url);
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
       this.report('browser_navigate', openedLabel(page.url()), page);
@@ -716,6 +714,9 @@ export class BrowserSession {
         page = handed.page;
         const after = await this.ensureAllowedPage(page);
         if (after) return after;
+      } else if (await this.refused(page, response)) {
+        /* The page stays open, so a person who signs in finds it there. */
+        return { text: refusalSentence(hostOf(page.url()), response?.status()), isError: true };
       }
 
       // The old ref table is deliberately left in place. It is now stale, and
@@ -794,7 +795,7 @@ export class BrowserSession {
     let challenged = false;
     const outcome = await this.guarded(`loading ${url}`, async () => {
       let page = await this.readerPage(opts.publicOnly);
-      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
+      const response = await this.goto(page, url);
       if (page.url().startsWith('chrome-error://') || !this.policy.allows(page.url()).ok) {
         return { text: `The page went somewhere it may not (${page.url()}).`, isError: true };
       }
@@ -809,6 +810,8 @@ export class BrowserSession {
         if (!handed.result.passed) return { text: this.skipped(found.host, handed.result), isError: true };
         challenged = false;
         page = handed.page;
+      } else if (await this.refused(page, response)) {
+        return { text: refusalSentence(hostOf(page.url()), response?.status()), isError: true };
       }
       html = await page.content();
       finalUrl = page.url();
@@ -856,6 +859,34 @@ export class BrowserSession {
       if (!(await this.challengeOn(page, null))) return null;
     }
     return { ...first, host: hostOf(page.url()) || first.host };
+  }
+
+  /**
+   * Load a page. When a site answers with an error and nothing to show,
+   * Chromium fails the load and THEN puts up its own error page, which
+   * interrupts whatever is loaded next: X refused, and Wikipedia after it
+   * failed too (Fly, 2026-12-29). So the tab is settled before the refusal is
+   * reported, and a load interrupted that way gets one more go.
+   */
+  private async goto(page: Page, url: string): Promise<Response | null> {
+    const load = (): Promise<Response | null> =>
+      page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs });
+    try {
+      return await load();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/interrupted by another navigation to "chrome-error:/.test(message)) return load();
+      if (isEmptyErrorResponse(message)) {
+        await page.waitForURL(/^chrome-error:/, { timeout: 2_000 }).catch(() => undefined);
+        await page.goto('about:blank', { timeout: 5_000 }).catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  /** Whether this page is the site turning the browser away (refusal.ts). */
+  private async refused(page: Page, response: Response | null): Promise<boolean> {
+    return isRefusal({ status: response?.status(), html: await page.content().catch(() => '') });
   }
 
   private async challengeOn(page: Page, response: Response | null): Promise<Challenge | null> {
@@ -2028,6 +2059,9 @@ export class BrowserSession {
       );
     }
 
+    if (isEmptyErrorResponse(message)) {
+      return refusalSentence(hostOf(/ at (https?:\/\/\S+)/.exec(firstLine)?.[1] ?? '') || 'That site');
+    }
     if (/ERR_NAME_NOT_RESOLVED/.test(message)) {
       return `Could not resolve that hostname while ${what}. Check the address.`;
     }

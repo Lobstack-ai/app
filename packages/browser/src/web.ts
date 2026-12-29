@@ -27,6 +27,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import type { ToolOutcome } from './outcome.js';
 import { detectChallenge, humanCheckSkipped } from './challenge.js';
+import { isRefusal, refusalSentence } from './refusal.js';
 import {
   PROVIDER_LABEL,
   SearchState,
@@ -539,6 +540,10 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
   const hint = statusHint(page.status);
   const head = `URL: ${page.url}\nStatus: ${page.status}${hint ? `\n${hint}` : ''}`;
   if (isHtml) {
+    /* Nothing to render it with: a refusal still isn't the page's words. */
+    if (isRefusal({ status: page.status, html: raw })) {
+      return { text: `URL: ${page.url}\nStatus: ${page.status}\n\n${refusalSentence(safeHost(page.url), page.status)}`, isError: true };
+    }
     const { title, text } = htmlToText(raw, page.url);
     const body = capText(text, cap);
     return {
@@ -561,6 +566,14 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
       ...(page.status >= 400 ? { isError: true } : {}),
     };
   }
+  if (type === 'application/xml' || type === 'text/xml' || type.endsWith('+xml')) {
+    const feed = feedToText(raw, page.url);
+    const body = capText(feed ?? raw.trim(), cap);
+    return {
+      text: `${head}\nType: ${feed ? 'feed' : type}\n\n${body.text}${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}${cut}`,
+      ...(page.status >= 400 ? { isError: true } : {}),
+    };
+  }
   if (type.startsWith('text/')) {
     const body = capText(raw.trim(), cap);
     return {
@@ -572,6 +585,39 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
     text: `${page.url} is ${type || 'an unknown type'}, which web_fetch does not read. Open it with browser_navigate instead.`,
     isError: true,
   };
+}
+
+/**
+ * An RSS or Atom feed as a list a person could read, or null for other XML.
+ * A feed is how many sites hand their headlines to a program, including ones
+ * that turn a browser on a cloud computer away.
+ */
+export function feedToText(xml: string, feedUrl: string): string | null {
+  if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 4_000))) return null;
+  const one = (block: string, tag: string): string => {
+    const m = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}\\s*>`, 'i').exec(block)?.[1] ?? '';
+    const inner = m.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+    /* Written as text, so marked-up text arrives escaped: decoded, then its tags are dropped. */
+    return collapse(htmlToText(decodeEntities(inner), feedUrl).text.replace(/\s+/g, ' '));
+  };
+  const items = [...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map((m) => m[2] ?? '');
+  const lines = items.map((item, n) => {
+    const links = [...item.matchAll(/<link\b([^>]*)\/?>/gi)].map((m) => m[1] ?? '');
+    const href = links.find((l) => /rel=["']alternate/i.test(l)) ?? links.find((l) => /href=/i.test(l)) ?? '';
+    const raw = one(item, 'link') || decodeEntities(/href=["']([^"']*)/i.exec(href)?.[1] ?? '');
+    let link = '';
+    try {
+      const u = new URL(raw, feedUrl);
+      if (raw && /^https?:$/.test(u.protocol)) link = u.toString();
+    } catch {
+      /* no address that can be opened */
+    }
+    const when = one(item, 'pubDate') || one(item, 'published') || one(item, 'updated') || one(item, 'dc:date');
+    const says = one(item, 'description') || one(item, 'summary');
+    return [`${n + 1}. ${one(item, 'title') || '(no title)'}${when ? ` (${when})` : ''}`, link, says && capText(says, 400).text].filter(Boolean).join('\n   ');
+  });
+  const title = one(xml.split(/<(?:item|entry)\b/i)[0] ?? '', 'title');
+  return `Feed: ${title || '(no title)'}\n\n${lines.join('\n\n') || '(nothing in it)'}`;
 }
 
 /**
