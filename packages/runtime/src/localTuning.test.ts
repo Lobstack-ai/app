@@ -196,6 +196,7 @@ describe('sampling and the endpoints it applies to', () => {
     expect(samplingFor('Qwen3.5-9B-Q4_K_M.gguf')).toEqual({ temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0 });
     expect(samplingFor('qwen3.8-27b')).toMatchObject({ top_k: 20 });
     expect(samplingFor('Astacor')).toEqual(samplingFor('qwen3.8-27b'));
+    expect(samplingFor('Qwen3.8 27B')).toEqual(samplingFor('qwen3.8-27b'));
     expect(samplingFor('llama-3.3-8b')).toEqual({});
   });
 

@@ -81,7 +81,8 @@ describe('who was here before', () => {
 
 describe('a model that needs a graphics card', () => {
   const card = { id: 'big', name: 'Big', by: 'x', repo: 'a/b', rev: 'c', file: 'big.gguf', bytes: 1, sha256: '', needsGb: 30, graphicsGb: 22 } satisfies ModelFile;
-  const files = [card, ...MODEL_FILES];
+  const plain = MODEL_FILES.filter((m) => !m.graphicsGb);
+  const files = [card, ...plain];
   it('is offered only where the card holds it, however much other memory there is', () => {
     expect(fitting(64, files, 24)?.name).toBe('Big');
     expect(fitting(64, files, 12)?.name).toBe('Nemotron 3.5 Lightning');
@@ -104,7 +105,7 @@ describe('a model that needs a graphics card', () => {
     expect((await g.offer()).model?.name).toBe('Big');
     await g.offer();
     expect(asked).toBe(1);
-    await make(MODEL_FILES).offer();
+    await make(plain).offer();
     expect(asked).toBe(1);
     const broken = new ModelGetter({ dataDir: tmp(), files, memory: () => 64 * 1024 ** 3, room: async () => null, graphics: () => Promise.reject(new Error('no')), changed: () => undefined, ready: async () => undefined });
     expect((await broken.offer()).model?.name).toBe('Nemotron 3.5 Lightning');
@@ -125,6 +126,8 @@ describe('the model for this computer', () => {
   it('is the biggest that fits, or none', () => {
     expect(fitting(64)?.name).toBe('Nemotron 3.5 Lightning');
     expect(fitting(32)?.name).toBe('Nemotron 3.5 Lightning');
+    expect(fitting(32, MODEL_FILES, 24)).toMatchObject({ name: 'Qwen3.8 27B', contextSize: 32_768 });
+    expect(fitting(32, MODEL_FILES, 16)?.name).toBe('Nemotron 3.5 Lightning');
     expect(fitting(16)?.name).toBe('Nemotron 3.5 Bolt');
     expect(fitting(8)?.name).toBe('Nemotron 3 Nano');
     expect(fitting(4)).toBeNull();

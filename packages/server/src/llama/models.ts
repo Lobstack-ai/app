@@ -36,6 +36,12 @@ export interface ModelFile {
 /** The biggest first. Their sizes and sums are Hugging Face's own, read 2026-12-26. */
 export const MODEL_FILES: readonly ModelFile[] = [
   {
+    /* The best local model we have tested at the app's own hard tasks, with exactly this file and these limits (scripts/local-eval, December 2026). */
+    id: 'qwen3.8-27b', name: 'Qwen3.8 27B', by: 'Qwen', needsGb: 30, graphicsGb: 22, contextSize: 32_768,
+    repo: 'unsloth/Qwen3.8-27B-GGUF', rev: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9', file: 'Qwen3.8-27B-UD-Q4_K_XL.gguf',
+    bytes: 17_659_407_264, sha256: '2a5f3565f39cf885103da591182c1266da64745737b42b452fd3e675369f1211',
+  },
+  {
     id: 'nemotron-3.5-lightning', name: 'Nemotron 3.5 Lightning', by: 'NVIDIA', needsGb: 30,
     repo: 'ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', rev: '75d8aba6a80eb9481ae3802f39ed8abb06d6e2e0', file: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf',
     bytes: 18_898_091_616, sha256: 'b09a3de2c7459c63590e23f4ddc52670d12dc7c28fd834e71cb6c917423b133b',
