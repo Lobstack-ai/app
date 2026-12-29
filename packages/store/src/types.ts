@@ -1115,6 +1115,8 @@ export interface UsageRepo {
     incomplete: number;
     basis: Record<CostBasis, number>;
     byModel: SpendSummary['byModel'];
+    chosen: SpendSummary['chosen'];
+    days: SpendSummary['days'];
     requestsByBot: Map<Id, number>;
     /** Side calls (not turns): their cost by bot, and by kind. */
     sideByBot: Map<Id, number>;
@@ -1512,6 +1514,8 @@ export interface OpenStoreOptions {
   file: string;
   /** Name used when the database is created empty. */
   workspaceName?: string;
+  /** Lobstack's folder was renamed: paths kept in the database are written the new way. */
+  moved?: { from: string; to: string };
 }
 
 /**

@@ -21,7 +21,12 @@ interface Row {
   cost_usd: number;
   cost_basis: string;
   incomplete: number;
+  created_at: string;
+  asked: string | null;
 }
+
+/** The day it was here, not in Greenwich. */
+export const dayOf = (at: Date): string => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
 
 const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay', 'writing'];
 const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' || v === 'local' ? v : 'estimated');
@@ -34,9 +39,10 @@ export function makeUsageRepo(db: Database): UsageRepo {
              @tokens_cached, @tokens_cache_write, @cost_usd, @cost_basis, @incomplete, @created_at)`,
   );
   const sinceStmt = db.prepare(
-    `SELECT source, bot_id, model, tokens_in, tokens_out, tokens_cached, tokens_cache_write,
-            cost_usd, cost_basis, incomplete
-       FROM model_call WHERE created_at >= ?`,
+    `SELECT c.source, c.bot_id, c.model, c.tokens_in, c.tokens_out, c.tokens_cached, c.tokens_cache_write,
+            c.cost_usd, c.cost_basis, c.incomplete, c.created_at,
+            CASE WHEN json_valid(r.route_json) THEN json_extract(r.route_json, '$.requested') END AS asked
+       FROM model_call c LEFT JOIN run r ON r.id = c.run_id WHERE c.created_at >= ?`,
   );
 
   const sideCostStmt = db.prepare(
@@ -102,9 +108,20 @@ export function makeUsageRepo(db: Database): UsageRepo {
       const sideMicrosByBot = new Map<Id, number>();
       const sources = new Map<ModelCallSource, { micros: number; requests: number }>();
       let incomplete = 0;
+      const chosen = new Map<string, { micros: number; requests: number; by: Map<string, number> }>();
+      const days = new Map<string, number>();
+      for (const at = new Date(sinceIso), end = dayOf(new Date()); dayOf(at) <= end; at.setDate(at.getDate() + 1)) days.set(dayOf(at), 0);
 
       for (const r of rows) {
         const micros = toMicros(r.cost_usd ?? 0);
+        const day = dayOf(new Date(r.created_at));
+        days.set(day, (days.get(day) ?? 0) + micros);
+        const pick = r.asked === 'auto' ? 'auto' : r.model || 'unknown';
+        const c = chosen.get(pick) ?? { micros: 0, requests: 0, by: new Map<string, number>() };
+        c.micros += micros;
+        c.requests += 1;
+        c.by.set(r.model || 'unknown', (c.by.get(r.model || 'unknown') ?? 0) + 1);
+        chosen.set(pick, c);
         basis[basisOf(r.cost_basis)] += 1;
         if (r.incomplete) incomplete += 1;
 
@@ -144,6 +161,10 @@ export function makeUsageRepo(db: Database): UsageRepo {
             tokensCacheWrite: m.tokensCacheWrite,
           }))
           .sort((a, b) => b.usd - a.usd || b.requests - a.requests),
+        chosen: [...chosen.entries()]
+          .map(([model, c]) => ({ model, usd: c.micros / 1_000_000, requests: c.requests, by: [...c.by.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m) }))
+          .sort((a, b) => b.usd - a.usd || b.requests - a.requests),
+        days: [...days.entries()].map(([day, micros]) => ({ day, usd: micros / 1_000_000 })),
         requestsByBot,
         sideByBot: new Map([...sideMicrosByBot.entries()].map(([k, v]) => [k, v / 1_000_000] as const)),
         bySource: [...sources.entries()].map(([source, s]) => ({ source, usd: s.micros / 1_000_000, requests: s.requests })),

@@ -3362,6 +3362,15 @@ const spend: MethodResults['spend.summary'] = {
     { model: 'gpt-5.6-luna', usd: 1.64, requests: 201, tokensIn: 6_900_000, tokensOut: 240_000, tokensCached: 0, tokensCacheWrite: 0 },
     { model: 'gemini-3.7-flash', usd: 0.86, requests: 34, tokensIn: 780_000, tokensOut: 41_000, tokensCached: 0, tokensCacheWrite: 0 },
   ],
+  chosen: [
+    { model: 'auto', usd: 11.35, requests: 372, by: ['gpt-5.4', 'gpt-5.6-luna', 'gemini-3.7-flash'] },
+    { model: 'claude-sonnet-5', usd: 7.88, requests: 223, by: ['claude-sonnet-5'] },
+  ],
+  days: Array.from({ length: new Date().getDate() }, (_, i, n = new Date()) => {
+    const share = (k: number): number => 1 + ((k * 7) % 5);
+    const all = Array.from({ length: n.getDate() }, (_x, k) => share(k)).reduce((a, b) => a + b, 0);
+    return { day: `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`, usd: Math.round((19.23 * share(i) * 100) / all) / 100 };
+  }),
   requests: 595,
   basis: { metered: 0, estimated: 595, unpriced: 0, local: 0 },
   incompleteRequests: 3,
@@ -3430,7 +3439,7 @@ const repos: Repo[] = [
  * including the things cleaning exists for, so the dialog shows them cleaned.
  */
 const FIXTURE_LOG = [
-  '{"t":"2026-09-29T09:58:01.112Z","level":"info","scope":"daemon","msg":"starting","version":"0.9.2","dataDir":"/Users/dana/Library/Application Support/agent-harness"}',
+  '{"t":"2026-09-29T09:58:01.112Z","level":"info","scope":"daemon","msg":"starting","version":"0.9.2","dataDir":"/Users/dana/Library/Application Support/LobstackOS"}',
   '{"t":"2026-09-29T09:58:01.480Z","level":"info","scope":"provider","msg":"engine ready","engine":"lobstack"}',
   '{"t":"2026-09-29T09:58:02.004Z","level":"info","scope":"connector","msg":"stripe started","tools":14}',
   '{"t":"2026-09-29T10:02:17.630Z","level":"info","scope":"run","msg":"run started","runId":"run_ship","bot":"Billing"}',

@@ -124,22 +124,14 @@ export function positionalArgs(argv: readonly string[] = process.argv.slice(2)):
  * this path is secret, but everything in it is: a Chromium profile is a
  * credential store, and it should be treated with the same care as the vault.
  */
-/** What shipped before the product had a name. Kept as the fallback so a
- *  machine set up before a rename still finds its profiles. */
-const LEGACY_DATA_DIR_NAME = 'agent-harness';
-
 /**
- * The data directory name, from the environment the daemon sets, falling back
- * to the pre-branding name.
- *
- * This used to be the literal 'agent-harness' in all three platform branches,
- * while the daemon keyed its own directory on `dataDirName` from
- * product.config.json. Renaming that would have moved the workspace and left
- * the browser profiles — which are credential stores holding live logged-in
- * sessions — orphaned in a directory nothing pointed at any more.
+ * The data directory name: what the daemon says it is, or the product's own
+ * when this is started by itself. The daemon's answer matters on the one start
+ * where the folder could not be given its new name yet (server/src/dataFolder.ts):
+ * the profiles are credential stores, and must never be looked for elsewhere.
  */
 function dataDirName(): string {
-  return process.env.HARNESS_DATA_DIR_NAME?.trim() || LEGACY_DATA_DIR_NAME;
+  return process.env.HARNESS_DATA_DIR_NAME?.trim() || 'LobstackOS';
 }
 
 export function defaultProfileDir(profile: string, home = homedir()): string {

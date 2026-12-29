@@ -88,6 +88,26 @@ describe('the request ledger', () => {
     store.close();
   });
 
+  it('counts what Astacor cost as Astacor, says who answered, and puts it on its day', () => {
+    const { store, botId, runId } = setup();
+    const base = { source: 'turn' as const, botId, runId, tokensIn: 10, tokensOut: 1, tokensCached: 0, costBasis: 'metered' as const };
+    store.runs.addUsage(runId, { tokensIn: 30, tokensOut: 3, tokensCached: 0, costUsd: 0.6, route: { engine: 'lobstack', model: 'glm-5.2', requested: 'auto', routed: true } });
+    store.usage.record({ ...base, model: 'glm-5.2', costUsd: 0.1 });
+    store.usage.record({ ...base, model: 'glm-5.2', costUsd: 0.2 });
+    store.usage.record({ ...base, model: 'claude-haiku-4-5', costUsd: 0.3 });
+    store.usage.record({ ...base, runId: null, source: 'router', model: 'claude-haiku-4-5', costUsd: 0.05 });
+    const s = store.spendSummary();
+    expect(s.chosen).toEqual([
+      { model: 'auto', usd: 0.6, requests: 3, by: ['glm-5.2', 'claude-haiku-4-5'] },
+      { model: 'claude-haiku-4-5', usd: 0.05, requests: 1, by: ['claude-haiku-4-5'] },
+    ]);
+    const now = new Date();
+    expect(s.days).toHaveLength(now.getDate());
+    expect(s.days.at(-1)).toMatchObject({ usd: 0.65 });
+    expect(s.days.reduce((n, d) => n + d.usd, 0)).toBeCloseTo(s.totalUsd, 6);
+    store.close();
+  });
+
   it("measures the month on this computer's clock", () => {
     const start = new Date(monthStartIso(new Date(2026, 9, 1, 20, 47)));
     // Local midnight on the 1st, whatever the zone: the label reads October.
