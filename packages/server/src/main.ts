@@ -47,7 +47,7 @@ import { readRuntimeFile } from './voice/runtime.js';
 import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
 import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
-import { ModelGetter } from './llama/models.js';
+import { graphicsGb, ModelGetter } from './llama/models.js';
 import { MoveIn } from './moveIn.js';
 import { SetupFile } from './rpcSetup.js';
 import { startWsServer } from './wsServer.js';
@@ -1014,8 +1014,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const modelGetter = new ModelGetter({
     dataDir: config.dataDir,
     changed: (o) => tellWindows(() => workspaces.active().bus.emit('local.offered', o)),
+    graphics: async () => graphicsGb((await localModels.detect()).hardware),
     ready: async (path, m) => {
-      await localModels.start({ model: path, alias: m.name });
+      await localModels.start({ model: path, alias: m.name, ...(m.contextSize ? { contextSize: m.contextSize } : {}) });
       await followLocalServer(deps);
       /* It may be the one that answers now, and every window names it. */
       tellWindows(() => workspaces.active().bus.emit('models.changed', {}));
