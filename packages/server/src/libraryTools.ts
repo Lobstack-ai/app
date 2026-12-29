@@ -369,8 +369,18 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
         properties: { search: { type: 'string', description: 'Optional: words in the file name or title.' } },
       },
       handler: async (args) => {
-        const files = visible(str(obj(args).search).trim() || undefined).slice(0, 100);
-        if (files.length === 0) return { files: [], note: 'No files yet.' };
+        const search = str(obj(args).search).trim();
+        const files = visible(search || undefined).slice(0, 100);
+        /* Says what was looked through: a bare "No files yet." read as "there is no such file anywhere". */
+        if (files.length === 0) {
+          return {
+            files: [],
+            note:
+              (search ? `No file here matches "${search}".` : 'No files here yet.') +
+              ' This lists only files made or posted in this workspace. A shared file may be in a connected app, like a drive:' +
+              ' look there with that app’s tools before you say it can’t be found.',
+          };
+        }
         return {
           files: files.map((e) => ({
             id: e.id,
