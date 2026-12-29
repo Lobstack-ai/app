@@ -818,7 +818,9 @@ jobs:
               echo "  published $TAG as a PRERELEASE — installable, never offered as an update"
               ;;
             *)
-              gh release edit "$TAG" --draft=false --latest
+              # Made by hand on github.com it starts as a pre-release, so nobody is
+              # offered it before the installers are on it. Now they are.
+              gh release edit "$TAG" --draft=false --prerelease=false --latest
               echo "  published $TAG — the download button reads this within the minute"
               ;;
           esac
