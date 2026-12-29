@@ -55,7 +55,7 @@ What changed in each version is in [`release-notes/`](../release-notes/), and on
 - **Approval rules per agent.** Each agent has its own rules ("Post on Slack to
   #finance: Allow", "Change files outside reports/: Don't allow"), and each
   connector opens out into its tools, each set to Allow, Ask or Off.
-  **Settings › Permissions** shows every agent against every connector.
+  **Settings › Privacy and Security › What Agents Can Do** shows every agent together.
 - **Model routing you can see and set.** Under every reply: which model
   answered and why, with a link to its receipt. Each agent picks a preset
   (Cheapest that can do it, Best quality, or A specific model), inside limits
@@ -82,10 +82,10 @@ What changed in each version is in [`release-notes/`](../release-notes/), and on
   request**.
 - **Teams.** Put several agents in one team and talk to them together. Name
   two in one message and they take turns.
-- **Schedules and Events.** Under **Automations**: a finished thread becomes
-  a schedule, with steps if you want them. An event starts one from a webhook,
-  a folder, a table or a page that changes. Both run while the app is running.
-- **Memory.** **Settings › Memory** shows what your agents remember in three
+- **Automations.** A finished conversation becomes one, with steps if you want
+  them. It starts at a time, or when something happens: a webhook, a file in a
+  folder, a new row, a page that changes. They run while the app is running.
+- **Memory.** **Settings › Privacy and Security › What Agents Remember** shows what your agents remember in three
   parts: about your business (read by every agent on every request), what each
   agent knows, and what each agent has done. Search it, pin what matters,
   forget what is wrong. **Export** saves a readable copy (.md) or a backup to
@@ -244,11 +244,11 @@ written about working with you in one place afterwards.
 
 Each agent has a preset, one of three:
 
-| In the app | Policy | What waits |
+| It asks about | Policy | What waits |
 | --- | --- | --- |
-| Ask about everything | `ask_always` | Every call, reads included. |
-| Ask before it changes anything | `ask_on_write` | Reads run. Anything that writes, executes or spends waits. **Default.** |
-| Never ask | `auto` | Nothing waits. For a narrow, well-scoped agent on a schedule. |
+| Everything | `ask_always` | Every call, reads included. |
+| Changes | `ask_on_write` | Reads run. Anything that writes, executes or spends waits. **Default.** |
+| Only What Must Ask | `auto` | Only what always asks: deleting, sending as you, paying someone new, and anything that can't be undone. |
 
 An approval card says what the agent is asking to do, in its own words, and
 shows exactly what will happen:
@@ -264,10 +264,11 @@ shows exactly what will happen:
 - **Anything else** shows the tool and the arguments as they will actually be
   sent.
 
-You can **Approve** once, **Allow in this conversation** for calls of that
-shape, or **Deny** with feedback the agent has to work around. In simple mode a
-card shows the call as plain fields (To, Subject and the whole message for
-anything that sends words), with **Show details** for the raw arguments.
+You can **Approve** once, **Edit** the words first or choose not to be asked
+about calls of that shape again in this conversation, or press **Not Now** and
+say why, which the agent has to work around. The card shows the call as plain
+fields (To, Subject and the whole message for anything that sends words), with
+**Details** for everything that will be sent.
 
 ### Rules, tool switches and earned permissions
 
@@ -278,9 +279,9 @@ or **Off**; an Off tool is taken out of the agent's toolset and refused if it is
 asked for anyway. Rules apply to reads too.
 
 When an agent has asked for exactly the same thing many times and you said yes
-every time with no changes, it offers to stop asking for that one thing (Keep,
-Keep for 7 days, or Reject). One mistake on it and it asks again. Everything it
-may do without asking is listed in its profile with **Revoke**.
+every time with no changes, it offers to stop asking for that one thing. One
+mistake on it and it asks again. Everything it may do without asking is listed
+on its page under **When it asks**, with **Ask Me Again**.
 
 Some things always ask. An earned permission never covers moving money,
 deleting anything, changing settings, permissions, keys or connectors,
@@ -297,11 +298,12 @@ command nobody approved.
 
 ## Three ways to run your agents
 
-Settings › **Runtime** picks what runs your agents: Lobstack first,
-then "Other runtimes" (GitHub Copilot, your own API key, and agent programs
-such as Claude Code or Codex). The account runtimes below are for the whole
-workspace; an agent program is picked per agent, in its Brain tab › Runtime,
-and the model pickers list only real models (docs/design/run-any-agent.md).
+**Settings › Models and Plans** has what runs your agents: the plans you
+already pay for (Claude, ChatGPT, GitHub Copilot, Grok, Vibe), your own keys, a
+model on this computer, and the Lobstack API. Each agent names one model on its
+page, and Lobstack runs it through whichever of those can. **Other coding
+agents** there sets up programs such as Hermes, OpenCode and Cursor and makes an
+agent on one (docs/design/run-any-agent.md).
 In code each
 account runtime is an *engine*: one interface with six methods, three real implementations,
 and no vendor type crossing the seam. They are the **Lobstack API**, **GitHub
@@ -325,7 +327,7 @@ and for credit you buy, models are at provider price + 50%. See
 [lobstack.ai/pricing](https://www.lobstack.ai/pricing). If your account was given credit
 earlier, it keeps it, and Settings shows what is left.
 
-**Once logged in**, Settings › Runtime shows which Lobstack account the app
+**Once logged in**, Settings › Models and Plans shows which Lobstack account the app
 is using and the end of its key, with **Switch account** and **Log Out**.
 Logging out removes the key from this computer; it stays listed in the Console
 under API Keys until you revoke it there. While a Log In is waiting in the
@@ -384,7 +386,7 @@ token.
 ### Your own key
 
 An OpenAI or Anthropic key, called directly, with an optional base URL. Add it
-under Settings › Runtime; `--engine=byok` picks it from the command line. You
+under Settings › Models and Plans; `--engine=byok` picks it from the command line. You
 pay that provider, and no Lobstack account is needed.
 
 ### Installs from before 0.7 stay where they were
@@ -394,11 +396,11 @@ been running on that default without a settings file, so on its first start
 after the upgrade the daemon writes `engine: copilot` into `provider.json`
 rather than moving it — nobody is signed out of a working setup by an update.
 Switching to the Lobstack API is one press of **Log In with Lobstack** in
-Settings › Runtime.
+Settings › Models and Plans.
 
 ### Choosing one
 
-**Settings › Runtime.** Log In with Lobstack, or pick another option, paste its
+**Settings › Models and Plans.** Log In with Lobstack, or pick another option, paste its
 key and press Test. The key field is write-only: once saved you see four
 characters of it and never the rest, because a field that renders a secret back
 is a secret on a screenshot. The same panel sits under "Other ways to run your
@@ -460,7 +462,7 @@ launch as a command. (Counted from `offeredCatalog()` in
 
 Connectors that move money (such as Stripe, PayPal and Coinbase) or publish
 (such as Webflow, WordPress.com, Typefully, Buffer and beehiiv) ask a person
-for every change, even on **Never ask**, and a scheduled run refuses them.
+for every change, on every setting, and a scheduled run refuses them.
 
 Web search, page reading and a browser are not on the list because they are not
 connectors any more: every agent has them. See [Web access](#web-access).
@@ -626,8 +628,8 @@ something it will silently ignore.
 
 ## Schedules and Events
 
-Both live under **Automations**. In the code and the protocol they are still
-called routines and triggers.
+Both are **Automations** in the Agents app. In the code and the protocol they
+are still called routines and triggers.
 
 Turn a finished run into a schedule. A schedule carries only the tools that
 actually *succeeded* during that run, so a schedule distilled from a thread
@@ -723,7 +725,7 @@ or failure report goes only when you press Send report, and you see it first.
 After your first answer the app asks once whether to share how long it took from
 install -- one number, your system (Mac, Windows or Linux) and the app version,
 nothing about you or your work -- and sends it once only if you say Yes
-(Settings › Updates shows the choice). If you pair a phone, sealed copies of
+(Settings › LobstackOS Update shows the choice). If you pair a phone, sealed copies of
 waiting approval cards pass through lobstack.ai. It can't read them.
 
 ---
@@ -777,9 +779,8 @@ lobstack-server token revoke maaz         # their token stops working; open wind
 ```
 
 `token add` prints the token once. Send it to them privately. They open
-**Settings › Where It Runs**, and paste the server's address and their token.
-An admin can do the same from that page: **People with access** has **Add a
-person** and **Remove**. Add `--admin` to let someone add and remove people too.
+**Settings › Bluetooth and Devices › Devices**, press **Add a Lobstack
+Computer**, and type the server's address and their token. Add `--admin` to let someone add and remove people too.
 Running the server from a clone? Use `pnpm lobstack-server token add maaz`.
 
 A few rules:
@@ -928,6 +929,6 @@ Honestly, and in roughly the order you will hit it:
   hostile.
 
 Deliberately not here: a hosted runner. Desktop control (an agent using the apps
-you list, one approved action at a time) is in **Settings › Labs**, off by
+you list, one approved action at a time) is in **Settings › Privacy and Security › What Agents Can Do**, off by
 default, early, and macOS and Windows only.
 
