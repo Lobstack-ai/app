@@ -584,7 +584,7 @@ export function prettyModelName(id: string): string {
       out[out.length - 1] = `${prev}.${w}`;
       continue;
     }
-    if (/^gpt$/i.test(w)) out.push('GPT');
+    if (/^(gpt|glm)$/i.test(w)) out.push(w.toUpperCase());
     else if (/^\d/.test(w)) out.push(w);
     else out.push(w.charAt(0).toUpperCase() + w.slice(1));
   }

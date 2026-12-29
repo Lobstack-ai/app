@@ -26,7 +26,7 @@ export const deskPrefs = kept('harness.desktop.look', {
 /** Where each icon on the desktop was put, by its column and row. */
 export const deskCells = kept('harness.desktop.cells', { cells: {} as Record<string, readonly [col: number, row: number]> });
 
-export type WidgetId = 'clock' | 'today' | 'waiting' | 'agents' | 'money' | 'note';
+export type WidgetId = 'clock' | 'today' | 'waiting' | 'agents' | 'money' | 'note' | 'month' | 'ask' | 'spend' | 'next' | 'done' | 'mail' | 'computer' | 'timer' | 'shelf';
 export const widgets = kept('harness.widgets', { list: [] as { id: WidgetId; x: number; y: number }[], note: '' });
 
 /** Personalization › Lock Screen and Screen Saver. `after`: minutes, 0 is never. */

@@ -71,7 +71,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   useEffect(() => {
     if (!asked || heard.current === asked) return;
     heard.current = asked;
-    const { page, sheet: over, filter, query, shelf, item } = asked;
+    const { page, sheet: over, filter, query, shelf, sub, item } = asked;
     const kindId = (kind: string): string => here.all.find((l) => l.app && l.app.key === kind)?.id ?? `app:${kind}`;
     if (page?.kind === 'app') {
       const c = store.getSnapshot().connectors.find((x) => x.id === page.connectorId);
@@ -89,7 +89,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       lookFor({ q: item.slice(5) });
       go({ page: 'models', sub: 'Every Model' });
     } else if (item) go({ page: (shelf as Page) ?? 'apps', id: item });
-    else if (shelf) go({ page: shelf as Page });
+    else if (shelf) go({ page: shelf as Page, ...(sub ? { sub } : {}) });
     else if (query) go({ q: query });
     else if (filter === 'skills') go({ page: 'skills' });
     else if (filter.startsWith('group:')) go({ page: 'apps', sub: CATALOG_GROUPS.find((g) => g.id === filter.slice(6))?.label ?? 'All' });

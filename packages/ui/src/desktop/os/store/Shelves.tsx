@@ -14,7 +14,7 @@ import { fits, gb, LANG_BRAND, LOCAL, SHELVES, type Language, type Listing, type
 import { ActButton, Card, Chips, Face, Head, Sec, type Act } from './parts.js';
 import { OwnSkill } from './SkillPart.js';
 import { CompanyLogo } from '../../CompanyLogo.js';
-import { AgentCursors, Colors, Themes, Walls, YourPointer } from '../../custom/Customize.js';
+import { AgentCursors, Colors, Themes, Walls, WidgetCards, WidgetShelf, YourPointer } from '../../custom/Customize.js';
 import { Catalog, lookFor, ModelTabs } from './Catalog.js';
 import { Hero } from './Hero.js';
 import { ArtGrid } from './Premium.js';
@@ -84,11 +84,14 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string)
       <Sec title="Premium, Written in Astac" end={<All onClick={() => go('premium')} />}>
         <ArtGrid list={get('premium:engineer', 'premium:front-desk', 'premium:cash-guard', 'premium:watchtower')} act={x.act} onOpen={x.onOpen} />
       </Sec>
+      <Sec title="Widgets for Your Desktop" end={<All onClick={() => go('looks', 'Widgets')} />}>
+        <WidgetCards ids={['ask', 'next', 'spend']} />
+      </Sec>
       <Sec title="Worth a Look">
         <div className={p('st-stories')}>
           {story('Why agents here ask first', 'Paying, sending and deleting always wait for your yes', '/desktop/drift-dark.webp', () => x.onOpen('agent:ledger'), get('agent:ledger', 'agent:help-desk', 'agent:pipeline'))}
           {story('Good answers, no internet', 'Models that run on this computer for free', '/walls/deep-water-s.webp', () => go('models', 'On This Computer'), all.filter((l) => l.model).slice(0, 5).filter((l, i, a) => a.findIndex((y) => y.maker === l.maker) === i))}
-          {story('Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', '/walls/low-cloud-s.webp', () => go('apps'), popular)}
+          {story('Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', '/walls/copper-city-s.webp', () => go('apps'), popular)}
         </div>
       </Sec>
       {wanted.length > 0 ? (
@@ -394,7 +397,7 @@ export const OwnPage = ({ onMade }: { onMade: (id: Id) => void }): JSX.Element =
     <OwnSkill onMade={(s) => onMade(s.id)} />
   </>
 );
-const PARTS = ['Themes', 'Wallpapers', 'Colors', 'Agent Cursors', 'Your Pointer'] as const;
+const PARTS = ['Themes', 'Wallpapers', 'Widgets', 'Colors', 'Agent Cursors', 'Your Pointer'] as const;
 export function Customize({ sub, onSub, onShelf }: Sub & { onShelf: () => void }): JSX.Element {
   const actions = useActions();
   const on = sub === 'All' ? 'Themes' : sub;
@@ -402,7 +405,7 @@ export function Customize({ sub, onSub, onShelf }: Sub & { onShelf: () => void }
     <>
       <Head title="Customize">{SHELVES.looks.line}</Head>
       <Chips all={PARTS} on={on} onPick={onSub} />
-      {on === 'Wallpapers' ? <Walls /> : on === 'Colors' ? <Colors /> : on === 'Agent Cursors' ? <AgentCursors onShelf={onShelf} /> : on === 'Your Pointer' ? <YourPointer /> : <Themes />}
+      {on === 'Wallpapers' ? <Walls /> : on === 'Widgets' ? <WidgetShelf /> : on === 'Colors' ? <Colors /> : on === 'Agent Cursors' ? <AgentCursors onShelf={onShelf} /> : on === 'Your Pointer' ? <YourPointer /> : <Themes />}
       <small className={p('muted wn-n')}>
         Light or dark, the dock and the lock screen are in <Link onClick={() => actions.store.openSettings('general')}>Settings</Link>
       </small>

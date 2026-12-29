@@ -2,8 +2,9 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useActions, useAppearance } from '../../state/app.js';
 import { prefersReducedMotion } from '../../lib/presence.js';
 import { G, p } from '../p.js';
-import { Pick } from '../parts.js';
-import { cursorPrefs, deskPrefs, easePrefs, pointerPrefs, type Accent, type CursorShape, type Pointer, type Size } from '../prefs.js';
+import { Btn, Pick, stage } from '../parts.js';
+import { cursorPrefs, deskPrefs, easePrefs, pointerPrefs, type Accent, type CursorShape, type Pointer, type Size, type WidgetId, widgets } from '../prefs.js';
+import { BODY, flipWidget, WIDGET_KINDS, widgetClass, WIDGETS } from '../shell/Widgets.js';
 import { WallThumb } from '../Wall.js';
 import { GALLERY, ownWall, setWall, useOwnWall, useWall, WALL_SETS, type WallSet } from '../wallpaper.js';
 import { Scard, Srow, Trow } from '../os/settings/rows.js';
@@ -70,6 +71,53 @@ export function Themes(): JSX.Element {
     </div>
   );
 }
+
+/* ---- widgets ---- */
+
+/** As it will be, showing what is really here, over the wallpaper it will stand on. */
+export function WidgetCards({ ids }: { ids: readonly WidgetId[] }): JSX.Element {
+  const actions = useActions();
+  const { list } = widgets.use();
+  return (
+    <div className="os-wids">
+      {ids.map((id) => {
+        const { name, note, w, h } = WIDGETS[id];
+        const on = list.some((x) => x.id === id);
+        return (
+          <div key={id} className="os-wid">
+            <div className="os-wid-p" ref={(el) => el?.setAttribute('inert', '')} aria-hidden="true">
+              <WallThumb />
+              <div className={widgetClass(id)} style={{ width: w, height: h, zoom: Math.min(0.92, 178 / h, 236 / w) }}>
+                {BODY[id]()}
+              </div>
+            </div>
+            <div>
+              <span className={p('two grow')}>
+                <b>{name}</b>
+                <small className={p('muted')}>{note}</small>
+              </span>
+              <Btn kind={on ? 'subtle' : 'white'} aria-label={on ? `Remove ${name}` : `Add ${name}`} onClick={() => flipWidget(id, actions, { w: stage().clientWidth, h: stage().clientHeight })}>
+                {on ? 'Remove' : 'Add'}
+              </Btn>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+export const WidgetShelf = (): JSX.Element => (
+  <>
+    {WIDGET_KINDS.map((kind) => (
+      <section key={kind} className={p('st-sec')}>
+        <div className={p('st-sh')}>
+          <b>{kind}</b>
+        </div>
+        <WidgetCards ids={(Object.keys(WIDGETS) as WidgetId[]).filter((id) => WIDGETS[id].kind === kind)} />
+      </section>
+    ))}
+  </>
+);
 
 /* ---- wallpapers ---- */
 

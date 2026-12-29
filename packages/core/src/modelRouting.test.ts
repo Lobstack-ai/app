@@ -306,6 +306,7 @@ describe('why this model', () => {
   it('writes model ids the way people do', () => {
     expect(prettyModelName('claude-haiku-4-5')).toBe('Claude Haiku 4.5');
     expect(prettyModelName('gpt-6-sol')).toBe('GPT-6 Sol');
+    expect(prettyModelName('glm-5.2')).toBe('GLM 5.2');
     expect(prettyModelName('gpt-6.1-sol')).toBe('GPT-6.1 Sol');
     expect(prettyModelName('gemini-3.1-pro')).toBe('Gemini 3.1 Pro');
     expect(prettyModelName('grok-4.7')).toBe('Grok 4.7');

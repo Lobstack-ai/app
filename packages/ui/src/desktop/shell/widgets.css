@@ -1,0 +1,222 @@
+/* What the design's own widgets don't have: a month, bars, meters, keys, and their shelf in the Store. */
+.os-w-none {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--t3);
+  font-size: var(--t-sm);
+  text-align: center;
+}
+
+.os-w-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.os-w-month > :is(span, small) {
+  position: relative;
+  height: 28px;
+  line-height: 28px;
+  font-size: var(--t-sm);
+}
+
+.os-w-month small {
+  color: var(--t3);
+}
+
+.os-w-month [data-now] {
+  border-radius: 50%;
+  background: var(--pri);
+  color: var(--blueink);
+  font-weight: 600;
+}
+
+.os-w-month [data-busy]::after {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.os-w-ask {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.os-w-ask input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  font-size: var(--t-body);
+  cursor: text;
+}
+
+.os-w-ask > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.os-w-ask small {
+  flex: 1;
+}
+
+.os-w-ask button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--t1);
+  color: var(--win);
+}
+
+.os-w-ask button:disabled {
+  opacity: 0.35;
+}
+
+.os-w-bars {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 0;
+  margin: 10px 0;
+}
+
+.os-w-bars i {
+  flex: 1;
+  border-radius: calc(var(--o-r-sm) / 3);
+  background: var(--blue);
+}
+
+.os-w-mail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 5px 0;
+  line-height: 17px;
+}
+
+.os-w-mail b {
+  font-weight: 500;
+}
+
+.os-w-meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 5px 8px;
+  padding: 6px 0;
+}
+
+.os-w-meter > :last-child {
+  grid-column: 1 / -1;
+}
+
+.os-w-keys {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.os-w-keys button {
+  flex: 1;
+  height: 34px;
+  border-radius: var(--o-r-sm);
+  background: var(--chip);
+  color: var(--t1);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.os-w-keys button:hover {
+  background: var(--btn);
+}
+
+.os-w-shelf {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(9, 1fr);
+  align-items: center;
+  gap: 2px;
+}
+
+.os-w-shelf img {
+  width: 100%;
+}
+
+.os-w-shelf img:not([data-on]) {
+  opacity: 0.22;
+  filter: grayscale(1);
+}
+
+/* ---- in the Store ---- */
+
+.os-wids {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 22px 16px;
+  margin-bottom: 30px;
+}
+
+.os-wid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.os-wid-p {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: 210px;
+  border-radius: var(--o-r-group);
+}
+
+.os-wid-p > :first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lobos .os-wid-p > .p-dw {
+  position: relative;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+.os-wid > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.os-wid .p-btn {
+  flex: 0 0 auto;
+}
