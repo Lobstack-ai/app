@@ -132,7 +132,27 @@ const FLAG: Readonly<Record<CatalogFilter, (m: Kept) => boolean>> = {
   free: (m) => m.at.some(([, , i, o]) => i === 0 && o === 0),
   makes: (m) => m.gives !== '',
 };
-const cheapest = (m: Kept): Offer | null => m.at.reduce<Offer | null>((a, b) => (b[3] !== null && (a === null || b[3] < a[3]!) ? b : a), null);
+/**
+ * Big companies whose shops people know by name. Hundreds of small ones resell
+ * other people's models, often for less than the maker asks, and everything an
+ * agent sends goes through them. So the lowest price is never what comes first:
+ * the maker does, then these, then the rest.
+ */
+const KNOWN_SHOPS = new Set(
+  ('openrouter groq togetherai fireworks-ai amazon-bedrock azure google google-vertex google-vertex-anthropic cerebras deepinfra nvidia huggingface cloudflare-workers-ai cloudflare-ai-gateway vercel baseten ' +
+    'github-copilot perplexity cohere mistral sambanova anthropic openai xai deepseek alibaba moonshotai zhipuai zai minimax nebius digitalocean scaleway ovhcloud databricks snowflake-cortex sap-ai-core gitlab ollama-cloud').split(' '),
+);
+export const shopOf = (seller: string, maker: string): 'maker' | 'known' | 'other' => (seller === maker ? 'maker' : KNOWN_SHOPS.has(seller) ? 'known' : 'other');
+const RANK = { maker: 0, known: 1, other: 2 } as const;
+/** The offer a model's card shows: its maker's own, or the cheapest of the companies people know, or the cheapest there is. */
+const shownOffer = (m: Kept, seller: string | null = null): Offer | null =>
+  m.at
+    .filter((x) => x[3] !== null && (!seller || x[0] === seller))
+    .reduce<Offer | null>((a, b) => {
+      if (!a) return b;
+      const by = RANK[shopOf(b[0], m.by)] - RANK[shopOf(a[0], m.by)];
+      return by < 0 || (by === 0 && b[3]! < a[3]!) ? b : a;
+    }, null);
 const PAGE = 48;
 
 export class ModelsCatalog {
@@ -169,8 +189,8 @@ export class ModelsCatalog {
     }
   }
 
-  private row(m: Kept): CatalogModel {
-    const low = cheapest(m);
+  private row(m: Kept, seller: string | null = null): CatalogModel {
+    const low = shownOffer(m, seller);
     return {
       id: m.id, name: m.name, maker: m.by, makerName: this.current.makers[m.by] ?? m.by, note: m.note, released: m.out, ctx: m.ctx,
       tools: FLAG.tools(m), thinks: FLAG.thinks(m), sees: FLAG.sees(m), open: FLAG.open(m), free: FLAG.free(m), gives: m.gives || null,
@@ -202,7 +222,7 @@ export class ModelsCatalog {
     const today = new Date().toISOString().slice(0, 10);
     /* What people sell a lot of now: a model counts half as much every five months. */
     const top = (m: Kept): number => (m.out ? m.at.length * 0.5 ** (Math.max(0, Date.parse(today) - Date.parse(m.out)) / (150 * 86_400_000)) : 0);
-    const price = (m: Kept): number => cheapest(m)?.[3] ?? Infinity;
+    const price = (m: Kept): number => shownOffer(m, seller)?.[3] ?? Infinity;
     /* A name that starts with what was typed comes before one that only holds it. */
     const near = (m: Kept): number => (words.length && m.name.toLowerCase().startsWith(words[0]!) ? 0 : 1);
     shown.sort(
@@ -218,19 +238,19 @@ export class ModelsCatalog {
       at: c.at,
       total: c.models.length,
       found: shown.length,
-      models: shown.slice(from, from + PAGE).map((m) => this.row(m)),
+      models: shown.slice(from, from + PAGE).map((m) => this.row(m, seller)),
       makers: by(makers, (id) => c.makers[id] ?? id),
       sellers: by(sellers, (id) => c.sellers[id]?.name ?? id).map((s) => ({ ...s, on: on(s.id), takesKey: addressOf(s.id) !== null })),
     };
   }
 
-  /** One model, with everyone who sells it, cheapest first. */
+  /** One model, with everyone who sells it: where there is a key, then its maker, then companies people know. */
   one(id: unknown, on: (seller: string) => boolean): { model: CatalogModel; offers: CatalogOffer[] } | null {
     const c = this.current;
     const m = c.models.find((x) => x.id === id);
     if (!m) return null;
-    const offers = m.at.map(([seller, model, inUsd, outUsd]): CatalogOffer => ({ seller, sellerName: c.sellers[seller]?.name ?? seller, model, inUsd, outUsd, on: on(seller), takesKey: addressOf(seller) !== null, site: c.sellers[seller]?.doc || null }));
-    return { model: this.row(m), offers: offers.sort((a, b) => Number(b.on) - Number(a.on) || (a.outUsd ?? Infinity) - (b.outUsd ?? Infinity) || a.sellerName.localeCompare(b.sellerName)) };
+    const offers = m.at.map(([seller, model, inUsd, outUsd]): CatalogOffer => ({ seller, sellerName: c.sellers[seller]?.name ?? seller, model, inUsd, outUsd, on: on(seller), shop: shopOf(seller, m.by), takesKey: addressOf(seller) !== null, site: c.sellers[seller]?.doc || null }));
+    return { model: this.row(m), offers: offers.sort((a, b) => Number(b.on) - Number(a.on) || RANK[a.shop] - RANK[b.shop] || (a.outUsd ?? Infinity) - (b.outUsd ?? Infinity) || a.sellerName.localeCompare(b.sellerName)) };
   }
 
   seller(id: string): { id: string; name: string; doc: string } | null {

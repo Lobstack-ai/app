@@ -90,7 +90,7 @@ export interface CatalogModel {
   /** `image`, `audio` or `video`, when it doesn't answer in words. */
   gives: string | null;
   sellers: number;
-  /** Dollars for a million tokens at the cheapest seller. Null when none says. */
+  /** Dollars for a million tokens: from its maker, or the cheapest company people know, or anybody. Null when none says. */
   inUsd: number | null;
   outUsd: number | null;
 }
@@ -103,6 +103,8 @@ export interface CatalogOffer {
   outUsd: number | null;
   /** The person has a key there. */
   on: boolean;
+  /** The model's own maker, a company people know by name, or one of the hundreds that resell. */
+  shop: 'maker' | 'known' | 'other';
   /** Lobstack can use a key there. */
   takesKey: boolean;
   /** The seller's own page. */

@@ -32,6 +32,17 @@ describe('the catalog that comes with the app', () => {
     expect(at('x/c', 'shop')).toEqual([0, 0]);
     expect(shippedCatalog().models.find((x) => x.id.startsWith('anthropic/claude-opus'))!.at.some(([, , i, o]) => i === 0 && o === 0)).toBe(false);
   });
+  it('puts a model’s own maker first, however little a reseller asks', () => {
+    const cat = new ModelsCatalog(null);
+    const opus = cat.search({ q: 'claude opus', maker: 'anthropic' }, none).models[0]!;
+    const { model, offers } = cat.one(opus.id, none)!;
+    const own = offers.find((o) => o.seller === 'anthropic')!;
+    expect(offers[0]).toEqual(own);
+    expect([model.inUsd, model.outUsd]).toEqual([own.inUsd, own.outUsd]);
+    const shops = offers.map((o) => ['maker', 'known', 'other'].indexOf(o.shop));
+    expect(shops).toEqual([...shops].sort((a, b) => a - b));
+    expect(cat.one(opus.id, (s) => s === offers.at(-1)!.seller)!.offers[0]!.on).toBe(true);
+  });
   it('has every maker and seller, and more than a thousand models', () => {
     const c = shippedCatalog();
     expect(c.models.length).toBeGreaterThan(1200);
@@ -115,12 +126,15 @@ describe('looking through it', () => {
     for (const odd of [{ q: 7 }, { only: ['constructor'] }, { from: -3 }, { sort: 'x' }]) expect(cat.search(odd, none).total).toBe(all.total);
   });
 
-  it('lists who sells one, yours first, then the cheapest', () => {
+  it('lists who sells one, yours first, then its maker, then the cheapest of each kind', () => {
     const id = cat.search({ q: 'gpt-oss-120b' }, none).models.find((x) => x.id === 'openai/gpt-oss-120b')!.id;
     const { offers } = cat.one(id, (s) => s === 'groq')!;
     expect(offers[0]!.seller).toBe('groq');
-    const rest = offers.slice(1).map((o) => o.outUsd ?? Infinity);
-    expect(rest).toEqual([...rest].sort((a, b) => a - b));
+    for (const shop of ['known', 'other']) {
+      const rest = offers.slice(1).filter((o) => o.shop === shop).map((o) => o.outUsd ?? Infinity);
+      expect(rest.length).toBeGreaterThan(1);
+      expect(rest).toEqual([...rest].sort((a, b) => a - b));
+    }
     expect(cat.one('nope', none)).toBeNull();
   });
 });

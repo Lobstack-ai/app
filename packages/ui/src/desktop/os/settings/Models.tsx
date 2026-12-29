@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { outsideAgentId, type ModelsView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
+import { outsideAgentId, type ModelsView, type SellerView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { agentRows, SIGN_IN_WORDS, STATUS_WORDS, type RuntimeRow } from '../../../lib/runtimes.js';
 import { BrandTile, hasBrand } from '../../Brand.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
 import { DefaultModel, LobstackTile, MakerLogo } from '../../ModelPicker.js';
 import { changeModels, makerOf, modelFor, modelOf, planOf, PLANS, startPlan, until, useConnecting, usedOf, useModels, type PlanWords } from '../../models.js';
 import { G, p } from '../../p.js';
@@ -31,6 +32,7 @@ export function ModelsPage(): JSX.Element {
   const connecting = useConnecting();
   const [open, setOpen] = useState<PlanId | null>(null);
   const [checking, setChecking] = useState(false);
+  const [forget, setForget] = useState<SellerView | null>(null);
   const [justNow, setJustNow] = useState(false);
   if (!v) return <p className={p('muted s-lead')}>Looking at your plans</p>;
 
@@ -70,6 +72,21 @@ export function ModelsPage(): JSX.Element {
       <div className={p('sc-list')}>
         {PLANS.map((w) => (
           <PlanRow key={w.id} w={w} v={v} open={open === w.id} users={usedBy(w.id)} onOpen={() => setOpen(open === w.id ? null : w.id)} onLeave={() => void leave(w)} />
+        ))}
+        {v.sellers.map((s) => (
+          <div key={s.id} className={p('mp2 on')}>
+            <div className={p('mp2-h')}>
+              <CompanyLogo id={s.id} name={s.name} size={36} />
+              <span className={p('two grow')}>
+                <span className={p('mp2-t')}>
+                  {s.name}
+                  <em>Key</em>
+                </span>
+                <small className={p(s.problem ? 'mk-warn' : 'muted')}>{s.problem ?? `${s.models} models agents can use${s.checked ? '' : '. The first job tells if the key works'}`}</small>
+              </span>
+              <Btn onClick={() => setForget(s)}>Remove Key</Btn>
+            </div>
+          </div>
         ))}
         <div className={p('mp2')}>
           <div className={p('mp2-h')}>
@@ -116,6 +133,17 @@ export function ModelsPage(): JSX.Element {
           <small className={p('muted')}>Opens Agents</small>
           <G d={AWAY} s={14} />
         </button>
+        <button type="button" className={p('sc-row')} onClick={() => actions.store.set({ apps: { filter: 'all', shelf: 'models' } })}>
+          <G i="chip" s={18} />
+          <span className={p('two grow')}>
+            <span>Every other model</span>
+            <small className={p('muted')}>
+              {v.catalog.models.toLocaleString()} models from {v.catalog.sellers.toLocaleString()} companies. Add a key for any of them
+            </small>
+          </span>
+          <small className={p('muted')}>Opens Store</small>
+          <G d={AWAY} s={14} />
+        </button>
         <Programs />
       </div>
 
@@ -158,6 +186,19 @@ export function ModelsPage(): JSX.Element {
           </div>
         ))}
       </div>
+      {forget ? (
+        <Sure
+          title={`Remove Your ${forget.name} Key?`}
+          yes="Remove Key"
+          onClose={() => setForget(null)}
+          onYes={() => {
+            void changeModels(actions, 'models.sellerKey', { seller: forget.id, key: '' }).then((ok) => ok && actions.store.toast('info', `The ${forget.name} key is gone from this computer. Its agents use the next way in your list`));
+            setForget(null);
+          }}
+        >
+          It’s deleted from this computer. To stop it everywhere, delete it at {forget.name} too.
+        </Sure>
+      ) : null}
       {connecting ? <PlanSheet key={connecting} id={connecting} v={v} onConnected={setOpen} /> : null}
     </>
   );

@@ -197,7 +197,7 @@ export function GetPremium({ l, onClose }: { l: Listing; onClose: () => void }):
     body = <p className={p('muted')}>{look.says}</p>;
     foot =
       look.locked === 'login' ? (
-        <Btn kind="white" onClick={() => (onClose(), actions.store.openSettings('devices'))}>
+        <Btn kind="white" onClick={() => (onClose(), actions.store.openSettings('account'))}>
           Log In
         </Btn>
       ) : (

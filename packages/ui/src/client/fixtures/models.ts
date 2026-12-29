@@ -152,7 +152,7 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       return demoCatalog(p);
     case 'models.offers': {
       const model = CATALOG.find((m) => m.id === p['id']) ?? CATALOG[0]!;
-      return { model, offers: SELLERS.map((s) => ({ seller: s.id, sellerName: s.name, model: model.id, inUsd: null, outUsd: null, on: sellers.some((x) => x.id === s.id), takesKey: true, site: null })) };
+      return { model, offers: SELLERS.map((s) => ({ seller: s.id, sellerName: s.name, model: model.id, inUsd: null, outUsd: null, on: sellers.some((x) => x.id === s.id), shop: 'known', takesKey: true, site: null })) };
     }
     case 'models.sellerKey': {
       const at = sellers.findIndex((x) => x.id === p['seller']);

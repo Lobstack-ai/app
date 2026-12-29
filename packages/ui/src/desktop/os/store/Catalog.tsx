@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CatalogFilter, CatalogModel, CatalogOffer, CatalogPage, CatalogSort } from '@harness/core';
+import type { CatalogFilter, CatalogModel, CatalogOffer, CatalogPage, CatalogSort, PlanId } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { CompanyLogo } from '../../CompanyLogo.js';
-import { changeModels, modelFor, paysWith, setModels, useModels } from '../../models.js';
+import { changeModels, modelFor, paysWith, setModels, startPlan, useModels } from '../../models.js';
 import { G, p } from '../../p.js';
 import { Btn, Link, Pick } from '../../parts.js';
 import { Ask, Blk, Chips, Have } from './parts.js';
@@ -163,7 +163,7 @@ export function Catalog({ onOpen, onPlans }: { onOpen: (id: string) => void; onP
         </>
       )}
       <small className={p('muted wn-n')}>
-        The list comes from models.dev and is read again each night{page?.at ? `. Last read ${new Date(page.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}. Prices are for a million tokens, about 750,000 words, at the cheapest company.{' '}
+        The list comes from models.dev and is read again each night{page?.at ? `. Last read ${new Date(page.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}. Prices are for a million tokens, about 750,000 words, from its maker, or from the cheapest company you may know.{' '}
         <Link onClick={onPlans}>Plans you already pay for</Link> come first
       </small>
       {adding ? <AddKey id={adding} name={seller?.name ?? adding} site={null} onClose={() => setAdding(null)} /> : null}
@@ -215,6 +215,37 @@ export function CatalogItem({ id, onSeller }: { id: string; onSeller: (seller: s
   const mine = v?.models.find((x) => x.id === `pick:${m.id}` && x.pays && x.pays.way !== 'gateway');
   const works = m.tools && !m.gives;
   const first = offers.find((o) => o.on);
+  /* A company whose own plan can be used: that comes before a key. */
+  const planAt = (seller: string): PlanId | null => (seller === 'github-copilot' ? 'githubcopilot' : (v?.makers.find((x) => x.id === seller)?.plan ?? null));
+  const offer = (o: CatalogOffer): JSX.Element => (
+    <div key={`${o.seller}/${o.model}`} className={p('st-li')}>
+      <CompanyLogo id={o.seller} name={o.sellerName} size={36} />
+      <span className={p('two grow')}>
+        <b>{o.sellerName}</b>
+        <small className={p('muted num')}>{price(o.inUsd, o.outUsd)}</small>
+      </span>
+      {o.site ? (
+        <Btn kind="ghost sm" onClick={() => void openUrl(o.site!)}>
+          Its Website
+        </Btn>
+      ) : null}
+      {!works ? null : o.on ? (
+        <Btn onClick={() => setUsing({ pick: `sell:${o.seller}/${o.model}`, how: `Your ${o.sellerName} key` })}>Use It</Btn>
+      ) : planAt(o.seller) ? (
+        <Btn onClick={() => (startPlan(planAt(o.seller)!), actions.store.openSettings('runtime'))}>Log In</Btn>
+      ) : o.takesKey ? (
+        <Btn onClick={() => setAdding(o)}>Add Key</Btn>
+      ) : null}
+    </div>
+  );
+  const at = (keep: (o: CatalogOffer) => boolean): CatalogOffer[] => offers.filter(keep);
+  const others = at((o) => !o.on && o.shop === 'other');
+  const near = [
+    ['Where you have a key', at((o) => o.on)],
+    ['From its maker', at((o) => !o.on && o.shop === 'maker')],
+    ['Companies you may know', at((o) => !o.on && o.shop === 'known')],
+  ] as const;
+  const groups = [...near, ...(all || near.every(([, l]) => l.length === 0) ? [['Resellers', others] as const] : [])].filter(([, l]) => l.length > 0);
   const cell = (small: string, b: string, under: string): JSX.Element => (
     <div className={p('st-ic')}>
       <small>{small}</small>
@@ -247,7 +278,7 @@ export function CatalogItem({ id, onSeller }: { id: string; onSeller: (seller: s
         </div>
       </header>
       <div className={p('st-strip')}>
-        {cell('Cheapest', m.inUsd === 0 && m.outUsd === 0 ? 'Free' : (usd(m.outUsd) ?? 'Not listed'), m.outUsd === null ? 'ask its sellers' : 'a million tokens out')}
+        {cell('Price', m.inUsd === 0 && m.outUsd === 0 ? 'Free' : (usd(m.outUsd) ?? 'Not listed'), m.outUsd === null ? 'ask its sellers' : 'a million tokens out')}
         {cell('Reads', m.ctx ? reads(m.ctx) : 'Not listed', 'words at once')}
         {cell('Uses apps', m.tools ? 'Yes' : 'No', m.tools ? 'agents can run on it' : 'agents need that')}
         {cell('Sees pictures', m.sees ? 'Yes' : 'No', m.thinks ? 'thinks before it answers' : 'answers straight away')}
@@ -260,34 +291,19 @@ export function CatalogItem({ id, onSeller }: { id: string; onSeller: (seller: s
           <span>{m.gives ? `It ${GIVES[m.gives]?.toLowerCase() ?? 'doesn’t answer in words'}. Agents here run on models that answer in words` : 'It can’t use apps, so an agent can’t run on it'}</span>
         </div>
       ) : null}
-      <Blk title="Where to Get It" note="Cheapest first. The price is for a million tokens, about 750,000 words">
-        <div className={p('st-list')}>
-          {offers.slice(0, all ? undefined : 10).map((o) => (
-            <div key={`${o.seller}/${o.model}`} className={p('st-li')}>
-              <CompanyLogo id={o.seller} name={o.sellerName} size={36} />
-              <span className={p('two grow')}>
-                <b>{o.sellerName}</b>
-                <small className={p('muted num')}>{price(o.inUsd, o.outUsd)}</small>
-              </span>
-              {o.site ? (
-                <Btn kind="ghost sm" onClick={() => void openUrl(o.site!)}>
-                  Its Website
-                </Btn>
-              ) : null}
-              {!works ? null : o.on ? (
-                <Btn onClick={() => setUsing({ pick: `sell:${o.seller}/${o.model}`, how: `Your ${o.sellerName} key` })}>Use It</Btn>
-              ) : o.takesKey ? (
-                <Btn onClick={() => setAdding(o)}>Add Key</Btn>
-              ) : null}
-            </div>
-          ))}
-        </div>
-        {offers.length > 10 && !all ? (
+      <Blk title="Where to Get It" note="The price is for a million tokens, about 750,000 words">
+        {groups.map(([title, list]) => (
+          <div key={title} className="os-shops">
+            <small className={p('muted')}>{title}</small>
+            <div className={p('st-list')}>{list.map(offer)}</div>
+          </div>
+        ))}
+        {others.length > 0 && !all && groups.every(([t]) => t !== 'Resellers') ? (
           <div className="os-more">
-            <Btn onClick={() => setAll(true)}>Show All {offers.length}</Btn>
+            <Btn onClick={() => setAll(true)}>{others.length === 1 ? 'Show 1 Reseller' : `Show ${others.length} Resellers`}</Btn>
           </div>
         ) : null}
-        <small className={p('muted wn-n')}>Lobstack hasn’t checked these companies. One you add a key for sees what agents send it</small>
+        <small className={p('muted wn-n')}>A company you add a key for sees everything agents send it. Lobstack hasn’t checked any of them, and some resellers ask less than a model’s own maker</small>
       </Blk>
       <Blk title="Information">
         <div className={p('st-ig')}>

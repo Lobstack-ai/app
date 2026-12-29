@@ -618,6 +618,22 @@
   gap: 4px;
 }
 
+/* ---- stories ---- */
+
+.lobos .p-st-story.os-story {
+  background: center / cover var(--pic, none) var(--art-ground) !important;
+  color: var(--art-ink);
+}
+
+.lobos .p-st-story.os-story::before {
+  background: linear-gradient(color-mix(in srgb, var(--art-ground) 74%, transparent), color-mix(in srgb, var(--art-ground) 30%, transparent));
+}
+
+.lobos .os-story .p-st-sty span {
+  color: inherit;
+  opacity: 0.85;
+}
+
 /* ---- premium ---- */
 
 .os-artgrid {
@@ -840,6 +856,15 @@
   width: 100%;
 }
 
+.os-shops {
+  margin-bottom: 16px;
+}
+
+.os-shops > small {
+  display: block;
+  margin-bottom: 8px;
+}
+
 .os-more {
   display: flex;
   justify-content: center;
@@ -854,18 +879,28 @@
 
 /* ---- a small Store window ---- */
 
-@container win (max-width: 880px) {
+@container win (max-width: 1040px) {
   .os-hero-t,
   .os-banner > div,
   .os-feature > div {
-    padding-left: 24px;
-    max-width: 320px;
+    padding-left: 28px;
+    max-width: 272px;
+  }
+
+  .os-feature > div {
+    max-width: 300px;
   }
 
   .os-hero-n {
-    left: 18px;
+    left: 22px;
   }
 
+  .os-hero-c {
+    opacity: 0;
+  }
+}
+
+@container win (max-width: 880px) {
   .lobos .os-strip {
     flex-direction: column;
     align-items: stretch;
@@ -875,8 +910,7 @@
     justify-content: space-between;
   }
 
-  .os-hero-l,
-  .os-hero-c {
+  .os-hero-l {
     opacity: 0.35;
   }
 }

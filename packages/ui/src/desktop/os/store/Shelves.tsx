@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { composeReport, type Id, type LocalDetectView } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { askedFor, type AppItem } from '../../../lib/appsCatalog.js';
@@ -67,7 +67,7 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string)
   const wanted = apps.filter((l) => !l.have && needed.items.some((n) => n.key === l.app!.key));
   const popular = [...wanted, ...['app:github', 'app:slack', 'app:notion-hosted', 'app:linear-hosted', 'app:stripe-hosted', 'app:zapier'].flatMap((id) => apps.filter((l) => l.id === id)), ...apps].filter((l, i, list) => list.indexOf(l) === i);
   const story = (title: string, line: string, back: string, run: () => void, marks: readonly Listing[]): JSX.Element => (
-    <button key={title} type="button" className={p('st-story')} style={{ backgroundImage: `url("${back}")` }} onClick={run}>
+    <button key={title} type="button" className={`${p('st-story')} os-story`} style={{ '--pic': `url("${back}")` } as CSSProperties} onClick={run}>
       <span className={p('st-sty')}>
         <b>{title}</b>
         <span>{line}</span>
@@ -88,7 +88,7 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string)
         <div className={p('st-stories')}>
           {story('Why agents here ask first', 'Paying, sending and deleting always wait for your yes', '/desktop/drift-dark.webp', () => x.onOpen('agent:ledger'), get('agent:ledger', 'agent:help-desk', 'agent:pipeline'))}
           {story('Good answers, no internet', 'Models that run on this computer for free', '/walls/deep-water-s.webp', () => go('models', 'On This Computer'), all.filter((l) => l.model).slice(0, 5).filter((l, i, a) => a.findIndex((y) => y.maker === l.maker) === i))}
-          {story('Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', '/walls/tiny-town-s.webp', () => go('apps'), popular)}
+          {story('Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', '/walls/low-cloud-s.webp', () => go('apps'), popular)}
         </div>
       </Sec>
       {wanted.length > 0 ? (
