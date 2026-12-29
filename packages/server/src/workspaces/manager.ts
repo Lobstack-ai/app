@@ -50,7 +50,8 @@ import { AutonomyService } from '../autonomy.js';
 import { ReviewService } from '../review.js';
 import { DesktopService } from '../desktop/service.js';
 import type { DesktopDriver } from '../desktop/driver.js';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { OLD_NAME } from '../dataFolder.js';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
 import { Dispatcher } from '../dispatch.js';
@@ -517,7 +518,10 @@ export class WorkspaceManager {
   private openOne(id: string, name: string): WorkspaceHandle {
     const registry = this.opts.registry;
     const dbFile = registry.dbFile(id);
-    const store = openStore({ file: dbFile, workspaceName: name });
+    // <data folder>/workspaces/<id>/harness.db
+    const home = resolve(dirname(dbFile), '..', '..');
+    const before = join(dirname(home), OLD_NAME);
+    const store = openStore({ file: dbFile, workspaceName: name, ...(before === home ? {} : { moved: { from: before, to: home } }) });
     try {
       return this.buildOne(id, name, dbFile, store);
     } catch (err) {

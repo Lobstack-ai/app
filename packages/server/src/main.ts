@@ -92,7 +92,7 @@ import { brokenNodeReason } from './nodeRuntime.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.12.2';
+const DAEMON_VERSION = '0.13.0';
 
 /**
  * The daemon.
@@ -324,6 +324,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     agentEnv: outside.env,
     setup: (id) => runtime.setupAgent(id, 'install'),
     hereOnly: () => privacy.modelsStayHere,
+    coming: async () => {
+      const o = await modelGetter.offer();
+      return o.getting && o.model ? { name: o.model.name, percent: Math.floor((o.getting.received / o.getting.total) * 100) } : null;
+    },
     emit: {
       changed: () => tellPlans((bus) => bus.emit('models.changed', {})),
       step: (p) => tellPlans((bus) => bus.emit('plan.step', p)),
@@ -666,10 +670,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
   };
   /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
-  const storeRatings = new StoreRatings(async () => {
+  const storeSite = async (): Promise<{ origin: string; apiKey: string | null }> => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
     return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
-  });
+  };
+  const storeRatings = new StoreRatings(storeSite);
   const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
   /* Starting again is behind the PIN, as turning a computer on is. */
   if (lock.hasPin) lock.lock();
@@ -1013,6 +1018,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ready: async (path, m) => {
       await localModels.start({ model: path, alias: m.name, ...(m.contextSize ? { contextSize: m.contextSize } : {}) });
       await followLocalServer(deps);
+      /* It may be the one that answers now, and every window names it. */
+      tellWindows(() => workspaces.active().bus.emit('models.changed', {}));
     },
   });
 

@@ -77,7 +77,7 @@ export function helloLines(job: StarterJob, who: string | null): IntroLine[] {
     {
       text: 'I typed a first task for you in the message box below. Fill in the parts in [square brackets] and press Send; nothing happens until you do. Or write your own.',
     },
-    { text: 'To give me another name, click my name at the top.' },
+    { text: 'To change my name or picture, press Manage at the top.' },
   ];
 }
 

@@ -98,7 +98,7 @@ function Standing({ bots }: { bots: readonly Bot[] }): JSX.Element {
     <>
       <Sh3 action={live.length > STEP ? <Shl onClick={() => setAll(!all)}>{all ? 'Show Fewer' : `Show All ${live.length}`}</Shl> : null}>Without Asking</Sh3>
       <Scard>
-        {live.length + more.length === 0 ? <Quiet>Nothing. When you choose “Approve and remember”, it shows up here, and you can take it back</Quiet> : null}
+        {live.length + more.length === 0 ? <Quiet>Nothing. When you tell an agent not to ask about something again, it shows up here, and you can take it back</Quiet> : null}
         {(all ? live : live.slice(0, STEP)).map((g) => (
           <Srow key={g.id} end={<Btn onClick={() => void again(g)}>Ask Again</Btn>}>
             <span className={p('row g12')}>

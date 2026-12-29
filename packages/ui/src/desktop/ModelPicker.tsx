@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Bot, ModelChoice, ModelsView } from '@harness/core';
 import { useActions } from '../state/app.js';
 import { BrandTile, hasBrand } from './Brand.js';
+import { CompanyLogo } from './CompanyLogo.js';
 import { changeModels, makerOf, modelFor, modelOf, paysWith, planWords, remember, startPlan, useModels } from './models.js';
 import { G, p } from './p.js';
 import { stage } from './parts.js';
@@ -10,6 +11,7 @@ import { stage } from './parts.js';
 /** The model picker: one button everywhere a model is chosen, and one list. */
 
 const CHECK = 'M5 12l5 5L20 7';
+const BOX = 'M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7';
 const SLIDERS = 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4';
 
 export const LobstackTile = ({ size }: { size: number }): JSX.Element => <span className={p('mp-ls')} style={{ width: size, height: size, borderRadius: Math.round(size * 0.24) }} aria-hidden="true" />;
@@ -36,11 +38,7 @@ export function MakerLogo({ maker, name = '', size = 18 }: { maker: string; name
     );
   const k = BRAND_OF[maker] ?? maker;
   if (hasBrand(k)) return <BrandTile k={k} size={size} />;
-  return (
-    <span className={p('st-tile')} style={{ width: size, height: size, borderRadius: Math.round(size * 0.24), background: '#444', fontSize: Math.round(size * 0.42) }} aria-hidden="true">
-      {(name || maker)[0]?.toUpperCase()}
-    </span>
-  );
+  return <CompanyLogo id={maker} name={name} size={size} />;
 }
 export function ModelLogo({ model, size = 18 }: { model: ModelChoice; size?: number }): JSX.Element {
   const here = model.maker === 'local' ? LOCAL_BRANDS.find(([re]) => re.test(model.name))?.[1] : undefined;
@@ -180,17 +178,28 @@ export function groupsOf(v: ModelsView, typed: string, current: string, allow?: 
   const q = typed.trim().toLowerCase();
   const out: Group[] = [];
   for (const maker of v.makers) {
-    if (allow && !allow.includes(maker.id)) continue;
+    if (allow && !allow.includes(maker.id) && !(allow.includes('openrouter') && v.sellers.some((x) => x.id === maker.id))) continue;
     const all = v.models.filter((m) => m.maker === maker.id);
     if (maker.id === 'openrouter') {
       if (v.openrouterCount === null) continue;
       const mine = current.startsWith('or:') && !q ? [modelOf(v, current)] : [];
-      const models = q ? [...(found?.models ?? [])] : [...mine, ...all.filter((m) => m.id !== current).slice(0, 4)];
-      if (models.length) out.push({ id: maker.id, name: maker.name, note: q ? `${found?.found ?? models.length} found` : 'Your credits', models, tip: q ? null : `Type a name to search all ${v.openrouterCount}` });
+      const models = q ? (found?.models ?? []).filter((m) => m.maker === 'openrouter') : [...mine, ...all.filter((m) => m.id !== current).slice(0, 4)];
+      if (models.length) out.push({ id: maker.id, name: maker.name, note: q ? `${v.sellers.length ? models.length : (found?.found ?? models.length)} found` : 'Your credits', models, tip: q ? null : `Type a name to search all ${v.openrouterCount}` });
+      continue;
+    }
+    /* A company you added a key for can have hundreds: a few here, and all of them when you type. */
+    const added = v.sellers.find((x) => x.id === maker.id);
+    if (added && q && found) {
+      const hits = found.models.filter((m) => m.maker === maker.id);
+      if (hits.length) out.push({ id: maker.id, name: maker.name, note: 'Your key', models: hits, tip: null });
       continue;
     }
     const models = all.filter((m) => !q || `${m.name} ${maker.name}`.toLowerCase().includes(q));
     if (!models.length) continue;
+    if (added) {
+      out.push({ id: maker.id, name: maker.name, note: 'Your key', models, tip: !q && added.models > models.length ? `Type a name to search all ${added.models}` : null });
+      continue;
+    }
     const way = models[0]!.pays;
     out.push({ id: maker.id, name: maker.name, note: way === null ? 'Not connected' : way.way === 'gateway' ? 'Pay per use' : null, models, tip: null });
   }
@@ -203,7 +212,7 @@ function List({ v, current, at, from, allow, onPick, onClose }: { v: ModelsView;
   const [found, setFound] = useState<{ q: string; models: ModelChoice[]; found: number } | null>(null);
   const { box, up, style } = useBeside(at, onClose, from);
   const q = typed.trim();
-  const asks = q !== '' && v.openrouterCount !== null && (!allow || allow.includes('openrouter'));
+  const asks = q !== '' && (v.openrouterCount !== null || v.sellers.length > 0) && (!allow || allow.includes('openrouter'));
   useEffect(() => {
     if (!asks) return undefined;
     let live = true;
@@ -266,7 +275,7 @@ function List({ v, current, at, from, allow, onPick, onClose }: { v: ModelsView;
             {g.tip ? <p className={p('mp-tip muted')}>{g.tip}</p> : null}
           </div>
         ))}
-        {groups.length === 0 ? <p className={p('mp-none muted')}>No model by that name</p> : null}
+        {groups.length === 0 ? <p className={p('mp-none muted')}>No model by that name here. The Store has {v.catalog.models.toLocaleString()} more</p> : null}
       </div>
       <div className={p('mp-f')}>
         <button
@@ -278,6 +287,16 @@ function List({ v, current, at, from, allow, onPick, onClose }: { v: ModelsView;
         >
           <G d={SLIDERS} s={16} />
           Manage Models and Plans
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            actions.store.set({ apps: { filter: 'all', shelf: 'models', ...(typed.trim() ? { item: `find:${typed.trim()}` } : {}) } });
+          }}
+        >
+          <G d={BOX} s={16} />
+          Find More in the Store
         </button>
       </div>
     </div>,

@@ -56,6 +56,13 @@ export function modelsHandlers(hooks: EngineKeyHooks): Handlers {
       return s.view(deps.store);
     },
     'models.search': (p, deps) => mine(deps).search(p?.q),
+    'models.catalog': (p, deps) => mine(deps).catalogPage(p ?? {}),
+    'models.offers': (p, deps) => mine(deps).offersOf(p?.id),
+    'models.sellerKey': async (p, deps) => {
+      const s = mine(deps);
+      await s.sellerKey(p?.seller, p?.key);
+      return s.view(deps.store);
+    },
     'plan.start': (p, deps) => mine(deps).connectPlan(p?.plan),
     'plan.cancel': async (p, deps) => {
       await mine(deps).cancel(p?.plan);

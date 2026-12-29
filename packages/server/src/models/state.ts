@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { PLAN_IDS, needsPlans, type PayWay, type PlanId } from '@harness/core';
 import { log } from '../logger.js';
+import { SELLER_ID } from './catalog.js';
 
 export interface PlanRecord {
   by: 'login' | 'key';
@@ -47,6 +48,14 @@ export interface ModelsState {
   /** Plans the person logged out of here, so a program that is still logged in isn't picked up again. */
   left: PlanId[];
   credits: CreditsRecord | null;
+  /** Companies from the catalog the person has a key for, by id. The keys are in the vault. */
+  sellers: Record<string, SellerRecord>;
+}
+export interface SellerRecord {
+  since: string;
+  /** False: its list answers anybody, so the key hasn't been proven. */
+  checked: boolean;
+  problem: string | null;
 }
 
 export const DEFAULT_ORDER: readonly PayWay[] = ['plans', 'local', 'gateway'];
@@ -58,7 +67,7 @@ export const nextMonth = (ms: number): string => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString();
 };
 
-export const emptyState = (): ModelsState => ({ version: 1, used: false, default: null, order: [...DEFAULT_ORDER], plans: {}, left: [], credits: null });
+export const emptyState = (): ModelsState => ({ version: 1, used: false, default: null, order: [...DEFAULT_ORDER], plans: {}, left: [], credits: null, sellers: {} });
 
 /** Every way once, the ones left out put back in their usual place. Credits only when asked for. */
 export function cleanOrder(v: unknown, credits: boolean): PayWay[] {
@@ -107,6 +116,11 @@ export function cleanState(raw: unknown): ModelsState {
   const c = o['credits'] as Record<string, unknown> | null | undefined;
   if (c && typeof c === 'object') out.credits = { capUsd: money(c['capUsd']), keepPrivate: c['keepPrivate'] !== false, month: text(c['month']) ?? '', spentUsd: money(c['spentUsd']) };
   out.order = cleanOrder(o['order'], out.credits !== null);
+  for (const [id, v] of Object.entries((o['sellers'] ?? {}) as Record<string, unknown>).slice(0, 100)) {
+    if (!SELLER_ID.test(id) || !v || typeof v !== 'object') continue;
+    const s = v as Record<string, unknown>;
+    out.sellers[id] = { since: iso(s['since']) ?? new Date(0).toISOString(), checked: s['checked'] === true, problem: text(s['problem']) };
+  }
   return out;
 }
 

@@ -39,7 +39,8 @@ export function TerminalApp({ front = true }: { front?: boolean }): JSX.Element 
       (got) => {
         if (!live) return;
         if (!got.available) setProblem('This build has no terminal of its own: a part of it did not load. Installing Lobstack again usually fixes it');
-        setShells(got.terminals);
+        // What Lobstack Code runs shows there, in its Output.
+        setShells(got.terminals.filter((x) => !x.run));
         setLoaded(true);
       },
       (err: unknown) => {
@@ -49,7 +50,7 @@ export function TerminalApp({ front = true }: { front?: boolean }): JSX.Element 
       },
     );
     const offs = [
-      actions.listen('terminal.opened', ({ terminal }) => setShells((s) => (s.some((x) => x.terminalId === terminal.terminalId) ? s : [...s, terminal]))),
+      actions.listen('terminal.opened', ({ terminal }) => setShells((s) => (terminal.run || s.some((x) => x.terminalId === terminal.terminalId) ? s : [...s, terminal]))),
       actions.listen('terminal.closed', ({ terminalId }) => setShells((s) => s.filter((x) => x.terminalId !== terminalId))),
       actions.listen('terminal.exit', ({ terminalId, exitCode }) => setShells((s) => s.map((x) => (x.terminalId === terminalId ? { ...x, exited: true, exitCode } : x)))),
     ];

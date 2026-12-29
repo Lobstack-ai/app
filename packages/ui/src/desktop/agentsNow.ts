@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RunSummary } from '@harness/core';
 import { useActions, useAppState, type Actions } from '../state/app.js';
 import type { Bot, HomeOverview } from '@harness/core';
-import { presenceFor, waitingCount, type AppState } from '../state/store.js';
+import { presenceFor, type AppState } from '../state/store.js';
 import type { SigilProps } from '../components/Sigil.js';
 
 /** What is running and what just finished, read again a moment after anything moves. */
@@ -38,7 +38,8 @@ export function doing(state: AppState, bot: Bot, job?: string | undefined): { wo
   const now = presenceFor(state, bot.id);
   if (bot.paused || state.agentsPaused) return { words: 'Paused', dot: 'idle' };
   if (now.budgetPaused) return { words: 'Paused, over its budget', dot: 'waiting' };
-  if (waitingCount(state, bot.id) > 0 || now.state === 'needs_you') return { words: 'Needs your approval', dot: 'waiting' };
+  if (now.pendingApprovals > 0) return { words: 'Needs your approval', dot: 'waiting' };
+  if (now.state === 'needs_you') return { words: 'Waiting for you', dot: 'waiting' };
   if (now.state === 'stuck') return { words: 'Stopped by a problem', dot: 'stuck' };
   if (now.state === 'working') return { words: job ?? 'Working', dot: 'working' };
   return { words: 'Ready', dot: 'idle' };

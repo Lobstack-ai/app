@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { astacProgram, botRuntime, outsideAgentId, type AccessPlace, type Approval, type Bot, type BotWalletView, type Connector, type FeedbackEvent, type LedgerRun, type SpendingRules } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
-import { presenceFor, waitingCount, type BotFocus } from '../../../state/store.js';
+import { presenceFor, type BotFocus } from '../../../state/store.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { AppTile } from '../../AppTile.js';
 import { useImprovements } from '../../../components/Improvements.js';
@@ -71,7 +71,8 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
   const suggested = useImprovements(bot.id);
   const ready = useBotReadiness(bot).filter((i) => i.level !== 'ok');
   const now = doing(state, bot, job);
-  const waiting = waitingCount(state, bot.id);
+  const waiting = presenceFor(state, bot.id).pendingApprovals;
+  const halted = waiting === 0 && (now.dot === 'stuck' || now.words === 'Waiting for you');
   /** The conversation it is waiting in: where you answer it. */
   const waitsIn = state.pendingApprovals.find((x) => x.botId === bot.id && x.threadId);
   const presence = presenceFor(state, bot.id);
@@ -199,12 +200,12 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
       <Body front={front} className="scroll ag-pg">
         <div className={p('ag-in')}>
           {removing ? <DeleteAsk target={{ botId: bot.id }} name={bot.name} onClose={() => setRemoving(false)} onDone={removed} /> : null}
-          {waiting > 0 ? (
+          {waiting > 0 || halted ? (
             <div className={p('gl')}>
               <button type="button" className={p('gl-r')} onClick={() => void (waitsIn ? actions.openThread(waitsIn.threadId) : actions.openBot(bot.id))}>
                 <G i="warn" s={18} c="var(--amber)" />
-                <span className={p('grow')}>{waiting === 1 ? '1 approval is waiting for you' : `${waiting} approvals are waiting for you`}</span>
-                <small className={p('muted')}>Answer in Lobstack</small>
+                <span className={p('grow')}>{halted ? (now.dot === 'stuck' ? 'Its last job ran into a problem' : 'Its last job is waiting for something from you') : waiting === 1 ? '1 approval is waiting for you' : `${waiting} approvals are waiting for you`}</span>
+                <small className={p('muted')}>{halted ? 'Open the Conversation' : 'Answer in Lobstack'}</small>
                 <G i="chev_r" s={14} />
               </button>
             </div>

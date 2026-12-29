@@ -1,8 +1,8 @@
 /**
  * What an agent's stored model means (plans.ts).
  *
- * Today's spellings: `auto`, `pick:<maker>/<model>`, `local:<name>` and
- * `or:<OpenRouter id>`. Databases also hold the older one, a bare model id
+ * Today's spellings: `auto`, `pick:<maker>/<model>`, `local:<name>`,
+ * `or:<OpenRouter id>` and `sell:<seller>/<model>`. Databases also hold the older one, a bare model id
  * (`claude-sonnet-5`), which reads as the same maker's pick. Nothing here
  * talks to an engine: which one runs a pick is worked out when a run starts
  * (server models/resolver.ts).
@@ -29,7 +29,9 @@ export type ModelPick =
   | { kind: 'auto' }
   | { kind: 'pick'; maker: string; model: string }
   | { kind: 'local'; name: string }
-  | { kind: 'or'; id: string };
+  | { kind: 'or'; id: string }
+  /** From a company in the catalog the person has a key for, by that company's own id. */
+  | { kind: 'sell'; seller: string; model: string };
 
 /** The maker of a bare model id, or null for one no name gives away. */
 export function makerOfModel(id: string): string | null {
@@ -67,12 +69,19 @@ export function parseModelChoice(id: string | null | undefined): ModelPick | nul
     const rest = s.slice(3);
     return safe(rest) && rest.includes('/') ? { kind: 'or', id: rest } : null;
   }
+  if (s.startsWith('sell:')) {
+    const rest = s.slice(5);
+    const cut = rest.indexOf('/');
+    const seller = rest.slice(0, cut);
+    const model = rest.slice(cut + 1);
+    return cut > 0 && /^[a-z0-9][a-z0-9.-]{0,60}$/.test(seller) && safe(model) ? { kind: 'sell', seller, model } : null;
+  }
   return null;
 }
 
 /** True for the spellings only the plans know how to run: no engine takes them as they are. */
 export function needsPlans(id: string | null | undefined): boolean {
-  return /^(?:pick|local|or):/.test((id ?? '').trim());
+  return /^(?:pick|local|or|sell):/.test((id ?? '').trim());
 }
 
 /** Anything stored on an agent, today's spelling or an older one, as a pick. Null for a bare id of no known maker. */
@@ -85,13 +94,13 @@ export function readStoredModel(id: string | null | undefined): ModelPick | null
 }
 
 export function modelChoiceId(p: ModelPick): string {
-  return p.kind === 'auto' ? 'auto' : p.kind === 'pick' ? `pick:${p.maker}/${p.model}` : p.kind === 'local' ? `local:${p.name}` : `or:${p.id}`;
+  return p.kind === 'auto' ? 'auto' : p.kind === 'pick' ? `pick:${p.maker}/${p.model}` : p.kind === 'local' ? `local:${p.name}` : p.kind === 'or' ? `or:${p.id}` : `sell:${p.seller}/${p.model}`;
 }
 
 /** The model's own id, without the spelling around it. Anything else comes back as it is. */
 export function bareModel(id: string): string {
   const p = parseModelChoice(id);
-  return !p || p.kind === 'auto' ? id : p.kind === 'pick' ? p.model : p.kind === 'local' ? p.name : p.id.slice(p.id.indexOf('/') + 1);
+  return !p || p.kind === 'auto' ? id : p.kind === 'pick' || p.kind === 'sell' ? p.model : p.kind === 'local' ? p.name : p.id.slice(p.id.indexOf('/') + 1);
 }
 
 /**

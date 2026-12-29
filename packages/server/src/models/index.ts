@@ -25,7 +25,8 @@ import type { LlamaBackend, LocalModels } from '../llama/index.js';
 import { detectOllama, OLLAMA_URL } from '../llama/ollama.js';
 import { gatewayClientId, readProviderSettings, resolveProvider } from '../providers.js';
 import type { SecretVault } from '../vault.js';
-import { EnginePool, type PoolEngine } from './engines.js';
+import { ModelsCatalog } from './catalog.js';
+import { EnginePool, sellerOf, type PoolEngine } from './engines.js';
 import { KEY_PLACES, PlanKeys } from './keys.js';
 import { ModelsList } from './list.js';
 import { ModelsService } from './service.js';
@@ -45,17 +46,21 @@ export interface ModelsDeps {
   agentEnv: NodeJS.ProcessEnv;
   setup: (runtime: string) => Promise<{ ok: boolean; message: string }>;
   hereOnly: () => boolean;
+  /** A model that is downloading to this computer now. */
+  coming?: () => Promise<{ name: string; percent: number } | null>;
   emit: { changed: () => void; step: (p: PlanProgress) => void };
 }
 
 /** The pool's name for the daemon's own engine, when it is the same thing. A saved key is not: which one it runs on can change. */
-const SAME: Readonly<Partial<Record<PoolEngine, RuntimeEngine>>> = { gateway: 'lobstack', copilot: 'copilot', local: 'local' };
+const SAME: Readonly<Partial<Record<string, RuntimeEngine>>> = { gateway: 'lobstack', copilot: 'copilot', local: 'local' };
 
 export function createModels(d: ModelsDeps): { service: ModelsService; pool: EnginePool } {
   const { config, vault } = d;
   const keys = new PlanKeys(vault, config.providerFile);
   const persistDir = config.sessionDir;
   const clientName = config.product.id;
+  const dir = join(config.dataDir, 'models');
+  const catalog = new ModelsCatalog(join(dir, 'catalog.json'));
   let service: ModelsService | null = null;
 
   const gateway = () => resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
@@ -76,6 +81,13 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
       case 'ollama':
         return createLocalRuntime({ persistDir, clientName, localBaseUrl: OLLAMA_URL, localServerName: 'Ollama' });
       default: {
+        const seller = sellerOf(engine);
+        if (seller) {
+          const name = catalog.seller(seller)?.name ?? seller;
+          const saved = await keys.readSeller(seller);
+          if (!saved) throw new Error(`There is no ${name} key saved on this computer.`);
+          return createByokRuntime({ persistDir, clientName, apiKey: saved.key, baseUrl: saved.baseUrl, vendor: 'openai', host: { label: name, exact: true } });
+        }
         const plan = (Object.keys(KEY_PLACES) as PlanId[]).find((p) => KEY_PLACES[p]!.engine === engine)!;
         const at = KEY_PLACES[plan]!;
         const saved = await keys.read(plan);
@@ -110,10 +122,10 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
   programs.set('x', new GrokProgram(programOf('acp:grok-build')));
   programs.set('githubcopilot', new CopilotProgram(programOf('acp:copilot')));
 
-  const dir = join(config.dataDir, 'models');
   service = new ModelsService({
     state: new StateFile(join(dir, 'plans.json')),
-    list: new ModelsList({ file: join(dir, 'list.json'), online: () => !d.hereOnly() }),
+    list: new ModelsList({ file: join(dir, 'list.json'), online: () => !d.hereOnly(), whole: (body, at) => catalog.take(body, at) }),
+    catalog,
     keys,
     pool,
     base: d.base,
@@ -131,6 +143,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
       backends: () => d.localModels.backends(),
       runOn: (backend) => d.localModels.runOn(backend as LlamaBackend | null),
       ollama: async () => (await detectOllama()).models,
+      ...(d.coming ? { coming: d.coming } : {}),
     },
     emit: d.emit,
   });

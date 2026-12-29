@@ -49,6 +49,8 @@ export interface ProductConfig {
   gatewayClient?: string;
 }
 
+import { folderNow, OLD_NAME, settleFolder } from './dataFolder.js';
+
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
 /**
@@ -90,7 +92,7 @@ export function loadProduct(): ProductConfig {
         tagline: raw.tagline ?? '',
         accentColor: raw.accentColor,
         accentColorDark: raw.accentColorDark,
-        dataDirName: raw.dataDirName ?? 'agent-harness',
+        dataDirName: raw.dataDirName ?? OLD_NAME,
         bundleIdentifier: raw.bundleIdentifier ?? 'com.example.agent-harness',
         oauthRelay:
           typeof raw.oauthRelay === 'string' && /^https:\/\/[^/\s]+$/.test(raw.oauthRelay.replace(/\/+$/, ''))
@@ -123,16 +125,24 @@ function parseLogLevel(raw: string): 'debug' | 'info' | 'warn' | 'error' | 'off'
     : 'info';
 }
 
-/** Per-OS application data directory, so the database is not left in cwd. */
-function defaultDataDir(dirName: string): string {
+/** Where this computer keeps what programs keep. */
+function dataRoot(): string {
   const home = homedir();
-  if (process.platform === 'win32') {
-    return join(process.env.APPDATA ?? join(home, 'AppData', 'Roaming'), dirName);
-  }
-  if (process.platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', dirName);
-  }
-  return join(process.env.XDG_DATA_HOME ?? join(home, '.local', 'share'), dirName);
+  if (process.platform === 'win32') return process.env.APPDATA ?? join(home, 'AppData', 'Roaming');
+  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support');
+  return process.env.XDG_DATA_HOME ?? join(home, '.local', 'share');
+}
+/** Per-OS application data directory, so the database is not left in cwd. Looks, and moves nothing. */
+export function defaultDataDir(): string {
+  const root = dataRoot();
+  return join(root, process.env.HARNESS_DATA_DIR_NAME?.trim() || folderNow(root, loadProduct().dataDirName));
+}
+/** The same, moved to its new name first if it still has the old one (dataFolder.ts). Only for the daemon as it starts. */
+function settledDataDir(): string {
+  const root = dataRoot();
+  // From here on, everything this process starts is told the same name.
+  process.env.HARNESS_DATA_DIR_NAME ||= settleFolder(root, loadProduct().dataDirName);
+  return defaultDataDir();
 }
 
 /**
@@ -149,7 +159,7 @@ function defaultDataDir(dirName: string): string {
  * keeps its downloaded engine there too rather than scattering it.
  */
 export function engineDir(): string {
-  const base = process.env.HARNESS_DATA_DIR?.trim() || defaultDataDir(loadProduct().dataDirName);
+  const base = process.env.HARNESS_DATA_DIR?.trim() || defaultDataDir();
   return join(base, 'engine');
 }
 
@@ -325,6 +335,25 @@ function loadToken(dataDir: string): string {
   return token;
 }
 
+/** A port, or a reason in plain words before anything has started. 0 takes any free one. */
+export function portOf(said: string): number {
+  const port = /^\d{1,5}$/.test(said.trim()) ? Number(said) : NaN;
+  if (!(port <= 65_535)) throw new Error(`"${said}" isn’t a port. Set --port or HARNESS_PORT to a whole number from 0 to 65535.`);
+  return port;
+}
+const TOKEN_MIN = 16;
+/**
+ * A token somebody chose. Whoever has it can do everything the owner can, so an
+ * empty or short one is refused, not used.
+ */
+export function tokenOf(said: string | null | undefined): string | null {
+  if (said === null || said === undefined) return null;
+  const token = said.trim();
+  const why = !token ? 'is empty' : token.length < TOKEN_MIN ? `is too short to be safe (${token.length} characters, it needs ${TOKEN_MIN})` : null;
+  if (why) throw new Error(`HARNESS_TOKEN ${why}. Make one with: openssl rand -base64 32. Or leave it unset, and one is made for you.`);
+  return token;
+}
+
 function parseFlags(argv: string[]): Map<string, string> {
   const flags = new Map<string, string>();
   for (const arg of argv) {
@@ -342,7 +371,7 @@ function parseFlags(argv: string[]): Map<string, string> {
  */
 export function resolveDataDir(argv: string[] = []): string {
   const flags = parseFlags(argv);
-  return flags.get('data-dir') ?? process.env.HARNESS_DATA_DIR ?? defaultDataDir(loadProduct().dataDirName);
+  return flags.get('data-dir') ?? process.env.HARNESS_DATA_DIR ?? defaultDataDir();
 }
 
 /** The owner's name in the trail. Trimmed, and "Owner" when unset or blank. */
@@ -364,7 +393,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
   const pick = (flag: string, env: string, fallback: string): string =>
     flags.get(flag) ?? process.env[env] ?? fallback;
 
-  const dataDir = pick('data-dir', 'HARNESS_DATA_DIR', defaultDataDir(product.dataDirName));
+  const dataDir = flags.get('data-dir') ?? process.env.HARNESS_DATA_DIR ?? settledDataDir();
   const host = pick('host', 'HARNESS_HOST', '127.0.0.1');
   const uiDirRaw = pick('ui-dir', 'HARNESS_UI_DIR', '');
   const publicUrl = pick('public-url', 'HARNESS_PUBLIC_URL', '');
@@ -448,7 +477,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     vaultFile: join(dataDir, 'vault.json'),
     sessionDir,
     host,
-    port: Number(pick('port', 'HARNESS_PORT', '8787')),
+    port: portOf(pick('port', 'HARNESS_PORT', '8787')),
     engine: engineRaw,
     engineOverride,
     providerFile: join(dataDir, 'provider.json'),
@@ -457,7 +486,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     workDir,
     // The shell's per-launch token is never written down; the file is for a
     // daemon started any other way, which has nobody to hand it one.
-    token: launch.token ?? process.env.HARNESS_TOKEN ?? loadToken(dataDir),
+    token: tokenOf(launch.token ?? process.env.HARNESS_TOKEN) ?? loadToken(dataDir),
     uiDir: uiDirRaw ? resolve(uiDirRaw) : null,
     publicUrl: publicUrl || null,
     notifyWebhook: notifyWebhook || null,

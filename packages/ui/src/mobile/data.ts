@@ -1,7 +1,8 @@
+import { dollarsIn } from '@harness/core';
 import { useEffect, useMemo, useState } from 'react';
 import { botRuntime, type Approval, type Bot, type BotWalletView, type DevicesList, type DeviceView, type LedgerRun, type RunSummary, type RunTimeline } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { presenceFor, waitingCount, type AppState } from '../state/store.js';
+import { presenceFor, type AppState } from '../state/store.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { workName, workspaceRuntime } from '../lib/runtimes.js';
 import { formatClock } from '../lib/format.js';
@@ -62,11 +63,8 @@ export function useWallets(): BotWalletView[] | null {
   return wallets;
 }
 
-/** Money in a balance string from the chain; nothing when it could not be read. */
-export const usdOf = (v: BotWalletView): number | null => {
-  const n = v.balances.usdc === null ? Number.NaN : Number(v.balances.usdc.replace(/,/g, ''));
-  return v.balances.error || !Number.isFinite(n) ? null : n;
-};
+/** The dollars in an agent's wallet, wherever they are; nothing when none of it could be read. */
+export const usdOf = (v: BotWalletView): number | null => dollarsIn(v.on);
 
 export const usd = (v: number): string => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const plainUsd = (v: number): string => usd(v).replace('.00', '');
@@ -76,10 +74,11 @@ export function saying(state: AppState, bot: Bot, job?: string | undefined): { w
   const now = presenceFor(state, bot.id);
   const asks = state.pendingApprovals.filter((a) => a.botId === bot.id);
   if (now.budgetPaused) return { words: 'Paused, over its budget', color: 'var(--t3)', busy: false };
-  if (asks.length > 0 || waitingCount(state, bot.id) > 0 || now.state === 'needs_you') {
+  if (asks.length > 0 || now.pendingApprovals > 0) {
     const about = asks.length > 1 ? `${asks.length} things` : asks[0] ? askShort(asks[0]) : null;
     return { words: about ? `Needs your approval · ${about}` : 'Needs your approval', color: 'var(--amber)', busy: false };
   }
+  if (now.state === 'needs_you') return { words: 'Waiting for you', color: 'var(--amber)', busy: false };
   if (now.state === 'stuck') return { words: 'Stopped by a problem', color: 'var(--amber)', busy: false };
   if (now.state === 'working') return { words: job ? `Working · ${job}` : 'Working', color: 'var(--ok)', busy: true };
   return { words: 'Ready', color: 'var(--t3)', busy: false };

@@ -1,24 +1,15 @@
 import { Fragment } from 'react';
 import { useActions, useAppState } from '../../../state/app.js';
-import type { Glyph } from '../../glyphs.js';
 import { useItems } from '../../items.js';
 import { G, p } from '../../p.js';
 import { Btn, stage } from '../../parts.js';
 import { FIRST_PLACED, placed, usePlaced } from '../../placed.js';
-import { deskCells, deskPrefs, widgets, type Size, type WidgetId } from '../../prefs.js';
-import { freePlace, WIDGETS } from '../../shell/Widgets.js';
+import { deskCells, deskPrefs, widgets, type Size } from '../../prefs.js';
+import { flipWidget, moreWidgets, WIDGETS } from '../../shell/Widgets.js';
 import { Scard, Seg, Sh3, Srow, Trow } from './rows.js';
 
 /** Personalization › Desktop and Dock. */
 
-const ICON: Record<WidgetId, { i?: Glyph; d?: string }> = {
-  clock: { d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2' },
-  today: { d: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4' },
-  waiting: { i: 'check' },
-  agents: { i: 'user' },
-  money: { i: 'coin' },
-  note: { d: 'M5 4h14v11l-5 5H5zM14 20v-5h5' },
-};
 const SIZES: ReadonlyArray<readonly [Size, string]> = [
   ['s', 'Small'],
   ['m', 'Medium'],
@@ -32,13 +23,6 @@ export function Desk(): JSX.Element {
   const { dock } = usePlaced(company);
   const look = deskPrefs.use();
   const { list } = widgets.use();
-  const flip = (id: WidgetId): void => {
-    const was = widgets.get().list;
-    const there = was.some((w) => w.id === id);
-    const s = stage();
-    widgets.set({ list: there ? was.filter((w) => w.id !== id) : [...was, { id, ...freePlace(id, was, { w: s.clientWidth, h: s.clientHeight }) }] });
-    actions.store.toast('info', `${WIDGETS[id].name} is ${there ? 'off' : 'on'} the desktop`, { label: 'Undo', run: () => widgets.set({ list: was }) });
-  };
   const reset = (): void => {
     const [a, b, c, d] = [deskPrefs.get(), widgets.get(), deskCells.get(), placed.get(company)];
     deskPrefs.reset();
@@ -58,23 +42,31 @@ export function Desk(): JSX.Element {
   return (
     <>
       <Sh3>Widgets</Sh3>
-      <div className={p('dw-pick')}>
-        {(Object.keys(WIDGETS) as WidgetId[]).map((id) => {
-          const on = list.some((w) => w.id === id);
-          return (
-            <button key={id} type="button" className={p(on && 'on')} aria-pressed={on} onClick={() => flip(id)}>
-              <span className={p('dw-th')}>
-                <G {...ICON[id]} s={22} />
-              </span>
-              <span className={p('two grow')}>
-                <span>{WIDGETS[id].name}</span>
-                <small className={p('muted')}>{WIDGETS[id].note}</small>
-              </span>
-              <small className={p('dw-s')}>{on ? 'On' : 'Add'}</small>
-            </button>
-          );
-        })}
-      </div>
+      <Scard>
+        {list.map(({ id }) => (
+          <Srow
+            key={id}
+            note={WIDGETS[id].note}
+            end={
+              <Btn aria-label={`Remove ${WIDGETS[id].name}`} onClick={() => flipWidget(id, actions, { w: stage().clientWidth, h: stage().clientHeight })}>
+                Remove
+              </Btn>
+            }
+          >
+            {WIDGETS[id].name}
+          </Srow>
+        ))}
+        <Srow
+          note={list.length ? 'Drag one on the desktop to move it' : 'None on your desktop yet'}
+          end={
+            <Btn kind="white" onClick={() => moreWidgets(actions)}>
+              Find Widgets
+            </Btn>
+          }
+        >
+          {`${Object.keys(WIDGETS).length} to pick from in the Store`}
+        </Srow>
+      </Scard>
       <Sh3>Icons</Sh3>
       <Scard>
         <Trow name="Show icons on the desktop" on={look.icons} onChange={(icons) => deskPrefs.set({ icons })} />

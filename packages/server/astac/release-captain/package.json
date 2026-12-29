@@ -1,0 +1,26 @@
+{
+  "id": "release-captain",
+  "version": "1.0.0",
+  "name": "Release Captain",
+  "sub": "Code",
+  "line": "Runs your checks, writes the notes, asks before it pushes",
+  "about": "Give it a version. It runs your checks and stops at the first one that fails. If all is well it writes release notes from what really changed, every change listed, and asks before it pushes.",
+  "needs": [
+    "A repository"
+  ],
+  "doesnt": "A release with a failing check is never offered",
+  "settings": [
+    {
+      "id": "check",
+      "ask": "The first check to run",
+      "kind": "command",
+      "default": "npm run typecheck"
+    },
+    {
+      "id": "test",
+      "ask": "How your tests run",
+      "kind": "command",
+      "default": "npm test"
+    }
+  ]
+}

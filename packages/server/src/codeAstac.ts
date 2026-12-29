@@ -41,7 +41,10 @@ export function testAstac(p: { text: string }): AstacTested {
   return { checked: checked(r), tests: (r.tests ?? []).map((t) => ({ name: t.name, ok: t.ok, problem: typeof t.problem === 'string' ? t.problem : (t.problem?.msg ?? null) })) };
 }
 
-export async function tryAstac(deps: ChangesDeps, p: CodePlace & { text: string; answers: string; give?: Record<string, string> }): Promise<AstacTried> {
+/** Its own echo of each question: the card and the receipts say it better. */
+const ECHO = /^\s+\? /;
+
+export async function tryAstac(deps: ChangesDeps, p: CodePlace & { text: string; answers: string; give?: Record<string, string>; trace?: boolean }): Promise<AstacTried> {
   const text = program(p.text);
   const answers = String(p.answers ?? '').replace(/[^yn]/g, '').slice(0, 200);
   placeOf(deps, p);
@@ -56,15 +59,15 @@ export async function tryAstac(deps: ChangesDeps, p: CodePlace & { text: string;
   }
   for (const [name, value] of Object.entries(p.give ?? {}).slice(0, 20)) files.push([`give:${name}`, String(value).replace(/[\u0001\u0002]/g, '')]);
   const [day, time] = astac.dayAndTime(new Date(), personTimeZone());
-  const r = astac.look('run', text, { answers, day, time, files });
+  const r = astac.look(p.trace ? 'debug' : 'run', text, { answers, day, time, files });
   return {
     ...checked(r),
     who: r.who ?? '',
-    // Its own echo of each question: the card and the receipts say it better.
-    out: (r.out ?? []).filter((l) => !/^\s+\? /.test(l)),
+    out: (r.out ?? []).filter((l) => !ECHO.test(l)),
     receipts: r.receipts ?? [],
     ask: r.waiting == null ? null : { question: r.waiting, who: r.asker ?? r.who ?? '', acts: r.acts ?? [], all: r.allActs === true, allows: r.allows ?? [], stops: r.stops ?? null },
     stopped: r.stopped ? { msg: r.stopped.msg, line: r.stopped.line ?? 0 } : null,
+    ...(r.trace ? { trace: { ...r.trace, steps: r.trace.steps.map((x) => ({ ...x, out: (r.out ?? []).slice(0, x.out).filter((l) => !ECHO.test(l)).length })) } } : {}),
   };
 }
 

@@ -50,7 +50,7 @@ function checked(p: MethodParams['space.save'], was: Space | null, deps: RpcDeps
     to.name = name;
   }
   if (p.wall !== undefined) {
-    if (!/^[a-z]{1,20}$/.test(p.wall)) throw bad('That isn’t a wallpaper.');
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(p.wall)) throw bad('That isn’t a wallpaper.');
     to.wall = p.wall;
   }
   if (p.hush !== undefined) {

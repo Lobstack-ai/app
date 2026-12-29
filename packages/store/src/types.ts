@@ -7,6 +7,7 @@
  * without adding concurrency.
  */
 
+import type { PageAsk, ThreadPage } from './threadPage.js';
 import type { ComputerHolds,
   DataHolds, DataLeftovers } from '@harness/core';
 import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
@@ -1115,6 +1116,8 @@ export interface UsageRepo {
     incomplete: number;
     basis: Record<CostBasis, number>;
     byModel: SpendSummary['byModel'];
+    chosen: SpendSummary['chosen'];
+    days: SpendSummary['days'];
     requestsByBot: Map<Id, number>;
     /** Side calls (not turns): their cost by bot, and by kind. */
     sideByBot: Map<Id, number>;
@@ -1441,6 +1444,8 @@ export interface Store {
   /** Run history per routine and trigger, for the canvas. See repos/automationRuns.ts. */
   readonly automationRuns: AutomationRunRepo;
   readonly artifacts: ArtifactRepo;
+  /** A conversation, a piece at a time (threadPage.ts). */
+  threadPage(threadId: Id, ask: PageAsk): ThreadPage;
   readonly tables: TableRepo;
   /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */
   readonly memory: MemoryRepo;
@@ -1512,6 +1517,8 @@ export interface OpenStoreOptions {
   file: string;
   /** Name used when the database is created empty. */
   workspaceName?: string;
+  /** Lobstack's folder was renamed: paths kept in the database are written the new way. */
+  moved?: { from: string; to: string };
 }
 
 /**

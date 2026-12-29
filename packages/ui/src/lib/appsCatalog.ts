@@ -75,6 +75,8 @@ export interface AppsOpen {
   sheet?: AppsSheet | null;
   /** LobstackOS: which of the Store's shelves to open on, and the listing on it. */
   shelf?: string;
+  /** The chip on it. */
+  sub?: string;
   item?: string | null;
 }
 

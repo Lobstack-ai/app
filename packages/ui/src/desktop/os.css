@@ -617,3 +617,6 @@ button.p-prv-row {
 @media (hover: hover) {
   .lobos .dep-places button:not(:disabled, [aria-checked='true']):hover { background: var(--chip); }
 }
+
+/* A count on the chip that is picked takes the chip's own color, not the page's grey. */
+:where(.lobos) .p-st-chip.p-on .p-muted { color: inherit; }

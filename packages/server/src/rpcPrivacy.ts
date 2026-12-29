@@ -17,10 +17,13 @@ import { searchBazaar } from './payments/discover.js';
 import { privacyReport } from './privacy.js';
 import type { RpcDeps } from './rpc.js';
 import { updateSkill } from './skillService.js';
+import { installerFor } from './astacTools.js';
+import { installAstac } from './codeAstac.js';
+import { filesOf, filled, PackageRefused, packageOf, putBooks } from './storeAstac.js';
 import { RatingRefused, type StoreRatings } from './storeRatings.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'store.services' | 'astac.check' | 'skill.updates' | 'skill.updateFromLibrary';
+type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'store.services' | 'store.astac' | 'astac.check' | 'skill.updates' | 'skill.updateFromLibrary';
 
 function owner(deps: RpcDeps, message: string): void {
   if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
@@ -42,7 +45,7 @@ async function inWords<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (err) {
-    if (err instanceof RatingRefused) throw new ProtocolError(ErrorCodes.CONFLICT, err.message);
+    if (err instanceof RatingRefused || err instanceof PackageRefused) throw new ProtocolError(ErrorCodes.CONFLICT, err.message);
     throw err;
   }
 }
@@ -89,17 +92,31 @@ export const reportHandlers: { [M in Methods]: Handler<M> } = {
   'store.services': async (p, deps) => {
     owner(deps, 'Only the person who owns this computer can look for things to pay for.');
     try {
-      const found = await searchBazaar(String(p.query ?? '').trim() || 'data', { limit: 40 });
+      const found = await searchBazaar(String(p.query ?? '').trim() || 'data');
       return {
-        services: found.map((f) => {
+        services: found.filter((f) => URL.canParse(f.url)).map((f) => {
           const usd = f.prices.map((x) => Number.parseFloat(x)).filter((n) => Number.isFinite(n) && n > 0);
-          return { url: f.url, host: new URL(f.url).hostname, description: f.description, prices: f.prices, usd: usd.length > 0 ? Math.min(...usd) : null, payable: f.monad };
+          return { url: f.url, host: new URL(f.url).hostname, description: f.description, prices: f.prices, usd: usd.length > 0 ? Math.min(...usd) : null, payable: f.payable };
         }),
       };
     } catch (err) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `The list of services can’t be read right now: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
+  'store.astac': (p, deps) =>
+    inWords(
+      (async () => {
+        owner(deps, 'Only the person who owns this computer can add packages.');
+        const id = String(p.id);
+        const pack = packageOf(id);
+        /* Parts for the person's own programs, with no agent in them: they go in a project, and run nowhere by themselves. */
+        if (!/^agent\s+[A-Z]/m.test(pack.program)) return { install: null, bot: null, library: filesOf(id, pack) };
+        const dir = deps.orchestrator.astacPrograms();
+        const done = await installAstac({ text: filled(pack, p.settings), ...(p.go === true ? { go: true } : {}) }, installerFor({ store: deps.store, bus: deps.bus, dir, connectors: deps.connectors }));
+        if (p.go === true) putBooks(astac.filesDir(dir, done.install.agent.name), pack.files);
+        return { library: null, ...done };
+      })(),
+    ),
   'store.ratings': async (_p, deps) => {
     const t = await deps.storeRatings?.totals();
     return { on: t?.on ?? false, ratings: t?.ratings ?? {} };

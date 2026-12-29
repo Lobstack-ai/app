@@ -33,8 +33,10 @@ git tag v0.2.0 && git push --tags
 
 The tag push builds on Windows, macOS and Linux, checks that the tag matches
 `tauri.conf.json`, runs `pnpm verify --phase=pkg`, and opens a **draft** release
-with the artifacts attached. Draft, because somebody should install one before
-the world can. The release body is `release-notes/vX.Y.Z.md` when that file is
+with the artifacts attached. Before anything is attached, the finished Windows and
+Mac apps are installed on a clean machine, opened twice, and (Windows) put over the
+last release while it runs (`scripts/try-installed.mjs`); the pictures it takes are
+on the run. Draft, because somebody should still look at one before the world can. The release body is `release-notes/vX.Y.Z.md` when that file is
 in the tagged commit, and GitHub's generated notes when it isn't, so write it in
 the version-bump PR.
 
@@ -131,7 +133,7 @@ interchangeable: point the app at one and serve the other and the update simply
 never happens.
 
 It is served from the website repository, not from here, and it has to be:
-`Lobstack-ai/app` is private, the updater carries no credential, and a URL
+the updater was built while `Lobstack-ai/app` was private, it carries no credential, and a URL
 pointing at a private release asset is a 404 on every machine in the world. So
 the manifest's `url` points back at `lobstack.ai`, which holds a GitHub token
 server-side and streams the payload through. The handler is

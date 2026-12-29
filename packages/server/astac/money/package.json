@@ -1,0 +1,12 @@
+{
+  "id": "money",
+  "version": "1.0.0",
+  "name": "Exact Money",
+  "sub": "Astac",
+  "line": "Split an amount so it adds up to the cent",
+  "about": "Take a percent of an amount, or split one between people so that the parts add up to the whole. The odd cents go to the first ones.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true
+}

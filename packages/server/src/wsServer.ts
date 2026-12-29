@@ -83,8 +83,8 @@ export interface WsServerOptions {
 
 /** Where `verifyClient` leaves who a connection is, for the `connection` handler. */
 const CALLER = Symbol('harness.caller');
-/** The owner's terminal, mail, calendars, lock screen, models and plans. */
-const OWNERS_EVENT = /^(terminal|mail|calendar|lock|models|plan)\./;
+/** The owner’s terminal, programs being debugged, mail, calendars, lock screen, models and plans. */
+const OWNERS_EVENT = /^(terminal|mail|calendar|lock|models|plan)\.|^code\.debug$/;
 type IdentifiedRequest = IncomingMessage & { [CALLER]?: Caller };
 
 /**

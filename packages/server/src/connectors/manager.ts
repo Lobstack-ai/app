@@ -1,6 +1,6 @@
 import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
-import { delimiter, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACK_CUSTOM_CONNECTOR_KINDS, type Connector, type ConnectorCheckOutcome, type Id, type McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
@@ -8,7 +8,7 @@ import { vaultUpdate, type SecretVault } from '../vault.js';
 import { catalogEntry, REVIEWED_READS } from './catalog.js';
 import { FIRST_START_TIMEOUT_MS, RUN_FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
 import { McpPool, type astac } from '@harness/runtime';
-import { loadProduct, resourceDir } from '../config.js';
+import { defaultDataDir, loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
 import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
 import { linearAuthorization, relayOrigin } from './signIn.js';
@@ -149,10 +149,10 @@ function browserEnv(): Record<string, string> {
       : {}),
     // The browser server is a separate process and cannot read
     // product.config.json, so it has to be told where our data lives.
-    // Without this it fell back to a hardcoded 'agent-harness', and a rename
-    // would have stranded every logged-in browser profile in a directory
-    // nothing points at any more.
-    HARNESS_DATA_DIR_NAME: loadProduct().dataDirName,
+    // Without this it fell back to the folder's old name, and a rename would
+    // have stranded every logged-in browser profile in a directory nothing
+    // points at any more.
+    HARNESS_DATA_DIR_NAME: basename(defaultDataDir()),
     // The live view's side door (browser/live.ts), opened only to this daemon.
     HARNESS_LIVE_TOKEN: liveToken(),
   };

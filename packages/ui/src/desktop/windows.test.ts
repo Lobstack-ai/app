@@ -9,6 +9,19 @@ const area = { w: 1440, h: 868 };
 const open = (...apps: AppId[]): Desk => apps.reduce((d, a) => openApp(d, a, area), emptyDesk());
 
 describe('opening and stacking', () => {
+  it('stays whole on a smaller screen, and goes back to its place on the first one', () => {
+    const big = { w: 1440, h: 868 };
+    const little = { w: 900, h: 568 };
+    const d = openApp(emptyDesk(), 'lobstack', big);
+    const at = frameOf(d.wins[0]!, little);
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.w).toBeLessThanOrEqual(little.w);
+    expect(at.y + at.h).toBeLessThanOrEqual(little.h - DOCK_ROOM);
+    expect(frameOf(d.wins[0]!, big)).toEqual(d.wins[0]!.rect);
+    const hung = placeApp(d, 'lobstack', { x: 1000, y: 60, w: 800, h: 500 }, big);
+    expect(frameOf(hung.wins[0]!, little).x).toBe(little.w - 96);
+  });
+
   it('opens a window on the screen, and a second one beside it rather than on top', () => {
     const d = open('lobstack', 'agents');
     const [a, b] = d.wins;

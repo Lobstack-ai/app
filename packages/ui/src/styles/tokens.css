@@ -586,6 +586,11 @@
   --acc-clay: #e3a78c;
   --acc-moss: #a9c48a;
   --acc-stone: #b4b9c4;
+  --art-ground: #101114;
+  --art-ink: #f7f7f8;
+  --art-ink-dark: #15161a;
+  --art-shade: 0 1px 3px rgba(0, 0, 0, 0.75), 0 0 10px rgba(0, 0, 0, 0.45);
+  --art-shade-dark: 0 0 4px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 255, 255, 0.8);
   --sv-deep: 66 88 205;
   --sv-mid: 148 169 242;
   --sv-wait: 232 178 92;

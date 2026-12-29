@@ -1090,10 +1090,10 @@ async function phaseShell() {
     'the template writes it quoted; used raw it matches nothing and the fix no-ops',
   );
   record(
-    'the data directory did not move with the name',
-    JSON.parse(readFileSync(join(ROOT, 'product.config.json'), 'utf8')).dataDirName ===
+    'the credential-store entry did not move with the name',
+    JSON.parse(readFileSync(join(ROOT, 'product.config.json'), 'utf8')).credentialName ===
       'agent-harness',
-    'renaming it relocates the workspace database and orphans the vault key',
+    'under another name the vault key is not found, and every stored secret is unreadable',
   );
   record(
     'the window stops the daemon between downloading and installing',

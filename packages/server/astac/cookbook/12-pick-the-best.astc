@@ -1,0 +1,28 @@
+// RECIPE 12: Ask a model for a few, and keep the best one.
+// Learn: astac/judge, and a limit on how often it may ask.
+import "astac/judge"
+
+agent BestTitle {
+  uses model, files
+  limit model 8 per run
+
+  fn main(about: Text) -> Text {
+    var options: List[Text] = []
+    for i in 0..3 {
+      let t = (model.answer("Write one title, under eight words. Make it different from: {options.join(" | ")}", about) else "").trim()
+      if not t.is_empty() { options.push(t) }
+    }
+    if options.is_empty() { return "" }
+    best_of(options, "Clear, honest and short")
+  }
+}
+
+test "keeps the one with the highest mark" {
+  trial.model("One")
+  trial.model("Two")
+  trial.model("Three")
+  trial.model("4")
+  trial.model("9")
+  trial.model("6")
+  expect BestTitle.run("a bakery") == "Two"
+}

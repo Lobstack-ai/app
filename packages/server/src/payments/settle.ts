@@ -43,7 +43,7 @@ export const SETTLE_MAX_AGE_MS = 24 * 60 * 60_000;
 export async function settleOne(payments: PaymentService, store: Store, p: ChainPayment, deps: ChainDeps = {}): Promise<ActResult | null> {
   if (p.kind === 'x402' && p.plan.authorization) return p.status === 'sent' ? settleAuthorization(payments, store, p, p.plan.authorization, deps) : null;
   if (!p.txHash || (p.status !== 'sent' && p.status !== 'failed')) return null;
-  const net = payments.network;
+  const net = payments.networkOf(p);
   const hash = p.txHash as `0x${string}`;
   const now = { ...deps, waitMs: 0 };
   const receipt = await readReceipt(net, hash, now);
@@ -88,7 +88,7 @@ async function settleAuthorization(
   auth: NonNullable<ChainPayment['plan']['authorization']>,
   deps: ChainDeps,
 ): Promise<ActResult | null> {
-  const net = payments.network;
+  const net = payments.networkOf(p);
   // The transaction the seller named may have been late, not made up. Its receipt says more than "used".
   if (p.txHash && (await readReceipt(net, p.txHash as `0x${string}`, deps)).ok) {
     return verifyPayment(payments, store, p.id, p.txHash as `0x${string}`, { ...deps, waitMs: 0 });

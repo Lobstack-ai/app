@@ -490,6 +490,25 @@ jobs:
       - name: What was produced
         shell: bash
         run: node scripts/verify-release.mjs
+      # The very files about to be released, on a computer that never had them:
+      # installed, opened twice, taken off, and put over the last version while
+      # it runs. A signed Mac app is asked about the way a Mac asks. Anything
+      # wrong stops the release here, while nobody has it.
+      - name: Install it and open it
+        if: matrix.target != 'linux'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/try-installed.mjs --out=pictures ${{ matrix.target == 'macos' && env.HAVE_APPLE_CERT == 'true' && '--signed' || '' }}
+      - name: Keep the pictures
+        if: always() && matrix.target != 'linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: installed-app-${{ matrix.target }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
       # When a leg fails, its log comes back as a branch, `ci-logs/<run>-<target>-failed`,
       # because the people fixing a release do not always have the Actions page
       # in front of them (2026-10-02: 0.11.1 and 0.11.2 failed on macOS and
@@ -818,61 +837,25 @@ jobs:
               echo "  published $TAG as a PRERELEASE — installable, never offered as an update"
               ;;
             *)
-              gh release edit "$TAG" --draft=false --latest
+              # Made by hand on github.com it starts as a pre-release, so nobody is
+              # offered it before the installers are on it. Now they are.
+              gh release edit "$TAG" --draft=false --prerelease=false --latest
               echo "  published $TAG — the download button reads this within the minute"
               ;;
           esac
 
-  # Stable releases update package indexes after the release is public. The
-  # initial Winget package is submitted once by a maintainer; set the repository
-  # variable WINGET_PACKAGE_READY=true after that PR merges.
-  winget-update:
+  # winget hears about a stable release once it is public. Set the repository
+  # variable WINGET_PACKAGE_READY=true after Microsoft has taken the first one
+  # (packaging/winget/README.md).
+  winget:
     needs: [publish]
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && vars.WINGET_PACKAGE_READY == 'true'
-    runs-on: windows-latest
-    steps:
-      - name: Submit Winget update
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)) {
-            throw "WINGET_TOKEN is not configured; set it after the initial winget-pkgs package is merged."
-          }
-          $version = $env:TAG.TrimStart('v')
-          $url = "https://www.lobstack.ai/api/download/app?platform=windows&version=${version}&asset=Lobstack_${version}_x64-setup.exe&utm_source=winget"
-          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
-          .\wingetcreate.exe update Lobstack.Lobstack --version $version --urls "$url|x64" --submit --token $env:WINGET_TOKEN
+    permissions:
+      contents: read
+    uses: ./.github/workflows/winget.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit
 
-  homebrew-update:
-    needs: [publish]
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && vars.HOMEBREW_TAP_READY == 'true'
-    runs-on: macos-latest
-    steps:
-      - name: Update the Homebrew tap
-        env:
-          TAG: ${{ github.ref_name }}
-          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${TAP_TOKEN:-}" ]; then
-            echo "TAP_TOKEN is not configured; create Lobstack-ai/homebrew-tap first."
-            exit 1
-          fi
-          version="${TAG#v}"
-          url="https://www.lobstack.ai/api/download/app?platform=macos&version=${version}&asset=Lobstack_${version}_aarch64.dmg&utm_source=homebrew"
-          curl --fail --location --retry 3 --output /tmp/lobstack.dmg "$url"
-          sha="$(shasum -a 256 /tmp/lobstack.dmg | awk '{print $1}')"
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/Lobstack-ai/homebrew-tap.git" tap
-          cd tap
-          ruby -e 'p=ARGV[0]; v=ARGV[1]; s=ARGV[2]; x=File.read(p); x.sub!(/version "[^"]+"/, %Q{version "#{v}"}); x.sub!(/sha256 "[^"]+"/, %Q{sha256 "#{s}"}); abort "cask fields not found" unless x.include?(%Q{version "#{v}"}) && x.include?(%Q{sha256 "#{s}"}); File.write(p,x)' Casks/lobstack.rb "$version" "$sha"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/lobstack.rb
-          if git diff --cached --quiet; then
-            echo "Cask already at ${version}"
-          else
-            git commit -m "lobstack ${version}"
-            git push origin HEAD
-          fi
+  # Homebrew needs no step here: Lobstack-ai/homebrew-tap looks for a new release
+  # itself every few hours (its .github/workflows/update.yml).

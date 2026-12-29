@@ -13,7 +13,7 @@
  * written and they are told.
  */
 
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -53,7 +53,16 @@ const snapshot = (root: string): Promise<string> =>
   aside(root, async (run, index) => {
     // Starting from the real one saves reading every file again.
     const own = (await must(['rev-parse', '--git-path', 'index'], root)).trim();
-    await copyFile(join(own.startsWith('/') || /^[a-z]:/i.test(own) ? '' : root, own), index).catch(() => undefined);
+    const from = join(own.startsWith('/') || /^[a-z]:/i.test(own) ? '' : root, own);
+    try {
+      await copyFile(from, index);
+      // Git reads a file again when it changed in the same second its index was written, and knows that
+      // second by the index's own date. A copy dated now would hide a change made right after a commit.
+      const at = Math.floor((await stat(from)).mtimeMs / 1000);
+      await utimes(index, at, at);
+    } catch {
+      await rm(index, { force: true });
+    }
     await run(['add', '-A']);
     return (await run(['write-tree'])).trim();
   });

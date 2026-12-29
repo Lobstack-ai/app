@@ -61,3 +61,11 @@ jobs:
           EOF
           )
           gh issue create --repo "$REPO" --title "$title" --body "$body"
+
+          # Only the newest is worth posting. The older reminders close with a
+          # link to this one, so the list of issues stays a list of work.
+          gh issue list --repo "$REPO" --state open --author "app/github-actions" --limit 100 --json number,title \
+            --jq '.[] | select(.title | test("^Post v[0-9.]+: X, LinkedIn, Facebook$")) | "\(.number)\t\(.title)"' \
+            | while IFS=$'\t' read -r number old; do
+                [ "$old" = "$title" ] || gh issue close "$number" --repo "$REPO" --reason "not planned" --comment "${TAG} is out, so that is the one to post."
+              done

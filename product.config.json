@@ -1,5 +1,6 @@
 {
-  "_comment": "Product identity. id and dataDirName are deliberately still agent-harness: they name the on-disk data directory and the OS credential-store entry, so changing them relocates the workspace database and orphans the vault key. Rename those only alongside a migration that adopts the old paths.",
+  "_comment": "Product identity. dataDirName is the folder on the computer; one still called agent-harness is renamed on the first start (packages/server/src/dataFolder.ts, src-tauri/src/data_folder.rs). credentialName is the entry in the system credential store and stays what it always was: another name would look like a new computer and lose the vault key.",
+  "credentialName": "agent-harness",
   "id": "agent-harness",
   "displayName": "Lobstack",
   "shortName": "Lobstack",
@@ -16,5 +17,5 @@
   "funnelUrl": "https://www.lobstack.ai/api/funnel/first-answer",
   "_gatewayClient": "What the Gateway is told in x-lobstack-client, before the /version. Not the display name: that is also the company's, and lobstack/... would read as the website's own traffic. Unset, a white-label build reports its display name as a slug.",
   "gatewayClient": "lobstack-app",
-  "dataDirName": "agent-harness"
+  "dataDirName": "LobstackOS"
 }

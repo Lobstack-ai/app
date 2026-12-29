@@ -194,7 +194,7 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
 
   useEffect(() => {
     let live = true;
-    void actions.ask('runs.ledger', { status: 'done', limit: 12 }).then((l) => live && l && setRecent(l.runs));
+    void actions.ask('runs.ledger', { status: 'done', limit: 40 }).then((l) => live && l && setRecent(l.runs));
     actions.transport.request('files.recent', {}).then((r) => live && setFiles(r.entries), () => undefined);
     box.current?.focus({ preventScroll: true });
     const away = (e: PointerEvent): void => {
@@ -234,7 +234,8 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
   const over = held?.to.on === 'start' ? held.to.beside : undefined;
   const pins = now.pins.map(item).filter((x): x is Item => x !== null);
   /* Two jobs and two files, side by side as the design has them; more of one when there is none of the other. */
-  const jobs = recent.filter((r) => !now.hid.includes(r.runId));
+  /* One row for each conversation, its newest: four rows of the same one say nothing. */
+  const jobs = recent.filter((r, i) => !now.hid.includes(r.runId) && (!r.threadId || recent.findIndex((x) => x.threadId === r.threadId) === i));
   const docs = files.filter((f) => !now.hid.includes(f.path));
   const nJobs = Math.min(jobs.length, Math.max(2, 4 - docs.length));
   const latest = zip(jobs.slice(0, nJobs), docs.slice(0, 4 - nJobs));

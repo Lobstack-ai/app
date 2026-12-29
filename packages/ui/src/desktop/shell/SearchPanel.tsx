@@ -226,7 +226,7 @@ function StoreMark({ item, size }: { item: AppsItem; size: number }): JSX.Elemen
   if (item.type === 'app') return <AppTile kind={item.key} size={size} />;
   return (
     <span className={p('st-tile')} style={{ width: size, height: size, borderRadius: size / 4, background: 'var(--chip)' }} aria-hidden="true">
-      <G i="book" s={Math.round(size / 2)} />
+      <G i="book" s={Math.round(size / 2)} c="var(--t2)" />
     </span>
   );
 }

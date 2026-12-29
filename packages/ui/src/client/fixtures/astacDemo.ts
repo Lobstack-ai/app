@@ -28,7 +28,7 @@ async function call<T>(input: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, out, x.lob_out_len()).slice())) as T;
 }
 
-type Raw = AstacChecked & { tests?: Array<{ name: string; ok: boolean; problem: string | { msg: string } | null }>; who?: string; out?: string[]; receipts?: AstacTried['receipts']; waiting?: string | null; asker?: string; acts?: string[]; allActs?: boolean; allows?: string[]; stops?: string | null; stopped?: { msg: string; line?: number } | null };
+type Raw = AstacChecked & { tests?: Array<{ name: string; ok: boolean; problem: string | { msg: string } | null }>; who?: string; out?: string[]; receipts?: AstacTried['receipts']; waiting?: string | null; asker?: string; acts?: string[]; allActs?: boolean; allows?: string[]; stops?: string | null; stopped?: { msg: string; line?: number } | null; trace?: NonNullable<AstacTried['trace']> };
 const said = (r: Raw): AstacChecked => ({ ok: r.ok, problems: r.problems ?? [], agents: r.agents ?? [] });
 const clock = (): string[] => [new Date().toISOString().slice(0, 10), new Date().toTimeString().slice(0, 5)];
 
@@ -37,8 +37,8 @@ export async function demoTest(text: string): Promise<AstacTested> {
   const r = await call<Raw>(['test', text, '', ...clock(), ''].join('\x01'));
   return { checked: said(r), tests: (r.tests ?? []).map((t) => ({ ...t, problem: typeof t.problem === 'string' ? t.problem : (t.problem?.msg ?? null) })) };
 }
-export async function demoTry(text: string, answers: string, files: Array<[string, string]>): Promise<AstacTried> {
-  const r = await call<Raw>(['run', text, answers, ...clock(), '', ...files.map(([p, t]) => `${p}\x02${t}`)].join('\x01'));
+export async function demoTry(text: string, answers: string, files: Array<[string, string]>, trace = false): Promise<AstacTried> {
+  const r = await call<Raw>([trace ? 'debug' : 'run', text, answers, ...clock(), '', ...files.map(([p, t]) => `${p}\x02${t}`)].join('\x01'));
   return {
     ...said(r),
     who: r.who ?? '',
@@ -46,6 +46,7 @@ export async function demoTry(text: string, answers: string, files: Array<[strin
     receipts: r.receipts ?? [],
     ask: r.waiting == null ? null : { question: r.waiting, who: r.asker ?? '', acts: r.acts ?? [], all: r.allActs === true, allows: r.allows ?? [], stops: r.stops ?? null },
     stopped: r.stopped ? { msg: r.stopped.msg, line: r.stopped.line ?? 0 } : null,
+    ...(r.trace ? { trace: r.trace } : {}),
   };
 }
 export async function demoInstall(text: string): Promise<AstacInstall> {

@@ -21,6 +21,7 @@ import {
   usdcToUsd,
   type ChainPayment,
   type Id,
+  type PaymentNetwork,
   type PaymentPlanDetail,
 } from '@harness/core';
 import type { Store } from '@harness/store';
@@ -35,13 +36,16 @@ export interface TransferRequest {
   runId: Id | null;
   to: string;
   amountUsdc: string;
+  /** Which network to pay on, by its id. Absent: the wallet's own. */
+  network?: string;
   /** What the agent says it is for. */
   why?: string;
   unattended: boolean;
 }
 
 export async function planTransfer(payments: PaymentService, store: Store, req: TransferRequest, deps: ChainDeps = {}): Promise<ChainPayment | { error: string }> {
-  const net = payments.network;
+  const net = req.network ? payments.networks.find((n) => n.id === req.network) : payments.network;
+  if (!net) return { error: `This wallet cannot pay on ${req.network}. It can on ${payments.networks.map((n) => n.name).join(' and ')}.` };
   const wallet = payments.wallet(req.botId);
   if (!wallet) return { error: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
   const to = normalisePayee(req.to);
@@ -56,7 +60,7 @@ export async function planTransfer(payments: PaymentService, store: Store, req: 
     verdict: { verdict: 'refuse', why: 'not judged yet' },
     ...(req.why ? { why: oneLine(req.why) } : {}),
   };
-  const short = await shortOfUsdc(payments, wallet.address, amount, deps);
+  const short = await shortOfUsdc(net, wallet.address, amount, deps);
   if (short) plan.simulated = { ok: false, error: short, transfers: [] };
   else try {
     const [sim] = await simulateCalls(net, [{ from: wallet.address, to: net.usdc.address, data }], deps);
@@ -81,7 +85,7 @@ export async function planTransfer(payments: PaymentService, store: Store, req: 
       plan.gasLimit = limit.toString();
       const fee = limit * gasPrice;
       if (native < fee) {
-        plan.simulated = { ...plan.simulated, ok: false, error: `the wallet has ${fromAtomic(native, 18)} MON and needs about ${fromAtomic(fee, 18)} MON for gas` };
+        plan.simulated = { ...plan.simulated, ok: false, error: `the wallet has ${fromAtomic(native, 18)} ${net.native.symbol} on ${net.name} and needs about ${fromAtomic(fee, 18)} ${net.native.symbol} for gas` };
       }
     } catch (err) {
       plan.simulated = { ...plan.simulated, ok: false, error: `could not estimate gas: ${message(err)}` };
@@ -115,7 +119,7 @@ export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim().slic
 
 /** What the card and the bot are shown for a plan. Carries the plan id, which is how the act finds it. */
 export function describePlan(payments: PaymentService, p: ChainPayment): string {
-  const net = payments.network;
+  const net = payments.networkOf(p);
   const amount = `${fromAtomic(BigInt(p.amount), net.usdc.decimals)} USDC`;
   const lines = [
     `Plan ${p.id}: pay ${amount} to ${p.payTo}${p.host ? ` (${p.host})` : ''} on ${net.name}, from this agent's wallet ${p.from}.`,
@@ -127,7 +131,7 @@ export function describePlan(payments: PaymentService, p: ChainPayment): string 
   } else {
     lines.push(`Simulated on ${net.name}: FAILS -- ${p.plan.simulated.error}.`);
   }
-  if (p.plan.gasLimit) lines.push(`Gas limit ${p.plan.gasLimit} (estimate + 15%; Monad charges the limit).`);
+  if (p.plan.gasLimit) lines.push(`Gas limit ${p.plan.gasLimit} (estimate + 15%${net.native.symbol === 'MON' ? '; Monad charges the limit' : ''}).`);
   if (p.kind === 'x402') lines.push('Gas: paid by the facilitator. The agent signs a USDC authorization for exactly this amount and payee.');
   if (p.plan.why) lines.push(`Why: ${oneLine(p.plan.why)}`);
   lines.push(`Rules: ${p.plan.verdict.why}`);
@@ -140,7 +144,6 @@ export interface ActResult {
 }
 
 export async function sendTransfer(payments: PaymentService, store: Store, botId: Id, planId: Id, unattended: boolean, deps: VerifyDeps = {}): Promise<ActResult> {
-  const net = payments.network;
   /*
    * Read from the vault before the checks, so nothing runs between them and the send; judged below, where it always was.
    *
@@ -154,6 +157,7 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
   const found = payments.actionable(botId, planId);
   if ('refused' in found) throw new Error(found.refused);
   const p = found.payment;
+  const net = payments.networkOf(p);
   if (p.kind !== 'transfer') throw new Error(`Plan ${planId} is an x402 payment; paid_fetch acts on those.`);
   const v = payments.verdict(botId, { ...p, unattended });
   if (v.verdict === 'refuse') {
@@ -238,9 +242,9 @@ type VerifyDeps = ChainDeps & { waitMs?: number };
 
 /** Read the receipt and check it against the plan. */
 export async function verifyPayment(payments: PaymentService, store: Store, paymentId: Id, hash: `0x${string}`, deps: VerifyDeps = {}): Promise<ActResult> {
-  const net = payments.network;
   const p = store.payments.get(paymentId);
   if (!p) throw new Error(`payment not found: ${paymentId}`);
+  const net = payments.networkOf(p);
   const receipt = await readReceipt(net, hash, { ...deps, waitMs: deps.waitMs ?? 20_000 });
   const link = explorerTx(net, hash);
   let status: ChainPayment['status'];
@@ -267,13 +271,12 @@ export async function verifyPayment(payments: PaymentService, store: Store, paym
   return { payment, text: verification };
 }
 
-/** "the wallet holds 0 USDC and this needs 0.05": said before a simulation would only say "reverted". */
-export async function shortOfUsdc(payments: PaymentService, address: `0x${string}`, amount: bigint, deps: ChainDeps): Promise<string | null> {
-  const net = payments.network;
+/** "the wallet holds 0 USDC on ${net.name} and this needs 0.05": said before a simulation would only say "reverted". */
+export async function shortOfUsdc(net: PaymentNetwork, address: `0x${string}`, amount: bigint, deps: ChainDeps): Promise<string | null> {
   try {
     const { usdc } = await balancesOf(net, address, deps);
     if (usdc >= amount) return null;
-    return `the wallet holds ${fromAtomic(usdc, net.usdc.decimals)} USDC and this needs ${fromAtomic(amount, net.usdc.decimals)}${net.testnet ? ' (test USDC: faucet.circle.com)' : ''}`;
+    return `the wallet holds ${fromAtomic(usdc, net.usdc.decimals)} USDC on ${net.name} and this needs ${fromAtomic(amount, net.usdc.decimals)}${net.testnet ? ' (test USDC: faucet.circle.com)' : ''}`;
   } catch {
     return null; // the simulation will say what it can
   }

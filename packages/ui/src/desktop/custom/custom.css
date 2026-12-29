@@ -1,0 +1,804 @@
+/*
+ * What a person can make their own: wallpapers, themes, colors, cursors, and
+ * the Store's shelf, catalog and Astac pages. The rest of the Store is the
+ * approved design's (prototype.css).
+ */
+
+/* ---- wallpapers ---- */
+
+.os-live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lobos .p-wthumb img.os-wcenter {
+  object-position: center;
+}
+
+/* Names on the desktop are read against the picture, whatever the theme. */
+.p-stage[data-ink='light'] .p-di {
+  color: var(--art-ink);
+}
+
+.p-stage[data-ink='light'] .p-di-n {
+  text-shadow: var(--art-shade);
+}
+
+.p-stage[data-ink='light'] .p-di:hover {
+  background: color-mix(in srgb, var(--art-ink) 14%, transparent);
+}
+
+.p-stage[data-ink='dark'] .p-di {
+  color: var(--art-ink-dark);
+}
+
+.p-stage[data-ink='dark'] .p-di-n {
+  text-shadow: var(--art-shade-dark);
+}
+
+.p-stage[data-ink='dark'] .p-di:hover {
+  background: color-mix(in srgb, var(--art-ink-dark) 9%, transparent);
+}
+
+.lobos .os-walls {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.lobos .os-walls .p-wthumb {
+  aspect-ratio: 16 / 9;
+  transition: transform var(--dur) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lobos .os-walls button:hover .p-wthumb {
+    transform: translateY(-2px);
+  }
+}
+
+/* ---- themes ---- */
+
+.os-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 18px 14px;
+}
+
+.lobos .os-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+  border-radius: var(--r-lg);
+}
+
+.lobos .os-theme-w {
+  position: relative;
+  display: block;
+  border-radius: var(--r-lg);
+  transition: transform var(--dur) var(--ease);
+}
+
+.lobos .os-theme-w .p-wthumb {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-lg);
+}
+
+.lobos .os-theme[aria-pressed='true'] .p-wthumb {
+  box-shadow: 0 0 0 2px var(--win), 0 0 0 4px var(--blue);
+}
+
+.os-theme-c {
+  position: absolute;
+  left: 60%;
+  top: 46%;
+  transition: transform var(--dur-slow) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lobos .os-theme:hover .os-theme-w {
+    transform: translateY(-2px);
+  }
+
+  .lobos .os-theme:hover .os-theme-c {
+    transform: translate(-22px, -14px);
+  }
+}
+
+.lobos .os-theme:active .os-theme-w,
+.lobos .os-cshape:active,
+.lobos .os-ptr:active {
+  transform: scale(0.98);
+}
+
+/* ---- color ---- */
+
+.lobos .os-hue {
+  flex: 0 1 260px;
+  display: flex;
+}
+
+.lobos .os-hue input {
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.lobos .os-hue input::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--wheel);
+}
+
+.lobos .os-hue input::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -5px;
+  border-radius: var(--r-full);
+  background: var(--c);
+  box-shadow: 0 0 0 2px var(--win), 0 0 0 3px var(--line2);
+}
+
+.lobos .os-hue[data-on] input::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--win), 0 0 0 4px var(--c);
+}
+
+/* What the color does, on real parts. */
+.lobos .os-swatch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  margin-top: 14px;
+  padding: 20px;
+  border-radius: var(--r-lg);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-swatch .p-st-chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---- agents' cursors ---- */
+
+.lobos .os-agc-t {
+  opacity: 0.34;
+  transition-delay: calc(var(--dur-fast) / 2);
+}
+
+.lobos .os-agc-t[data-n='2'] {
+  opacity: 0.22;
+  transition-delay: var(--dur-fast);
+}
+
+.lobos .os-agc-t[data-n='3'] {
+  opacity: 0.12;
+  transition-delay: var(--dur);
+}
+
+.lobos .os-cstage {
+  position: relative;
+  height: 220px;
+  margin-bottom: 14px;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-cstage > .p-wthumb {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.os-cshapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lobos .os-cshape {
+  display: grid;
+  place-items: center;
+  height: 60px;
+  border-radius: var(--r-control);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.lobos .os-cshape:hover {
+  background: var(--chip);
+}
+
+.lobos .os-cshape[aria-pressed='true'],
+.lobos .os-ptr[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+
+.lobos .os-cshape[data-locked] img {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+/* ---- your own pointer ---- */
+
+.os-ptrs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lobos .os-ptr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 12px;
+  border-radius: var(--r-control);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--t2);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.os-ptr > span {
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.os-ptr i {
+  width: 26px;
+  height: 26px;
+  background: center / contain no-repeat;
+}
+
+.os-ptr i[data-ptr='ink'] {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M5%203l13.5%207.2-6%201.5L9.6%2017.4z%27%20fill=%27black%27%20stroke=%27white%27%20stroke-width=%271.5%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E");
+}
+
+.os-ptr i[data-ptr='comet'] {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M4%203c7.6.4%2015.6%205.4%2015.6%2011.6a5.4%205.4%200%200%201-10.7%201C8.2%2010.8%205.6%207.2%204%203z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.3%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E");
+}
+
+.os-ptr i[data-ptr='pixel'] {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M4%202h2v2h2v2h2v2h2v2h2v2h2v2h-6v2h2v4h-2v-4H8v2H6v2H4z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.4%27%20shape-rendering=%27crispEdges%27/%3E%3C/svg%3E");
+}
+
+.os-ptr i[data-ptr='ring'] {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%278%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%274%27/%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%278%27%20fill=%27none%27%20stroke=%27white%27%20stroke-width=%272%27/%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%272.2%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271%27/%3E%3C/svg%3E");
+}
+
+.p-stage[data-pointer='ink'],
+.p-stage[data-pointer='ink'] :not(input, textarea, [contenteditable='true'], [contenteditable='true'] *, .xterm *, .monaco-editor *, [class*='p-rz-'], [class*='sash'], [class*='-rs']),
+.os-ptr[data-pointer='ink'] {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M5%203l13.5%207.2-6%201.5L9.6%2017.4z%27%20fill=%27black%27%20stroke=%27white%27%20stroke-width=%271.5%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E") 5 3, auto;
+}
+
+.p-stage[data-pointer='comet'],
+.p-stage[data-pointer='comet'] :not(input, textarea, [contenteditable='true'], [contenteditable='true'] *, .xterm *, .monaco-editor *, [class*='p-rz-'], [class*='sash'], [class*='-rs']),
+.os-ptr[data-pointer='comet'] {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M4%203c7.6.4%2015.6%205.4%2015.6%2011.6a5.4%205.4%200%200%201-10.7%201C8.2%2010.8%205.6%207.2%204%203z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.3%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E") 4 3, auto;
+}
+
+.p-stage[data-pointer='pixel'],
+.p-stage[data-pointer='pixel'] :not(input, textarea, [contenteditable='true'], [contenteditable='true'] *, .xterm *, .monaco-editor *, [class*='p-rz-'], [class*='sash'], [class*='-rs']),
+.os-ptr[data-pointer='pixel'] {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M4%202h2v2h2v2h2v2h2v2h2v2h2v2h-6v2h2v4h-2v-4H8v2H6v2H4z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.4%27%20shape-rendering=%27crispEdges%27/%3E%3C/svg%3E") 4 2, auto;
+}
+
+.p-stage[data-pointer='ring'],
+.p-stage[data-pointer='ring'] :not(input, textarea, [contenteditable='true'], [contenteditable='true'] *, .xterm *, .monaco-editor *, [class*='p-rz-'], [class*='sash'], [class*='-rs']),
+.os-ptr[data-pointer='ring'] {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2726%27%20height=%2726%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%278%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%274%27/%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%278%27%20fill=%27none%27%20stroke=%27white%27%20stroke-width=%272%27/%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%272.2%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271%27/%3E%3C/svg%3E") 13 13, auto;
+}
+
+/* ---- the Store's front window ---- */
+
+.lobos .os-hero,
+.lobos .os-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-xl);
+  background-color: var(--art-ground);
+  color: var(--art-ink);
+}
+
+.lobos .os-hero {
+  aspect-ratio: 21 / 8;
+  min-height: 264px;
+  max-height: 400px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.os-hero-b,
+.os-hero-b > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.os-hero-b {
+  animation: os-hero-in var(--dur-slow) var(--ease) both;
+}
+
+/* The picture darkens, or pales, only under the words. */
+.os-hero-b::after,
+.os-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, color-mix(in srgb, var(--art-ground) 82%, transparent), color-mix(in srgb, var(--art-ground) 46%, transparent) 40%, transparent 66%);
+}
+
+.os-hero[data-ink='dark'] .os-hero-b::after {
+  background: linear-gradient(to right, color-mix(in srgb, var(--art-ink) 88%, transparent), color-mix(in srgb, var(--art-ink) 52%, transparent) 40%, transparent 66%);
+}
+
+.lobos .os-hero[data-ink='dark'] {
+  color: var(--art-ink-dark);
+}
+
+.os-hero-l {
+  position: absolute;
+  top: 50%;
+  right: 3%;
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 16px;
+  transform: translateY(-50%) rotate(-7deg);
+}
+
+.os-hero-t,
+.os-banner > div {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 376px;
+  padding: 0 0 16px 36px;
+}
+
+.os-hero-t {
+  animation: os-hero-up var(--dur-slow) var(--ease) both;
+}
+
+.lobos .os-hero-t small,
+.lobos .os-banner small {
+  color: inherit;
+  opacity: 0.78;
+}
+
+.lobos .os-hero-t p,
+.lobos .os-banner p {
+  margin: 0 0 8px;
+  opacity: 0.86;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.os-hero .p-st-hero-h,
+.os-banner .p-st-hero-h {
+  text-wrap: balance;
+}
+
+.os-hero-c {
+  position: absolute;
+  left: 66%;
+  top: 44%;
+}
+
+.os-hero-n {
+  position: absolute;
+  left: 30px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.lobos .os-hero-n button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-full);
+  color: inherit;
+  opacity: 0.7;
+}
+
+.lobos .os-hero-n button:hover {
+  opacity: 1;
+}
+
+.os-hero-n .os-hero-d {
+  width: 18px;
+}
+
+.os-hero-d::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: currentcolor;
+  opacity: 0.45;
+}
+
+.os-hero-d[aria-current]::after {
+  opacity: 1;
+}
+
+@keyframes os-hero-in {
+  from {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes os-hero-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---- your shelf ---- */
+
+.lobos .os-strip {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-strip-l {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  text-align: left;
+}
+
+.os-strip-l > .p-two {
+  flex: 0 0 auto;
+}
+
+.os-strip-r {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.os-strip-r img {
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  border-radius: 24%;
+  opacity: 0.4;
+  transition: transform var(--dur) var(--ease);
+}
+
+.os-strip-r img[data-on] {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .os-strip-l:hover img[data-on] {
+    transform: translateY(-3px);
+  }
+}
+
+.os-strip-n {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lobos .os-banner {
+  display: flex;
+  align-items: center;
+  min-height: 248px;
+  aspect-ratio: 21 / 8;
+  max-height: 360px;
+  width: 100%;
+  margin-bottom: 8px;
+  background-size: cover;
+  background-position: 100% 50%;
+}
+
+.os-banner > div {
+  padding-bottom: 0;
+}
+
+.os-level {
+  display: flex;
+  gap: 5px;
+}
+
+.os-level i {
+  width: 22px;
+  height: 5px;
+  border-radius: var(--r-full);
+  background: var(--btn);
+}
+
+.os-level i[data-on] {
+  background: var(--blue);
+}
+
+.os-quest-n {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---- stories ---- */
+
+.lobos .p-st-story.os-story {
+  background: center / cover var(--pic, none) var(--art-ground) !important;
+  color: var(--art-ink);
+}
+
+.lobos .p-st-story.os-story::before {
+  background: linear-gradient(color-mix(in srgb, var(--art-ground) 74%, transparent), color-mix(in srgb, var(--art-ground) 30%, transparent));
+}
+
+.lobos .os-story .p-st-sty span {
+  color: inherit;
+  opacity: 0.85;
+}
+
+/* ---- written in Astac ---- */
+
+.lobos .os-theme:focus-visible .p-wthumb,
+.lobos .os-mcard:focus-visible,
+.lobos .os-cshape:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.os-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.lobos .os-book {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.os-book ol {
+  margin: 10px 0 0;
+  padding: 0 0 0 20px;
+  line-height: 24px;
+}
+
+.os-book li::marker {
+  color: var(--t3);
+}
+
+.os-asks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.lobos .os-asks .p-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lobos .os-stsheet .p-fld input {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--t1);
+}
+
+/* ---- every model ---- */
+
+.lobos .os-clogo {
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--t1);
+}
+
+.os-clogo i {
+  display: block;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+.os-clogo i[data-ink] {
+  background: currentcolor;
+}
+
+.os-hero .os-clogo {
+  background: color-mix(in srgb, var(--art-ink) 12%, var(--art-ground));
+  color: var(--art-ink);
+}
+
+.os-cbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 12px 0 14px;
+}
+
+.lobos .os-cbar .p-st-chips {
+  margin: 0;
+}
+
+.os-cpicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.os-cmakers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  grid-auto-rows: 0;
+  grid-template-rows: auto;
+  overflow: hidden;
+  column-gap: 4px;
+  margin-bottom: 16px;
+}
+
+.lobos .os-cmakers button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 4px 10px;
+  border-radius: var(--r-control);
+  font-size: var(--t-meta);
+}
+
+.lobos .os-cmakers button:hover {
+  background: var(--chip);
+}
+
+.os-cmakers button span:not([aria-hidden]) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobos .os-mcard {
+  text-align: left;
+  width: 100%;
+}
+
+.os-shops {
+  margin-bottom: 16px;
+}
+
+.os-shops > small {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.os-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.lobos .os-wbig .p-wthumb {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-lg);
+  margin: 8px 0 16px;
+}
+
+/* ---- a small Store window ---- */
+
+@container win (max-width: 1040px) {
+  .os-hero-t,
+  .os-banner > div {
+    padding-left: 28px;
+    max-width: 272px;
+  }
+
+  .os-hero-n {
+    left: 22px;
+  }
+
+  .os-hero-c {
+    opacity: 0;
+  }
+}
+
+@container win (max-width: 880px) {
+  .lobos .os-strip {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .os-strip-n {
+    justify-content: space-between;
+  }
+
+  .os-hero-l {
+    opacity: 0.35;
+  }
+}
+
+.os-inside code {
+  flex: 0 0 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--t-sm) / 20px 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.os-quests {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.lobos .os-quest {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.os-quest img {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: 24%;
+}
+
+.os-quest:not([data-on]) img {
+  opacity: 0.45;
+}
+
+.lobos .os-quest .p-two small {
+  overflow: visible;
+  white-space: normal;
+}

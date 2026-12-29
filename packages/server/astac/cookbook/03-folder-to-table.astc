@@ -1,0 +1,38 @@
+// RECIPE 3: Turn a folder of files into one table.
+// Learn: types, astac/text, skipping a bad file without stopping, exact money.
+import "astac/text"
+
+type Row {
+  vendor: Text
+  amount: Money
+}
+
+agent FolderToTable {
+  uses files, clock
+
+  fn main() -> Money {
+    var rows: List[Row] = []
+    for f in files.list("invoices") else [] {
+      let text = files.read("invoices/{f}") else ""
+      let amount = parse_money(field(text, "Total")) else $0
+      if amount > $0 { rows.push(Row { vendor: field(text, "From"), amount: amount }) }
+    }
+    var out = "Vendor,Amount\n"
+    var sum = $0
+    for r in rows.sort_by("vendor") {
+      out += "{r.vendor},{r.amount}\n"
+      sum += r.amount
+    }
+    files.save("tables/{clock.today()}.csv", out)
+    sum
+  }
+}
+
+test "adds up, and skips what isn't an invoice" {
+  trial.today("2026-12-28")
+  trial.file("invoices/b.txt", "From: Figma\nTotal: $45.00")
+  trial.file("invoices/a.txt", "From: Acme\nTotal: $10.50")
+  trial.file("invoices/note.txt", "remember milk")
+  expect FolderToTable.run() == $55.50
+  expect trial.read("tables/2026-12-28.csv") == "Vendor,Amount\nAcme,$10.50\nFigma,$45.00\n"
+}

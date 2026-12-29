@@ -1,3 +1,4 @@
+import { onScreen, pinned } from './pinned.js';
 import {
   isEffort,
   cleanRuntime,
@@ -586,7 +587,7 @@ async function switchResult(deps: RpcDeps, workspaces: WorkspaceManager): Promis
   return {
     workspaces: workspaces.list(),
     activeId: workspaces.activeId,
-    bootstrap: await bootstrap(deps),
+    bootstrap: await bootstrap(onScreen(deps)),
   };
 }
 
@@ -601,20 +602,10 @@ type HandlerMap = { [M in MethodName]: Handler<M> };
 /* Views                                                               */
 /* ------------------------------------------------------------------ */
 
-function threadView(store: Store, threadId: Id): ThreadView {
-  const thread = store.threads.require(threadId);
-  return {
-    thread,
-    messages: store.messages.listByThread(threadId),
-    // One statement joined through `message`, not one per message: a forty
-    // message thread would otherwise be forty round trips.
-    attachments: store.attachments.listByThread(threadId),
-    runs: store.runs.listByThread(threadId),
-    steps: store.steps.listByThread(threadId),
-    toolCalls: store.toolCalls.listByThread(threadId),
-    approvals: store.approvals.listByThread(threadId),
-    artifacts: store.artifacts.listByThread(threadId),
-  };
+/** Messages in one reading of a conversation. More than a person scrolls through, and the same however long it gets. */
+const PAGE = 100;
+function threadView(store: Store, threadId: Id, from: { before?: Id; reach?: Id } = {}): ThreadView {
+  return { thread: store.threads.require(threadId), ...store.threadPage(threadId, { limit: PAGE, ...from }) };
 }
 
 async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
@@ -1154,7 +1145,8 @@ export const handlers: HandlerMap = {
 
   'thread.list': (p, deps) => deps.store.threads.listByChannel(p.channelId),
 
-  'thread.get': (p, deps) => threadView(deps.store, p.threadId),
+  'thread.get': (p, deps) => threadView(deps.store, p.threadId, p.reach ? { reach: p.reach } : {}),
+  'thread.earlier': (p, deps) => threadView(deps.store, p.threadId, { before: String(p.before) }),
 
   'thread.create': (p, deps) => {
     const channel = deps.store.channels.require(p.channelId);
@@ -1402,7 +1394,7 @@ export const handlers: HandlerMap = {
 
     /* A reply that corrects the bot ("no, the Tuesday numbers") is feedback (E7). */
     if (deps.taste && looksLikeCorrection(body)) {
-      const prior = deps.store.messages.listByThread(thread.id).filter((m) => m.id !== created.id).at(-1);
+      const prior = deps.store.messages.tailByThread(thread.id, 2).filter((m) => m.id !== created.id).at(-1);
       if (prior?.authorKind === 'bot') deps.taste.record({ kind: 'correction', botId: prior.authorId, messageId: created.id, text: body });
     }
 
@@ -3334,7 +3326,7 @@ export const handlers: HandlerMap = {
     const started = await signIn
       .start({ baseUrl, deviceName: friendlyDeviceName(), device: thisDevice().info() }, async (outcome) => {
         const result = await settleEngineSignIn(deps, claimId, outcome, engineAtStart, baseUrl);
-        deps.bus.emit('provider.signInResult', result);
+        onScreen(deps).bus.emit('provider.signInResult', result);
         if (result.status === 'ready') await deps.account?.keyChanged();
       })
       .catch((err: unknown) => {
@@ -3343,7 +3335,7 @@ export const handlers: HandlerMap = {
     claimId = started.claimId;
     // Every window, not just the one that asked: a second window showing a
     // fresh "Sign in" button is how one person ends up with four keys.
-    deps.bus.emit('provider.signInStarted', started);
+    onScreen(deps).bus.emit('provider.signInStarted', started);
     return started;
   },
 
@@ -3351,7 +3343,7 @@ export const handlers: HandlerMap = {
     requireAdmin(deps, 'Only an admin can cancel provider sign-in.');
     const claimId = String(p.claimId ?? '');
     if (engineSignInFor(deps).cancel(claimId)) {
-      deps.bus.emit('provider.signInResult', { claimId, status: 'cancelled' });
+      onScreen(deps).bus.emit('provider.signInResult', { claimId, status: 'cancelled' });
     }
     return { ok: true };
   },
@@ -3939,7 +3931,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
   // Lobstack key, the bot's own browser otherwise.
   deps.runtime.webSearch = webSearchAccess(resolved);
   const models = await deps.runtime.models().catch(() => []);
-  deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
+  onScreen(deps).bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
   return { provider: await providerView(deps), auth, models };
 }
 
@@ -3980,7 +3972,7 @@ export async function signOutLobstack(deps: RpcDeps, opts: { revoked?: boolean }
   }));
   const models = await deps.runtime.models().catch(() => []);
   // Every window re-reads the provider: a revoke arrives with nobody's click behind it.
-  if (opts.revoked) deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
+  if (opts.revoked) onScreen(deps).bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
   return { provider: await providerView(deps), auth, models };
 }
 
@@ -4369,7 +4361,7 @@ export async function dispatch(
    * workspace manager, not `this` -- and a helper that passes `deps` along,
    * or a sign-in callback that finishes later, carries the right caller with it.
    */
-  const scoped: RpcDeps = caller ? (Object.create(deps, { caller: { value: caller } }) as RpcDeps) : deps;
+  const scoped = pinned(caller ? (Object.create(deps, { caller: { value: caller } }) as RpcDeps) : deps);
   /* Timed, with the database time spent on it (perf.ts). The answer and any error pass through untouched. */
   return timedRequest(method, () => handler((params ?? {}) as MethodParams[MethodName], scoped));
 }

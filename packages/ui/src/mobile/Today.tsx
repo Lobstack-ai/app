@@ -3,6 +3,7 @@ import type { DevicesList, HomeOverview } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { groupWorking } from '../lib/homeNumbers.js';
+import { useOpenJobThreads } from '../lib/delegatedWaiting.js';
 import { formatClock } from '../lib/format.js';
 import { useDevices, useOverview } from '../phone/hooks.js';
 import { decidedToday, shortAgo, waitingOrder } from '../phone/words.js';
@@ -31,7 +32,8 @@ export function TodayView({ data, devices }: { data: HomeOverview | null; device
   const today = answered.filter((a) => decidedToday(a)).slice(0, 4);
   const up = state.status === 'open';
   const nameOf = (id: string): string | undefined => botById(state, id)?.name;
-  const done = (data?.recent ?? []).filter((r) => r.run.status !== 'running' && r.run.status !== 'queued').slice(0, SINCE);
+  const open = useOpenJobThreads();
+  const done = (data?.recent ?? []).filter((r) => r.run.status !== 'running' && r.run.status !== 'queued' && !open.has(r.run.threadId)).slice(0, SINCE);
   const oldest = done.at(-1)?.run.endedAt ?? null;
   const known = (wallets ?? []).map(usdOf);
   const money = known.reduce<number>((n, v) => n + (v ?? 0), 0);

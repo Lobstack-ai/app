@@ -1,4 +1,4 @@
-import { chartSvg, imageSize, parseChart, parseInline, type ChartSpec } from '@harness/core';
+import { chartSvg, imageSize, parseChart, parseInline, readable, type ChartSpec } from '@harness/core';
 import { strToU8, zipSync } from 'fflate';
 import { chartWorkbook, chartXml, type ChartPalette } from '../docxChart.js';
 import { escapeHtml, type ImageLookup, type ThreadImage } from './design.js';
@@ -375,7 +375,7 @@ export function layoutDeck(input: { title: string; theme: Theme; slides: SlideIn
 }
 
 function loadImage(ref: string, images: ImageLookup): (ThreadImage & { width: number; height: number }) | string {
-  const name = decodeURIComponent(ref.replace(/^attachment:/i, '').trim());
+  const name = readable(ref.replace(/^attachment:/i, '').trim());
   if (/^(https?:|\/\/|data:|file:)/i.test(name)) {
     return 'images must be files attached to this conversation, named like "attachment:photo.png".';
   }

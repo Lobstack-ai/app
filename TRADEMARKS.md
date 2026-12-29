@@ -61,9 +61,9 @@ app. Change:
    without `TAURI_UPDATER_PUBKEY` and `HARNESS_UPDATE_ENDPOINT` has no updater,
    which is the right starting point.
 
-The `id` and `dataDirName` fields (`agent-harness`) name the data folder on
-disk. You can keep or change them; changing them gives your app its own data
-folder.
+The `dataDirName` field (`LobstackOS`) names the data folder on disk and
+`credentialName` the entry in the system credential store. Change both, so your
+app has its own.
 
 ## What needs permission
 

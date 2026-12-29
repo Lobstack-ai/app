@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Bot, FileEntry, LedgerRun, RunSummary } from '@harness/core';
-import type { View } from '../state/store.js';
+import type { AppState, View } from '../state/store.js';
 import { APP_IDS } from './windows.js';
 import { DESK_APPS, FIRST_PLACES, movePlace, ownerOf, PLACED } from './apps.js';
-import { jobsNow } from './agentsNow.js';
+import { doing, jobsNow } from './agentsNow.js';
 import { agentFor } from './ask.js';
 import { finishedBy } from './os/HomePage.js';
 import { byDay } from './os/ReceiptsPage.js';
@@ -57,6 +57,18 @@ describe('one home for each job', () => {
   });
 });
 
+describe('what an agent is doing', () => {
+  const bot = { id: 'a', name: 'Pipeline' } as unknown as Bot;
+  const says = (state: string, pendingApprovals = 0): string => doing({ presence: { a: { botId: 'a', state, pendingApprovals, activeRuns: 0, spendMtdUsd: 0, budgetPaused: false } }, bots: [bot] } as unknown as AppState, bot).words;
+
+  it('says an approval is needed only when there is one to give', () => {
+    expect(says('needs_you', 1)).toBe('Needs your approval');
+    expect(says('stuck')).toBe('Stopped by a problem');
+    expect(says('needs_you')).toBe('Waiting for you');
+    expect(says('idle')).toBe('Ready');
+  });
+});
+
 describe('Home', () => {
   it('says what each agent finished, once each, and leaves out what failed', () => {
     const got = finishedBy([run('a', 'Payouts'), run('b', 'Broke', 'failed'), run('a', 'Invoices'), run('c', 'Poster')]);
@@ -64,6 +76,11 @@ describe('Home', () => {
       { botId: 'a', job: 'Payouts', more: 1, runId: 'a-Payouts' },
       { botId: 'c', job: 'Poster', more: 0, runId: 'c-Poster' },
     ]);
+  });
+
+  it('doesn’t call a plan that still waits for a yes finished', () => {
+    const r = run('a', 'Payouts');
+    expect(finishedBy([r], new Set([r.run.threadId]))).toEqual([]);
   });
 
   it('gives a job to the agent it names, and to the first when none stands out', () => {
@@ -107,9 +124,10 @@ describe('Files', () => {
 
 describe('Wallet', () => {
   it('never counts a balance it could not read', () => {
-    const w = (balances: object): number | null => usdOf({ balances } as never);
-    expect(w({ usdc: '1,204.50', native: null })).toBe(1204.5);
+    const w = (...on: object[]): number | null => usdOf({ on } as never);
+    expect(w({ usdc: '1204.5', native: null }, { usdc: '2', native: null })).toBe(1206.5);
     expect(w({ usdc: null, native: null })).toBeNull();
     expect(w({ usdc: '4', native: null, error: 'offline' })).toBeNull();
+    expect(w({ usdc: null, native: null, error: 'offline' }, { usdc: '3', native: '0' })).toBe(3);
   });
 });

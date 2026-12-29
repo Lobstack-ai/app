@@ -1,0 +1,580 @@
+[
+ {
+  "id": "cash-guard",
+  "version": "1.0.0",
+  "name": "Cash Guard",
+  "sub": "Finance",
+  "line": "Checks every bill before you’re asked to pay it",
+  "about": "Checks each bill against who you usually pay, how much and which account. It catches a changed account, the same invoice twice and a sudden jump, and holds them with the reason. Only bills that pass get a question.",
+  "needs": [
+   "Your list of vendors",
+   "A wallet with rules. Payments are on a test network for now"
+  ],
+  "doesnt": "It can’t go over its limit in one run, even with your yes",
+  "settings": [
+   {
+    "id": "limit",
+    "ask": "The most it may pay in one run",
+    "kind": "money",
+    "default": "$2,000"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "read files and save new ones",
+   "pay people, up to $2,000.00 per run",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send money"
+  ],
+  "sites": [],
+  "runs": "every Friday at 10:00",
+  "apps": []
+ },
+ {
+  "id": "collections-desk",
+  "version": "1.0.0",
+  "name": "Collections Desk",
+  "sub": "Finance",
+  "line": "Reminds people about late invoices, kindly first",
+  "about": "Finds late invoices in Stripe and writes the reminder: kind first, then plain, then with a last date. After three it stops and tells you to call. It never writes twice in a week, and leaves alone anyone you say.",
+  "needs": [
+   "Stripe, connected",
+   "An email app, connected"
+  ],
+  "doesnt": "It can’t charge, refund or change anything in Stripe",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the emails?",
+    "kind": "text",
+    "default": "The Northwind team"
+   },
+   {
+    "id": "gap",
+    "ask": "Days between two reminders",
+    "kind": "number",
+    "default": "7",
+    "min": 2,
+    "max": 60
+   }
+  ],
+  "tests": 6,
+  "inside": [],
+  "can": [
+   "read from Stripe (api read)",
+   "read email",
+   "keep notes for itself",
+   "see the date and time",
+   "read files and save new ones",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every weekday at 9:00",
+  "apps": [
+   "stripe"
+  ]
+ },
+ {
+  "id": "cookbook",
+  "version": "1.0.0",
+  "name": "Astac Cookbook",
+  "sub": "Astac",
+  "line": "Fourteen whole agents to copy and change",
+  "about": "Fourteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
+  "needs": [],
+  "doesnt": "Nothing in it runs until you run it",
+  "settings": [],
+  "library": true,
+  "tests": 22,
+  "inside": [
+   [
+    "01-tell-me.astc",
+    "Look at something and tell the person"
+   ],
+   [
+    "02-day-ahead.astc",
+    "Pull a few things together into one message"
+   ],
+   [
+    "03-folder-to-table.astc",
+    "Turn a folder of files into one table"
+   ],
+   [
+    "04-ask-first.astc",
+    "Do something that can't be undone"
+   ],
+   [
+    "05-pay-within-a-limit.astc",
+    "Pay, with a ceiling nobody can talk it past"
+   ],
+   [
+    "06-remember.astc",
+    "Do each thing once, even after a restart"
+   ],
+   [
+    "07-read-dont-obey.astc",
+    "Let a model read something a stranger wrote"
+   ],
+   [
+    "08-watch-a-page.astc",
+    "Read a website, and cope when it doesn't answer"
+   ],
+   [
+    "09-team-of-two.astc",
+    "Split the work so the part that reads can't send"
+   ],
+   [
+    "10-read-an-app.astc",
+    "Read from a connected app"
+   ],
+   [
+    "11-write-to-an-app.astc",
+    "Change something in a connected app"
+   ],
+   [
+    "12-pick-the-best.astc",
+    "Ask a model for a few, and keep the best one"
+   ],
+   [
+    "13-steps.astc",
+    "Something that goes through steps over days"
+   ],
+   [
+    "14-gets-better.astc",
+    "An agent that proposes a better version of itself"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "dates",
+  "version": "1.0.0",
+  "name": "Dates",
+  "sub": "Astac",
+  "line": "Add days, count between them, and skip weekends",
+  "about": "Work with days as people write them, like 2026-12-28. Add days, count the days between two, find the weekday, and get the next day people work. Leap years are handled.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 2,
+  "inside": [
+   [
+    "day_number",
+    "Days counted from one fixed day, so two days can be taken from each other. 0 for something that isn't a day"
+   ],
+   [
+    "day_from",
+    "The day a number stands for: the other way round"
+   ],
+   [
+    "add_days",
+    "The day some days later, or earlier with a minus"
+   ],
+   [
+    "days_between",
+    "How many days from one to the other"
+   ],
+   [
+    "weekday",
+    "\"Monday\" and so on"
+   ],
+   [
+    "is_weekend",
+    "Saturday or Sunday"
+   ],
+   [
+    "next_workday",
+    "The next day people work, counting this one"
+   ],
+   [
+    "days_in",
+    "How many days a month has"
+   ],
+   [
+    "two",
+    "A number with two digits: 07"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "front-desk",
+  "version": "1.0.0",
+  "name": "Front Desk",
+  "sub": "Customer Support",
+  "line": "Reads new email and drafts the reply from your own answers",
+  "about": "Sorts each email as it arrives and drafts an answer using only what you wrote in your answers file. If the answer isn’t there, it says so. Anything about new bank details gets no draft at all: you’re told to call.",
+  "needs": [
+   "An email app, connected",
+   "A page of your usual answers"
+  ],
+  "doesnt": "It never replies by itself, and never guesses an answer",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the replies?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "tests": 5,
+  "inside": [],
+  "can": [
+   "read email",
+   "read files and save new ones",
+   "ask an AI model, up to 4 times per run",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "when mail arrives",
+  "apps": []
+ },
+ {
+  "id": "money",
+  "version": "1.0.0",
+  "name": "Exact Money",
+  "sub": "Astac",
+  "line": "Split an amount so it adds up to the cent",
+  "about": "Take a percent of an amount, or split one between people so that the parts add up to the whole. The odd cents go to the first ones.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "percent",
+    "A share of an amount, in whole percent, to the cent"
+   ],
+   [
+    "split_even",
+    "An amount split between people so that it adds up: the first ones get the odd cents"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "private",
+  "version": "1.0.0",
+  "name": "Private Details",
+  "sub": "Astac",
+  "line": "Cover emails and card numbers before you log them",
+  "about": "Covers the name in an email address and long runs of digits, such as card and account numbers, and keeps the last four. For notes, logs and anything somebody else will read.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "cover_email",
+    "Covers the part of an email address before the @, for logs: a***@a.com"
+   ],
+   [
+    "cover_numbers",
+    "Covers long runs of digits, like card and account numbers, and leaves the last four"
+   ],
+   [
+    "all_digits",
+    "Whether it is digits and nothing else"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "proposal-room",
+  "version": "1.0.0",
+  "name": "Proposal Room",
+  "sub": "Sales & Marketing",
+  "line": "Turns a brief into a priced proposal",
+  "about": "Drop a brief in a folder and get a proposal back. A model picks what the job needs; every price comes from your own list and is added up to the cent. Anything not on your list is left out, and you’re told.",
+  "needs": [
+   "Your price list, one thing on each line"
+  ],
+  "doesnt": "The model never picks a price or adds one up",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the proposal?",
+    "kind": "text",
+    "default": "The Northwind team"
+   },
+   {
+    "id": "valid",
+    "ask": "Days the price holds for",
+    "kind": "number",
+    "default": "30",
+    "min": 1,
+    "max": 365
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "read files and save new ones",
+   "ask an AI model, up to 4 times per run",
+   "read email",
+   "see the date and time",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "replace files",
+   "send email"
+  ],
+  "sites": [],
+  "runs": "when a file is added to briefs",
+  "apps": []
+ },
+ {
+  "id": "release-captain",
+  "version": "1.0.0",
+  "name": "Release Captain",
+  "sub": "Code",
+  "line": "Runs your checks, writes the notes, asks before it pushes",
+  "about": "Give it a version. It runs your checks and stops at the first one that fails. If all is well it writes release notes from what really changed, every change listed, and asks before it pushes.",
+  "needs": [
+   "A repository"
+  ],
+  "doesnt": "A release with a failing check is never offered",
+  "settings": [
+   {
+    "id": "check",
+    "ask": "The first check to run",
+    "kind": "command",
+    "default": "npm run typecheck"
+   },
+   {
+    "id": "test",
+    "ask": "How your tests run",
+    "kind": "command",
+    "default": "npm test"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "run code in a sandbox",
+   "read files and save new ones",
+   "ask an AI model, up to 3 times per run",
+   "see the date and time",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "push code",
+   "replace files"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "robot-cell",
+  "version": "1.0.0",
+  "name": "Robot Cell",
+  "sub": "Code",
+  "line": "Plans the hour for a group of robots, one yes at a time",
+  "about": "Reads how each robot is and suggests what’s next: charge, stop for service, or take a job. One yes moves one robot, once. A robot with somebody near it, an old report or a missing answer isn’t even offered.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system"
+  ],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [
+   {
+    "id": "battery",
+    "ask": "Charge below this many percent",
+    "kind": "number",
+    "default": "20",
+    "min": 5,
+    "max": 80
+   },
+   {
+    "id": "service",
+    "ask": "Hours between services",
+    "kind": "number",
+    "default": "500",
+    "min": 10,
+    "max": 20000
+   }
+  ],
+  "robots": true,
+  "tests": 5,
+  "inside": [],
+  "can": [
+   "read from Robots (get fleet)",
+   "read files and save new ones",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send to charger in Robots",
+   "start job in Robots"
+  ],
+  "sites": [],
+  "runs": "every hour",
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "smith",
+  "version": "1.0.0",
+  "name": "Smith",
+  "sub": "Code",
+  "line": "An agent that writes Astac agents, and tests them",
+  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
+  "needs": [
+   "A model"
+  ],
+  "doesnt": "What it makes can’t pay, open websites or run code",
+  "settings": [],
+  "extras": true,
+  "tests": 4,
+  "inside": [],
+  "recipes": 14,
+  "chapters": 10,
+  "can": [
+   "ask an AI model, up to 20 times per run",
+   "write and test agents",
+   "read files and save new ones"
+  ],
+  "asksFirst": [
+   "install or change an agent"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "tables",
+  "version": "1.0.0",
+  "name": "Tables",
+  "sub": "Astac",
+  "line": "Read and write spreadsheet files without breaking them",
+  "about": "Read a CSV by its headings, with commas and quotes inside a cell left alone. Write one back with every value made safe, so nothing in it can run as a formula.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 3,
+  "inside": [
+   [
+    "cells",
+    "One line of a CSV file, with commas inside \"quotes\" left where they are"
+   ],
+   [
+    "table",
+    "Each line under the headings, looked up by heading: row.get(\"Email\")"
+   ],
+   [
+    "cell",
+    "A value made safe to put in a CSV file. One that starts a spreadsheet formula gets a mark in front, so it can't run"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "tidy",
+  "version": "1.0.0",
+  "name": "Tidy Text",
+  "sub": "Astac",
+  "line": "File names, short lines and clear questions",
+  "about": "Turn a name into one fit for a file, cut a long line at a word, count things in plain words, and ask for a yes the same clear way every time.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "file_name",
+    "A name fit for a file: \"Acme, Inc.\" is acme-inc"
+   ],
+   [
+    "shorten",
+    "Cut at a word, with … when something was left out"
+   ],
+   [
+    "count",
+    "\"1 file\", \"2 files\""
+   ],
+   [
+    "question",
+    "A question for a yes, said the same way every time"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "watchtower",
+  "version": "1.0.0",
+  "name": "Watchtower",
+  "sub": "Research",
+  "line": "Tells you what changed on a page you care about",
+  "about": "Looks at a web page every morning, keeps its own copy, and tells you only what’s new or gone. Good for a rival’s prices, a supplier’s terms or a rule that keeps changing.",
+  "needs": [
+   "The address of a page"
+  ],
+  "doesnt": "It can open that one website and no other",
+  "settings": [
+   {
+    "id": "page",
+    "ask": "Which page?",
+    "kind": "page",
+    "default": "https://example.com/pricing"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "open example.com",
+   "keep notes for itself",
+   "ask an AI model, up to 5 times per run",
+   "send you notifications",
+   "read files and save new ones",
+   "see the date and time"
+  ],
+  "asksFirst": [],
+  "sites": [
+   "example.com"
+  ],
+  "runs": "every day at 7:30",
+  "apps": []
+ }
+]

@@ -1,26 +1,55 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useActions, useAppState } from '../../state/app.js';
+import { useActions, useAppState, type Actions } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { formatCents } from '../../lib/format.js';
 import { calendarAt, startsAt, useAgenda } from '../agenda.js';
 import { doing } from '../agentsNow.js';
-import { p } from '../p.js';
+import { G, p } from '../p.js';
 import { Pop, type MenuRow } from '../parts.js';
 import { widgets, type WidgetId } from '../prefs.js';
 import { useMinute } from './Bar.js';
+import { goApp } from '../goApp.js';
 import { goSettings } from './goSettings.js';
+import { Ask, Computer, Done, Focus, Mail, Month, Next, Shelf, Spend } from './MoreWidgets.js';
+import './widgets.css';
 
-/** Small and live, on the wallpaper. Each opens the app it belongs to. Settings › Desktop and Dock puts them here. */
+/** Small and live, on the wallpaper. Each opens the app it belongs to. They come from the Store, and Settings › Desktop and Dock keeps the ones you have. */
 
-export const WIDGETS: Record<WidgetId, { name: string; note: string; w: number; h: number }> = {
-  clock: { name: 'Clock', note: 'The time and date', w: 232, h: 116 },
-  today: { name: 'Today', note: 'What’s next on your calendar', w: 280, h: 196 },
-  waiting: { name: 'Approvals', note: 'What needs your yes', w: 280, h: 176 },
-  agents: { name: 'Agents', note: 'Who’s working on what', w: 280, h: 232 },
-  money: { name: 'Money', note: 'What agents sent today', w: 232, h: 132 },
-  note: { name: 'Note', note: 'A sticky note, kept on this computer', w: 232, h: 200 },
+export type WidgetKind = 'Your Day' | 'Your Agents' | 'Money and Mail' | 'This Computer';
+export const WIDGETS: Record<WidgetId, { name: string; note: string; kind: WidgetKind; w: number; h: number }> = {
+  ask: { name: 'Ask', note: 'Type a job, and the right agent takes it', kind: 'Your Agents', w: 280, h: 112 },
+  waiting: { name: 'Approvals', note: 'What needs your yes', kind: 'Your Agents', w: 280, h: 176 },
+  agents: { name: 'Agents', note: 'Who’s working on what', kind: 'Your Agents', w: 280, h: 232 },
+  next: { name: 'Up Next', note: 'What agents will do on their own, and when', kind: 'Your Agents', w: 280, h: 188 },
+  done: { name: 'Done Today', note: 'What agents finished', kind: 'Your Agents', w: 280, h: 188 },
+  clock: { name: 'Clock', note: 'The time and date', kind: 'Your Day', w: 280, h: 116 },
+  today: { name: 'Today', note: 'What’s next on your calendar', kind: 'Your Day', w: 280, h: 196 },
+  month: { name: 'Month', note: 'The whole month, with your busy days marked', kind: 'Your Day', w: 280, h: 272 },
+  timer: { name: 'Timer', note: 'Five minutes, or a stretch of quiet work', kind: 'Your Day', w: 280, h: 148 },
+  note: { name: 'Note', note: 'A sticky note, kept on this computer', kind: 'Your Day', w: 280, h: 200 },
+  mail: { name: 'Mail', note: 'The newest you haven’t read', kind: 'Money and Mail', w: 280, h: 212 },
+  spend: { name: 'Spending', note: 'Models and payments, this month and by day', kind: 'Money and Mail', w: 280, h: 188 },
+  money: { name: 'Money Sent', note: 'What agents sent today, and what’s left', kind: 'Money and Mail', w: 280, h: 132 },
+  computer: { name: 'This Computer', note: 'How hard it’s working, and the room left', kind: 'This Computer', w: 280, h: 204 },
+  shelf: { name: 'Your Shelf', note: 'What you’ve earned here, and what’s next', kind: 'This Computer', w: 280, h: 124 },
 };
+export const WIDGET_KINDS: readonly WidgetKind[] = ['Your Agents', 'Your Day', 'Money and Mail', 'This Computer'];
+
+export function widgetClass(id: WidgetId): string {
+  const [clock, money, note] = [id === 'clock', id === 'money', id === 'note'];
+  return p('dw', clock && 'dw-clock', money && 'dw-money', note && 'dw-note');
+}
+
+/** Put one on the desktop, or take it off. */
+export function flipWidget(id: WidgetId, actions: Actions, screen: { w: number; h: number }): void {
+  const was = widgets.get().list;
+  const there = was.some((w) => w.id === id);
+  widgets.set({ list: there ? was.filter((w) => w.id !== id) : [...was, { id, ...freePlace(id, was, screen) }] });
+  actions.store.toast('info', `${WIDGETS[id].name} is ${there ? 'off' : 'on'} the desktop`, { label: 'Undo', run: () => widgets.set({ list: was }) });
+}
+/** Where new ones come from. */
+export const moreWidgets = (actions: Actions): void => actions.store.set({ apps: { filter: 'all', shelf: 'looks', sub: 'Widgets' } });
 
 /** The first free place, from the top right. */
 export function freePlace(id: WidgetId, taken: ReadonlyArray<{ id: WidgetId; x: number; y: number }>, screen: { w: number; h: number }): { x: number; y: number } {
@@ -28,12 +57,13 @@ export function freePlace(id: WidgetId, taken: ReadonlyArray<{ id: WidgetId; x: 
   let x = screen.w - w - 24;
   let y = 56;
   const hit = (): boolean => taken.some((t) => x < t.x + WIDGETS[t.id].w + 12 && x + w + 12 > t.x && y < t.y + WIDGETS[t.id].h + 12 && y + h + 12 > t.y);
-  for (let tries = 0; hit() && tries < 3000; tries += 1) {
-    y += 8;
-    if (y + h > screen.h - 96) {
-      y = 56;
-      x -= 32;
-    }
+  while (hit()) {
+    y += 4;
+    if (y + h <= screen.h - 96) continue;
+    y = 56;
+    x -= 4;
+    /* No room left anywhere: on top, a little in from the corner, where it can be dragged from. */
+    if (x < 8) return { x: screen.w - w - 48, y: 80 };
   }
   return { x, y };
 }
@@ -53,12 +83,18 @@ export function Widgets({ screen, onLobstack }: { screen: { w: number; h: number
     },
     agents: () => actions.setView({ kind: 'agents' }),
     money: () => goSettings(actions, 'spending'),
+    spend: () => goSettings(actions, 'spending'),
+    month: () => calendarAt.open(),
+    next: () => actions.setView({ kind: 'routines' }),
+    done: () => {
+      onLobstack();
+      actions.setView({ kind: 'work' });
+    },
+    mail: () => goApp('mail'),
+    computer: () => goSettings(actions, 'system'),
+    shelf: () => actions.store.set({ apps: { filter: 'all', shelf: 'shelf' } }),
   };
-  const off = (id: WidgetId): void => {
-    const was = widgets.get().list;
-    widgets.set({ list: was.filter((x) => x.id !== id) });
-    actions.store.toast('info', `${WIDGETS[id].name} is off the desktop`, { label: 'Undo', run: () => widgets.set({ list: was }) });
-  };
+  const off = (id: WidgetId): void => flipWidget(id, actions, screen);
   const rows = (id: WidgetId): MenuRow[] => [
     id === 'note'
       ? {
@@ -69,21 +105,22 @@ export function Widgets({ screen, onLobstack }: { screen: { w: number; h: number
             actions.store.toast('info', 'Note cleared', { label: 'Undo', run: () => widgets.set({ note }) });
           },
         }
-      : { label: 'Open', note: 'Enter', run: () => go[id]?.() },
+      : go[id]
+        ? { label: 'Open', note: 'Enter', run: () => go[id]?.() }
+        : { label: 'Open the Store', run: () => moreWidgets(actions) },
     { label: 'Remove Widget', note: 'Delete', run: () => off(id) },
     null,
-    { label: 'Add Another Widget…', run: () => goSettings(actions, 'desktop') },
+    { label: 'Add Another Widget…', run: () => moreWidgets(actions) },
   ];
   return (
     <div id="dwidgets">
       {list.map((it) => {
         const { name, w, h } = WIDGETS[it.id];
-        const [clock, money, note] = [it.id === 'clock', it.id === 'money', it.id === 'note'];
         const at = held?.id === it.id ? held : { x: Math.max(8, Math.min(screen.w - w - 8, it.x)), y: Math.max(40, Math.min(screen.h - h - 8, it.y)) };
         return (
           <section
             key={it.id}
-            className={p('dw', clock && 'dw-clock', money && 'dw-money', note && 'dw-note', held?.id === it.id && 'mv')}
+            className={`${widgetClass(it.id)} ${p(held?.id === it.id && 'mv')}`.trim()}
             tabIndex={0}
             aria-label={name}
             style={{ left: at.x, top: at.y, width: w, height: h }}
@@ -98,7 +135,8 @@ export function Widgets({ screen, onLobstack }: { screen: { w: number; h: number
               if (e.key === 'Delete') off(it.id);
             }}
             onPointerDown={(e) => {
-              if (e.button !== 0 || (e.target instanceof HTMLTextAreaElement && document.activeElement === e.target)) return;
+              const pressed = e.target as Element;
+              if (e.button !== 0 || pressed.closest('button, input') || (pressed instanceof HTMLTextAreaElement && document.activeElement === pressed)) return;
               const el = e.currentTarget;
               const from = { x: e.clientX, y: e.clientY };
               let to: { x: number; y: number } | null = null;
@@ -131,19 +169,28 @@ export function Widgets({ screen, onLobstack }: { screen: { w: number; h: number
   );
 }
 
-const Top = ({ children, end }: { children: ReactNode; end?: ReactNode }): JSX.Element => (
+export const Top = ({ children, end }: { children: ReactNode; end?: ReactNode }): JSX.Element => (
   <div className={p('dw-h')}>
     <b>{children}</b>
     {end}
   </div>
 );
-const BODY: Record<WidgetId, () => JSX.Element> = {
+export const BODY: Record<WidgetId, () => JSX.Element> = {
   clock: () => <Clock />,
   today: () => <Today />,
   waiting: () => <Waiting />,
   agents: () => <Agents />,
   money: () => <Money />,
   note: () => <Note />,
+  month: () => <Month />,
+  ask: () => <Ask />,
+  spend: () => <Spend />,
+  next: () => <Next />,
+  done: () => <Done />,
+  mail: () => <Mail />,
+  computer: () => <Computer />,
+  timer: () => <Focus />,
+  shelf: () => <Shelf />,
 };
 
 function Clock(): JSX.Element {
@@ -155,6 +202,16 @@ function Clock(): JSX.Element {
     </>
   );
 }
+const DAY = 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4';
+const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0';
+export const TICK = 'M5 12l5 5L20 7';
+/** Nothing to show, in the middle of the room it leaves. */
+export const None = ({ i, children }: { i: string; children: ReactNode }): JSX.Element => (
+  <p className="os-w-none">
+    <G d={i} s={22} />
+    {children}
+  </p>
+);
 function Today(): JSX.Element {
   const now = useMinute();
   const next = useAgenda(1)
@@ -163,7 +220,7 @@ function Today(): JSX.Element {
   return (
     <>
       <Top>Today</Top>
-      {next.length === 0 ? <p className={p('muted')}>Nothing else today</p> : null}
+      {next.length === 0 ? <None i={DAY}>Nothing else today</None> : null}
       {next.map((e) => (
         <div key={e.id + e.start} className={p('dw-r')}>
           <i style={{ background: 'var(--blue)' }} />
@@ -180,7 +237,7 @@ function Waiting(): JSX.Element {
   return (
     <>
       <Top end={n > 0 ? <span className={p('num dw-n')}>{n}</span> : null}>Approvals</Top>
-      {n === 0 ? <p className={p('muted')}>Nothing needs you</p> : null}
+      {n === 0 ? <None i={TICK}>Nothing needs you</None> : null}
       {state.pendingApprovals.slice(0, 2).map((a) => (
         <div key={a.id} className={p('dw-r')}>
           <BotSigil id={a.botId} name={state.bots.find((b) => b.id === a.botId)?.name ?? ''} size={24} />
@@ -196,7 +253,7 @@ function Agents(): JSX.Element {
   return (
     <>
       <Top>Agents</Top>
-      {bots.length === 0 ? <p className={p('muted')}>No agents yet</p> : null}
+      {bots.length === 0 ? <None i={PERSON}>No agents yet</None> : null}
       {bots.map((b) => (
         <div key={b.id} className={p('dw-r')}>
           <BotSigil id={b.id} name={b.name} size={24} />

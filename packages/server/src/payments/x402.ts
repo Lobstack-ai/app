@@ -3,7 +3,7 @@
  * and only then is the signed authorization sent.
  *
  * plan:   request the resource; on 402, read what the seller accepts
- *         (PAYMENT-REQUIRED), pick USDC on our network with the `exact`
+ *         (PAYMENT-REQUIRED), pick USDC on a network of ours with the `exact`
  *         scheme, sign the EIP-3009 authorization HERE (it never leaves the
  *         computer at this point), and simulate exactly the call the
  *         facilitator would make with it -- transferWithAuthorization, from
@@ -27,8 +27,9 @@ import { x402Client } from '@x402/core/client';
 import { x402HTTPClient } from '@x402/core/client';
 import { registerExactEvmScheme } from '@x402/evm/exact/client';
 import type { PaymentPayload, PaymentRequired, PaymentRequirements } from '@x402/core/types';
-import { fromAtomic, usdcToUsd, type ChainPayment, type Id, type PaymentPlanDetail } from '@harness/core';
+import { fromAtomic, usdcToUsd, type ChainPayment, type Id, type PaymentNetwork, type PaymentPlanDetail } from '@harness/core';
 import type { Store } from '@harness/store';
+import { networkName } from './discover.js';
 import { simulateCalls, transfersFromLogs, type ChainDeps } from './chain.js';
 import { madeOnAnEarlierDay, PLAN_TTL_MS, type PaymentService } from './service.js';
 import { settleOne } from './settle.js';
@@ -54,8 +55,8 @@ const EIP3009_ABI = [
   },
 ] as const;
 
-/** Monad's facilitator's signer (its /supported, 2026-10-07). Used only as the `from` of the simulation. */
-export const MONAD_FACILITATOR_SIGNER = '0x7f6a2850669202519f0FE8aa912451238820Db86';
+/** Who the simulation says is asking: Monad's facilitator's signer. Anybody may hand USDC a signed authorization, so it is the same on every network. */
+const SIMULATED_SENDER = '0x7f6a2850669202519f0FE8aa912451238820Db86';
 
 const MAX_BODY_BYTES = 512 * 1024;
 const MAX_TEXT_CHARS = 20_000;
@@ -125,7 +126,7 @@ async function clientFor(payments: PaymentService, botId: Id): Promise<x402HTTPC
   const account = await payments.account(botId);
   if (!account) return null;
   const core = new x402Client();
-  registerExactEvmScheme(core, { signer: account, networks: [payments.network.id as `eip155:${number}`] });
+  registerExactEvmScheme(core, { signer: account, networks: payments.networks.map((n) => n.id as `eip155:${number}`) });
   return new x402HTTPClient(core);
 }
 
@@ -136,8 +137,7 @@ export type PlanX402Result =
 
 export async function planX402(payments: PaymentService, store: Store, req: PaidRequest, deps: HttpDeps = {}): Promise<PlanX402Result> {
   sweep();
-  const net = payments.network;
-  const url = checkUrl(req.url, net.testnet);
+  const url = checkUrl(req.url, payments.network.testnet);
   if (typeof url === 'string') return { kind: 'error', error: url };
   const wallet = payments.wallet(req.botId);
   if (!wallet) return { kind: 'error', error: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
@@ -165,14 +165,18 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
     return { kind: 'error', error: `${url.host} answered 402 but not in a form x402 can read: ${(err as Error).message}` };
   }
 
-  const usdc = net.usdc.address.toLowerCase();
-  const pick: PaymentRequirements | undefined = required.accepts.find(
-    (a) => a.network === net.id && a.scheme === 'exact' && a.asset.toLowerCase() === usdc,
-  );
-  if (!pick) {
-    const offered = required.accepts.map((a) => `${a.scheme} on ${a.network}`).join(', ') || 'nothing';
-    return { kind: 'error', error: `${url.host} does not take USDC on ${net.name} (exact). It accepts: ${offered}.` };
+  /* Every way of paying that is both the seller's and ours, in our order. */
+  const ways = payments.networks.flatMap((net) => {
+    const pick = required.accepts.find((a) => a.network === net.id && a.scheme === 'exact' && a.asset.toLowerCase() === net.usdc.address.toLowerCase());
+    return pick ? [{ net, pick, short: null as string | null }] : [];
+  });
+  if (ways.length === 0) {
+    const offered = [...new Set(required.accepts.map((a) => `${a.scheme} on ${networkName(a.network)}`))].slice(0, 6).join(', ') || 'nothing';
+    return { kind: 'error', error: `${url.host} does not take USDC on ${payments.networks.map((n) => n.name).join(' or ')} (exact). It accepts: ${offered}.` };
   }
+  for (const w of ways) w.short = await shortOfUsdc(w.net, wallet.address, BigInt(w.pick.amount), deps);
+  /* Where the money is. With none of them holding enough, the first says how much is missing. */
+  const { net, pick, short } = ways.find((w) => w.short === null) ?? ways[0]!;
   const amount = BigInt(pick.amount);
   const amountUsd = usdcToUsd(amount, net.usdc.decimals);
   const resource = { url: url.toString(), ...(required.resource?.description ? { description: String(required.resource.description).slice(0, 200) } : {}) };
@@ -187,12 +191,11 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
     plan.simulated = { ok: false, error: `the seller asks ${fromAtomic(amount, net.usdc.decimals)} USDC, over the ${req.maxUsdc} USDC this call allowed`, transfers: [] };
   } else {
     try {
-      const short = await shortOfUsdc(payments, wallet.address, amount, deps);
       if (short) {
         plan.simulated = { ok: false, error: short, transfers: [] };
       } else {
         payload = await http.createPaymentPayload({ ...required, accepts: [pick] });
-        plan.simulated = await simulateAuthorization(payments, payload, deps);
+        plan.simulated = await simulateAuthorization(net, payload, deps);
         const auth = (payload.payload as { authorization?: { nonce?: string; validBefore?: string } }).authorization;
         if (auth?.nonce && auth.validBefore) plan.authorization = { nonce: auth.nonce as Hex, validBefore: Number(auth.validBefore) };
       }
@@ -226,8 +229,7 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
 }
 
 /** Simulate the facilitator's transferWithAuthorization with this exact signature. */
-async function simulateAuthorization(payments: PaymentService, payload: PaymentPayload, deps: ChainDeps): Promise<PaymentPlanDetail['simulated']> {
-  const net = payments.network;
+async function simulateAuthorization(net: PaymentNetwork, payload: PaymentPayload, deps: ChainDeps): Promise<PaymentPlanDetail['simulated']> {
   const p = payload.payload as { signature?: string; authorization?: Record<string, string> };
   const auth = p.authorization;
   if (!p.signature || !auth) return { ok: false, error: 'the payment is not an EIP-3009 authorization', transfers: [] };
@@ -247,7 +249,7 @@ async function simulateAuthorization(payments: PaymentService, payload: PaymentP
       sig.s,
     ],
   });
-  const [sim] = await simulateCalls(net, [{ from: MONAD_FACILITATOR_SIGNER, to: net.usdc.address, data }], deps);
+  const [sim] = await simulateCalls(net, [{ from: SIMULATED_SENDER, to: net.usdc.address, data }], deps);
   const transfers = sim ? transfersFromLogs(sim.logs, (a) => (a.toLowerCase() === net.usdc.address.toLowerCase() ? net.usdc.decimals : 18)) : [];
   return { ok: Boolean(sim?.ok), ...(sim?.ok ? {} : { error: sim?.error ?? 'no result' }), transfers };
 }
@@ -299,6 +301,7 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
 
   held.delete(p.id); // one use, whatever happens next
   store.payments.setStatus(p.id, 'sent');
+  payments.sending(p);
   let out: Awaited<ReturnType<typeof request>>;
   try {
     out = await request(h.req.url, h.req, http.encodePaymentSignatureHeader(h.payload), deps);

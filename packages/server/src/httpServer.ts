@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { nonceOnlyScripts, withPicker } from '@harness/core';
+import { log } from './logger.js';
 
 /**
  * The HTTP face of the daemon.
@@ -216,10 +217,27 @@ const SHELL_ORIGINS = new Set([
   'https://tauri.localhost',
 ]);
 
-export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoot = opts.uiDir && existsSync(opts.uiDir) ? resolve(opts.uiDir) : null;
+export function createHttpServer(opts: HttpServerOptions): Server {
+  const uiRoot = opts.uiDir && existsSync(opts.uiDir) ? resolve(opts.uiDir) : null;
   const startedAt = Date.now();
 
+  /*
+   * One bad request is one bad answer. An address nobody can read (`/%`, `//`)
+   * throws where it is taken apart, and anything thrown out of here reaches the
+   * daemon's last handler, which stops every agent on the computer.
+   */
   return createServer((req, res) => {
+    try {
+      answer(req, res);
+    } catch (err) {
+      const theirs = err instanceof URIError || (err as { code?: unknown } | null)?.code === 'ERR_INVALID_URL';
+      if (!theirs) log().error('http', 'a request failed', { err });
+      if (res.headersSent) res.destroy();
+      else json(res, theirs ? 400 : 500, { error: theirs ? 'That address can’t be read.' : 'Something went wrong.' });
+    }
+  });
+
+  function answer(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
     /*
@@ -549,7 +567,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {  const uiRoo
     }
 
     serveStatic(uiRoot, url.pathname, req, res);
-  });
+  }
 }
 
 /**

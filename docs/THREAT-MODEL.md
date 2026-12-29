@@ -64,11 +64,11 @@ at something hostile.
   first answer: how many seconds from first launch to that answer, your system
   (Mac, Windows or Linux) and the app version. No key, account, device or
   workspace id goes with it, and it is sent once, to lobstack.ai. No, or no
-  answer, means it never goes; Settings › Updates shows the choice and can
+  answer, means it never goes; Settings › LobstackOS Update shows the choice and can
   change it until it has gone. An older install's figure, worked out from its
   history, is never sent.
 - **What your agents did, only if you turn on "Show agent activity in your
-  Console"** (Settings › Devices; off until you do). For each action: the
+  Console"** (Settings › Privacy and Security; off until you do). For each action: the
   agent's name, the kind of action from a fixed list ("gmail.send",
   "command.run"), the time, whether you or a rule said yes or no, this app's
   own ids for the action, agent and run, and for a wallet payment in real money
@@ -221,10 +221,10 @@ the way it would for a browser download. Linux has no such mark.
 The point of the product. Every tool call is classified by the engine, not
 guessed from its name, and an agent's policy decides what waits for you.
 
-- **Ask about everything** — every call, including reads.
-- **Ask before it changes anything** — reads run; writes, shell commands and
-  spending wait. The default.
-- **Never ask** — for a narrow agent you already trust on a schedule.
+- **Everything** — every call, including reads.
+- **Changes** — reads run; writes, shell commands and spending wait. The default.
+- **Only What Must Ask** — for a narrow agent you already trust. Deleting,
+  sending as you, paying someone new and anything that can't be undone still ask.
 
 Four things that are easy to get wrong and are deliberately not:
 

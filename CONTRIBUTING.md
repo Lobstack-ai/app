@@ -107,8 +107,8 @@ the same scripts.
 
 ### Where your data goes
 
-`%APPDATA%\agent-harness\` on Windows, `~/Library/Application Support/agent-harness/`
-on macOS and `~/.local/share/agent-harness/` on Linux: the workspace database,
+`%APPDATA%\LobstackOS\` on Windows, `~/Library/Application Support/LobstackOS/`
+on macOS and `~/.local/share/LobstackOS/` on Linux: the workspace database,
 the encrypted credential vault, engine sessions and browser profiles. Delete
 that folder to start over. (The folder keeps its old name on purpose; see the
 comment in `product.config.json`.)
