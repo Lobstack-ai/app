@@ -19,7 +19,8 @@
  * WHAT IS NOT KEPT: money, saved logins, the desktop, a page held for a
  * checkout and files on the computer, whose yes is about a moment that is
  * gone; a part of a job, a workflow, a team answer or an outside app's visit, whose
- * owner has already closed it; a dry run; and a run with more than one request open.
+ * owner has already closed it; a dry run; and a run with more than one request open. An Astac agent's run
+ * isn't either: it carries itself on, from the exact step (orchestrator `carryOn`).
  */
 
 import { isDeepStrictEqual } from 'node:util';

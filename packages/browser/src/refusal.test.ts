@@ -103,6 +103,15 @@ describe('a feed', () => {
     expect(r.text).not.toContain('javascript:');
   });
 
+  it('cannot be written to hang the agent', () => {
+    const start = Date.now();
+    for (const bad of ['<item>', '<item><title><![CDATA[a', '<link', '<item><link ', '<entry></entry'] ) {
+      feedToText(`<rss>${bad.repeat(150_000)}`, 'https://a.example');
+      feedToText(`<rss><item><title>${bad.repeat(150_000)}</title></item>`, 'https://a.example');
+    }
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
+
   it('is not other XML', () => {
     expect(feedToText('<sitemap><loc>x</loc></sitemap>', 'https://a.example')).toBeNull();
     expect(feedToText('<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><title>E</title><link rel="self" href="/s"/><link rel="alternate" href="/e"/></entry></feed>', 'https://a.example')).toContain('https://a.example/e');

@@ -1331,6 +1331,9 @@ export class Orchestrator {
 
   /** Whether a run's one waiting request can be answered after a restart (keptApproval.ts). */
   private keepable(run: Run): boolean {
+    /* An Astac agent picks its own run up where it stood, card and all (`carryOn`). Two of them would do the work twice. */
+    const bot = this.store.bots.get(run.botId);
+    if (!bot || astacProgram(botRuntime(bot))) return false;
     return canOutliveRestart({
       run,
       pending: this.store.approvals.listByRun(run.id).filter((a) => a.state === 'pending'),
