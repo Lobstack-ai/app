@@ -66,6 +66,9 @@ let hub: TerminalHub;
 let repoId: string;
 let said: string;
 let ended: number | null;
+/** What a person sees of it: Windows puts window titles and cursor moves between the words. */
+// eslint-disable-next-line no-control-regex
+const shown = (): string => said.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
 let states: CodeDebugState[];
 const call = <M extends MethodName>(method: M, params: Omit<MethodParams[M] & object, 'repoId'>): Promise<MethodResults[M]> => dispatch(method, { repoId, ...params } as MethodParams[M], deps) as Promise<MethodResults[M]>;
 const until = async <T>(what: () => T | null | undefined | false, why: string): Promise<T> => {
@@ -142,8 +145,8 @@ describe.skipIf(!pty)('running', () => {
       expect(run.run).toMatchObject({ way, debug: false });
       await until(() => ended !== null, `${way} ended`);
       expect(ended).toBe(0);
-      expect(said).toContain('Total');
-      expect(said).toContain('245');
+      expect(shown()).toContain('Total');
+      expect(shown()).toContain('245');
     }
     // One at a time: the ones before are gone.
     expect(hub.list()).toHaveLength(1);
@@ -151,7 +154,7 @@ describe.skipIf(!pty)('running', () => {
   it('stops one that would go on for ever', async () => {
     writeFileSync(join(top, FOLDER, 'src/on.js'), "setInterval(() => {}, 1000);\nconsole.log('up');\n");
     const { run } = await call('code.run', { way: 'file', path: 'src/on.js' });
-    await until(() => said.includes('up'), 'it started');
+    await until(() => shown().includes('up'), 'it started');
     await call('code.stop', { runId: run.terminalId });
     await until(() => ended !== null, 'it stopped');
   }, 20_000);
@@ -181,8 +184,8 @@ describe.skipIf(!pty)('debugging', () => {
       await call('code.step', { runId, do: 'go' });
       await until(() => ended !== null, 'it ended');
       expect(ended).toBe(0);
-      expect(said).toContain('245');
-      expect(said).not.toMatch(/ebugger/);
+      expect(shown()).toContain('245');
+      expect(shown()).not.toMatch(/ebugger/);
       expect(states.at(-1)).toMatchObject({ state: 'ended' });
     }, 30_000);
   }
@@ -229,7 +232,7 @@ describe.skipIf(!pty)('debugging', () => {
     await call('code.step', { runId, do: 'go' });
     await until(() => ended !== null, 'it ended');
     expect(ended).toBe(0);
-    expect(said).toContain('Total 200');
+    expect(shown()).toContain('Total 200');
   }, 30_000);
   it.skipIf(!python)('stops where Python breaks, then prints only the program’s own lines', async () => {
     writeFileSync(join(top, FOLDER, 'src/broken.py'), 'def go(x):\n    return x["no"]\n\n\ngo({})\n');
@@ -240,8 +243,8 @@ describe.skipIf(!pty)('debugging', () => {
     await call('code.step', { runId: run.terminalId, do: 'go' });
     await until(() => ended !== null, 'it ended');
     expect(ended).toBe(1);
-    expect(said).toContain('KeyError');
-    expect(said).not.toContain('bdb');
+    expect(shown()).toContain('KeyError');
+    expect(shown()).not.toContain('bdb');
   }, 30_000);
   it.skipIf(!python)('can be paused, and given a line to stop at while it runs', async () => {
     writeFileSync(join(top, FOLDER, 'src/loop.py'), 'import time\n\ni = 0\nwhile True:\n    i += 1\n    time.sleep(0.01)\n');
