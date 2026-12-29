@@ -145,7 +145,9 @@ const HANDOFF = /\b(in the background|background (task|job)|take your time|no ru
 const WORK = /\b(research|investigate|audit|migrate|refactor|upgrade|go through|review (all|every|each|the whole)|analy[sz]e|benchmark|clean up|triage|reconcile|compile|collect|gather|scrape|crawl|monitor|set up|configure|implement|port|rewrite|consolidate|deduplicate|find (all|every)|fix (all|every|the failing|the broken)|update (all|every)|check (all|every|each)|compare (\d+|three|four|five|several|all|every|our))\b/;
 
 /** Several steps: "then", "after that", a numbered or bulleted list. */
-const STEPS = /(\bthen\b|\bafter that\b|\bonce (that'?s|you'?ve|you have)\b|\bfinally\b|\n\s*(\d+[.)]|[-*•])\s+\S[^\n]*\n\s*(\d+[.)]|[-*•])\s+\S)/;
+const STEPS = /\bthen\b|\bafter that\b|\bonce (that'?s|you'?ve|you have)\b|\bfinally\b/;
+const LIST_LINE = /^[ \t]*(\d{1,3}[.)]|[-*•])[ \t]+\S/;
+const severalSteps = (raw: string): boolean => STEPS.test(raw.toLowerCase()) || raw.split('\n').filter((l) => LIST_LINE.test(l)).length > 1;
 
 /** The request ends on a deadline: "audit the invoices by Friday". Anywhere else it is somebody's date in the notes ("she wants a quote by Friday"). */
 const DEADLINE = /\bby (tomorrow|monday|tuesday|wednesday|thursday|friday|(the )?end of (the )?(day|week))\s*[.!]*$/;
@@ -194,7 +196,7 @@ export function routeByRules(input: RouteInput): RouteDecision | null {
 
   /* Several steps of real work, or one big one, is a job. */
   const work = WORK.test(t);
-  const steps = STEPS.test(raw.toLowerCase()) || DEADLINE.test(t);
+  const steps = severalSteps(raw) || DEADLINE.test(t);
   if (work && !question && !SMALL.test(t) && (steps || words >= 40)) {
     return { intent: 'delegate', confidence: 0.9, source: 'rule', reason: 'Several steps of work' };
   }

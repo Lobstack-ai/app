@@ -149,7 +149,7 @@ off, or make a new one, and it stops at once. How it's kept safe is in
 </div>
 
 Files, Browser, Mail, Calendar, Lobstack Code, Terminal, Wallet, Work, Store and Settings are built in.
-Your own mail, calendar and browser stay yours: agents can't see them. The money in Wallet is test
+Agents can't open your mail or calendar until you let one, and never your browser. The money in Wallet is test
 money for now.
 
 <br>

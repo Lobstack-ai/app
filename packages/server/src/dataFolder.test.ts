@@ -1,9 +1,12 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openStore } from '@harness/store';
 import { folderNow, OLD_NAME, settleFolder } from './dataFolder.js';
+
+/* A build machine's Windows disk can take seconds over a new database. */
+vi.setConfig({ testTimeout: 30_000 });
 
 /* Lobstack's folder gets the name people know, whole or not at all. */
 
