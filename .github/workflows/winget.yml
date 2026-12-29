@@ -1,34 +1,80 @@
-# Submit a new Lobstack version to winget (microsoft/winget-pkgs).
+# Lobstack on winget (microsoft/winget-pkgs), so `winget install Lobstack.Lobstack` works.
 #
-# Manual only. Do not run it until the first submission (packaging/winget)
-# has been merged into winget-pkgs; see packaging/winget/README.md.
+# Writes the manifests for a published release, has winget check them, installs
+# from them on a clean Windows, and only then sends them to Microsoft.
 #
-# The installer URL is lobstack.ai, not GitHub: Lobstack-ai/app is private, so a
-# release asset URL is a 404 for winget. `version=` pins the route to that one
-# release, so the URL and its SHA-256 stay valid after newer releases ship.
+# It sends only when WINGET_TOKEN is set and a person started it by hand, or
+# after a release once WINGET_PACKAGE_READY is true. A pull request that touches
+# this checks and installs, and sends nothing. See packaging/winget/README.md.
 name: winget
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Release tag to submit, e.g. v0.11.12
+      version:
+        description: Published version to submit, e.g. 0.13.0
         required: true
+  # The release calls this once it is public (release.yml, `winget`).
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  pull_request:
+    paths: ['packaging/winget/**', '.github/workflows/winget.yml']
 
 permissions:
   contents: read
 
 jobs:
-  submit:
+  winget:
     runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
     steps:
-      - name: Submit update with wingetcreate
+      - uses: actions/checkout@v5
+      - name: Write the manifests
+        shell: pwsh
+        run: |
+          $version = $env:VERSION
+          if (-not $version) { $version = gh release view --repo Lobstack-ai/app --json tagName --jq .tagName }
+          $dir = node packaging/winget/make.mjs $version winget-manifests
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "DIR=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir | ForEach-Object { "--- $($_.Name)"; Get-Content $_ }
+      - name: winget checks them
+        shell: pwsh
+        run: |
+          winget validate --manifest $env:DIR --disable-interactivity
+          # A warning is a different exit code from a pass, and Microsoft takes both.
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335192) { exit 1 }
+          exit 0
+      - name: And installs from them
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:DIR --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $at = "$env:LOCALAPPDATA\Lobstack"
+          if (-not (Test-Path "$at\uninstall.exe")) { throw "Nothing was installed in $at" }
+          Get-ChildItem $at -Filter *.exe | Select-Object Name, Length
+      - name: Send it to Microsoft
+        if: github.event_name != 'pull_request'
         shell: pwsh
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          TAG: ${{ inputs.tag }}
         run: |
-          $version = $env:TAG.TrimStart('v')
-          $url = "https://www.lobstack.ai/api/download/app?platform=windows&version=${version}&asset=Lobstack_${version}_x64-setup.exe&utm_source=winget"
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)) { throw "WINGET_TOKEN isn't set, so nothing was sent. packaging/winget/README.md says how to make it." }
           Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
-          .\wingetcreate.exe update Lobstack.Lobstack --version $version --urls "$url|x64" --submit --token $env:WINGET_TOKEN
+          .\wingetcreate.exe submit --token $env:WINGET_TOKEN $env:DIR
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Keep the manifests
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: winget-manifests
+          path: winget-manifests
+          if-no-files-found: ignore
+          retention-days: 30
