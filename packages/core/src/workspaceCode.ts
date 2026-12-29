@@ -2,6 +2,7 @@
  * Lobstack Code's own reading and writing (server/src/codeService.ts). Owner
  * only: it changes files in the person's project folders and runs git there.
  */
+import type { Bot } from './domain.js';
 
 /** A project, or an agent's own working copy of it from one conversation. */
 export interface CodePlace {
@@ -241,6 +242,16 @@ export interface AstacInstall {
   /** What it couldn't do in the version you have. */
   more: string[];
   fresh: boolean;
+}
+
+/** A premium package, looked at or installed. `locked`: what is missing before lobstack.ai hands it over. */
+export interface PremiumLook {
+  locked: 'login' | 'team' | null;
+  says: string | null;
+  install: AstacInstall | null;
+  bot: Bot | null;
+  /** Parts to use in your own programs, instead of an agent. */
+  library: { file: string; text: string } | null;
 }
 
 /* ---------------- packages ---------------- */

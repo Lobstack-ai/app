@@ -103,7 +103,7 @@ import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneyS
 import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
-  AstacChecked, AstacInstall, AstacTested, AstacTried,
+  AstacChecked, AstacInstall, PremiumLook, AstacTested, AstacTried,
   CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
 } from './workspaceCode.js';
 import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
@@ -1520,6 +1520,8 @@ export interface MethodParams {
   'store.rate': { listing: string; stars: number | null };
   /** Things agents can pay for by the call: a search of the x402 Bazaar. Owner only. */
   'store.services': { query?: string };
+  /** A premium Astac package. Without `go` it only says what the agent could do. `settings`: what was typed in its blanks. */
+  'store.astac': { id: string; settings?: Record<string, string>; go?: boolean };
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
   /** Library skills whose words this version changed. */
@@ -2615,6 +2617,7 @@ export interface MethodResults {
   'store.rate': { stars: number | null };
   'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
   'store.services': { services: PaidService[] };
+  'store.astac': PremiumLook;
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 

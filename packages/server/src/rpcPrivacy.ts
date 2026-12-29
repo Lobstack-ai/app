@@ -17,10 +17,13 @@ import { searchBazaar } from './payments/discover.js';
 import { privacyReport } from './privacy.js';
 import type { RpcDeps } from './rpc.js';
 import { updateSkill } from './skillService.js';
+import { installerFor } from './astacTools.js';
+import { installAstac } from './codeAstac.js';
+import { filled, PremiumRefused, putBooks } from './storeAstac.js';
 import { RatingRefused, type StoreRatings } from './storeRatings.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'store.services' | 'astac.check' | 'skill.updates' | 'skill.updateFromLibrary';
+type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'store.services' | 'store.astac' | 'astac.check' | 'skill.updates' | 'skill.updateFromLibrary';
 
 function owner(deps: RpcDeps, message: string): void {
   if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
@@ -42,7 +45,7 @@ async function inWords<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (err) {
-    if (err instanceof RatingRefused) throw new ProtocolError(ErrorCodes.CONFLICT, err.message);
+    if (err instanceof RatingRefused || err instanceof PremiumRefused) throw new ProtocolError(ErrorCodes.CONFLICT, err.message);
     throw err;
   }
 }
@@ -100,6 +103,23 @@ export const reportHandlers: { [M in Methods]: Handler<M> } = {
       throw new ProtocolError(ErrorCodes.CONFLICT, `The list of services can’t be read right now: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
+  'store.astac': (p, deps) =>
+    inWords(
+      (async () => {
+        owner(deps, 'Only the person who owns this computer can add packages.');
+        if (!deps.premium) throw new PremiumRefused('Premium packages aren’t available here.');
+        const got = await deps.premium.get(String(p.id));
+        const none = { install: null, bot: null, library: null };
+        if (got.locked) return { locked: got.locked, says: got.says, ...none };
+        const text = filled(got.pack, p.settings);
+        /* Parts to copy from, with no agent in it: it goes in a project, and runs nowhere by itself. */
+        if (!/^agent\s+[A-Z]/m.test(text)) return { locked: null, says: null, ...none, library: { file: `${String(p.id)}.astc`, text } };
+        const dir = deps.orchestrator.astacPrograms();
+        const done = await installAstac({ text, ...(p.go === true ? { go: true } : {}) }, installerFor({ store: deps.store, bus: deps.bus, dir, connectors: deps.connectors }));
+        if (p.go === true) putBooks(astac.filesDir(dir, done.install.agent.name), got.pack.files);
+        return { locked: null, says: null, library: null, ...done };
+      })(),
+    ),
   'store.ratings': async (_p, deps) => {
     const t = await deps.storeRatings?.totals();
     return { on: t?.on ?? false, ratings: t?.ratings ?? {} };

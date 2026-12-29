@@ -332,6 +332,8 @@ export interface RpcDeps {
   privacy?: import('./privacy.js').PrivacySettings;
   /** The Store's star ratings (storeRatings.ts). */
   storeRatings?: import('./storeRatings.js').StoreRatings;
+  /** Premium Astac packages, for a workspace whose plan has them (storeAstac.ts). */
+  premium?: import('./storeAstac.js').PremiumStore;
   /** The lock screen. Absent on a daemon without one. */
   lock?: import('./lock.js').ScreenLock;
   /** Every agent on this computer, paused or not. */
