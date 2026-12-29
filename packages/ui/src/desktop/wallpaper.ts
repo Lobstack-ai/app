@@ -33,8 +33,6 @@ export const GALLERY: readonly WallInfo[] = [
   art('nebula', 'Nebula', 'Galactic', 'Dust and new stars'),
   art('event-horizon', 'Event Horizon', 'Galactic', 'Light bending round the dark'),
   art('first-orbit', 'First Orbit', 'Galactic', 'Dawn, from above it'),
-  art('clay-forms', 'Clay Forms', '3D', 'Soft shapes in morning light', 'dark'),
-  art('glass-ribbon', 'Glass Ribbon', '3D', 'One long ribbon of glass', 'dark'),
   art('chrome-tide', 'Chrome Tide', '3D', 'A sea of liquid metal'),
   art('tiny-town', 'Tiny Town', '3D', 'A small street, floating'),
   art('after-rain', 'After the Rain', 'Anime', 'A railway crossing at dusk'),

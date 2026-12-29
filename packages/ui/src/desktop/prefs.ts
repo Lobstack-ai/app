@@ -80,9 +80,7 @@ export const regionPrefs = kept('harness.region', { region: '', week: 'auto' as 
 export const appPrefs = kept('harness.apps', { web: 'browser' as 'browser' | 'yours', start: ['lobstack'] as AppId[] });
 
 /** Personalization › Theme and Wallpaper › Agent Cursors. */
-export type CursorShape = 'arrow' | 'comet' | 'ring' | 'pixel' | 'spark' | Charm;
-/** What is on your shelf in the Store, each earned once (custom/shelf.ts). An agent can carry one instead of an arrow. */
-export type Charm = 'bell' | 'sphere' | 'plane' | 'planet' | 'brush' | 'arch' | 'cube' | 'arm' | 'crane';
+export type CursorShape = 'arrow' | 'comet' | 'ring' | 'pixel' | 'spark';
 export const cursorPrefs = kept('harness.cursors', { show: 'away' as 'away' | 'always' | 'never', shape: 'arrow' as CursorShape, size: 'm' as Size, name: true, doing: true, trail: true });
 /** Your own pointer. */
 export type Pointer = 'system' | 'ink' | 'pixel' | 'comet' | 'ring';

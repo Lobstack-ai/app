@@ -13,7 +13,6 @@ import { AgentPrinters, type Printing } from './printAgents.js';
 import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
-import { PremiumStore } from './storeAstac.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
@@ -666,13 +665,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       names.name = name;
     },
   };
-  /* Star ratings and premium packages for the Store window, from lobstack.ai (storeRatings.ts, storeAstac.ts). */
+  /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
   const storeSite = async (): Promise<{ origin: string; apiKey: string | null }> => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
     return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
   };
   const storeRatings = new StoreRatings(storeSite);
-  const premium = new PremiumStore(storeSite);
   const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
   /* Starting again is behind the PIN, as turning a computer on is. */
   if (lock.hasPin) lock.lock();
@@ -1086,7 +1084,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     money,
     privacy,
     storeRatings,
-    premium,
     mail,
     mailDesk,
     shown,

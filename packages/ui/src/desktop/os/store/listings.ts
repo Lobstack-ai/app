@@ -3,7 +3,8 @@ import { appGroup, appItems, matchesSearch, skillItems, type AppItem, type Skill
 import { toolLabel } from '../../../lib/connector.js';
 import { draftFrom } from '../agents/draft.js';
 import type { WallInfo } from '../../wallpaper.js';
-import premium from './premium.json';
+import { badgeFile } from '../../custom/shelf.js';
+import programs from './astac.json';
 
 /*
  * Everything the Store lists, as one kind of thing: a name, what it is, what
@@ -12,10 +13,10 @@ import premium from './premium.json';
  * library, the paid services). Nothing is rated, sized or priced by us.
  */
 
-export type Shelf = 'agents' | 'premium' | 'apps' | 'services' | 'models' | 'lob' | 'skills' | 'looks' | 'drivers';
+export type Shelf = 'agents' | 'apps' | 'services' | 'models' | 'lob' | 'skills' | 'looks' | 'drivers';
 /** Robotics is a look across the shelves, not a shelf: an agent for robots is still an agent. */
 export type Page = 'discover' | Shelf | 'robotics' | 'shelf' | 'installed' | 'updates' | 'publish';
-export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'art'; src: string } | { k: 'letter'; name: string; tone: number };
+export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
 export type Touch = readonly ['yes' | 'ask' | 'no', string];
 
 export interface Listing {
@@ -49,7 +50,8 @@ export interface Listing {
   model?: LocalModel;
   pack?: Pack;
   wall?: string;
-  premium?: Premium;
+  /** Written in Astac: an agent, or parts for your own. */
+  program?: Program;
   /** For people who build and run robots. */
   robots?: boolean;
 }
@@ -57,7 +59,6 @@ export interface Listing {
 const book = 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM8 7h7';
 export const SHELVES: Record<Shelf, { name: string; icon: string; line: string }> = {
   agents: { name: 'Agents', icon: 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0', line: 'Agents that do the work. Each one shows what it can touch before you make it' },
-  premium: { name: 'Premium', icon: 'M6 3h12l4 6-10 12L2 9zM2 9h20M8.5 9L12 21l3.5-12L12 3z', line: 'Written in Astac by Lobstack. Each one is checked and tested, and can do what its page says and nothing else' },
   apps: { name: 'Apps', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', line: 'For your agents. You choose which agent uses which app' },
   services: { name: 'Services', icon: 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5M16 13.5h.01', line: 'Things agents can pay for by the call. You see the price before anyone pays' },
   models: { name: 'Models', icon: 'M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7', line: 'Free ones run on this computer and never send your work anywhere. Cloud ones use a plan you have' },
@@ -67,7 +68,7 @@ export const SHELVES: Record<Shelf, { name: string; icon: string; line: string }
   drivers: { name: 'Hardware', icon: 'M6 7h12v10H6zM9 3v4M15 3v4M9 17v4M15 17v4M3 10h3M3 14h3M18 10h3M18 14h3', line: 'Drivers for graphics cards, printers and other devices' },
 };
 export const ROBOTICS = { name: 'Robotics', icon: 'M5 21h8M9 21v-5M9 16a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM10.5 11.5L15 5M15 5a2 2 0 1 0 0-.01M16.8 5.8L20 9M20 9l-2 2M20 9l1.5 2.5', line: 'Agents, playbooks and code for people who build and run robots' };
-export const MAIN: ReadonlyArray<Shelf | 'robotics'> = ['agents', 'premium', 'robotics', 'apps', 'models', 'looks', 'lob'];
+export const MAIN: ReadonlyArray<Shelf | 'robotics'> = ['agents', 'robotics', 'apps', 'models', 'looks', 'lob'];
 export const MORE: readonly Shelf[] = ['services', 'skills', 'drivers'];
 
 const low1 = (s: string): string => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
@@ -183,14 +184,13 @@ const agentListing = (t: BotTemplate, mine: ReadonlySet<string>): Listing => ({
   ...(t.id === 'robot-keeper' ? { robots: true } : {}),
 });
 
-/* ---- premium ---- */
+/* ---- written in Astac ---- */
 
-/** What a premium package says about itself. The program isn't here: lobstack.ai has it (server/src/storeAstac.ts). */
-export interface Premium {
+/** What one says about itself. Made by scripts/store-astac.mjs, which reads what it can touch from the program. */
+export interface Program {
   id: string;
   version: string;
   name: string;
-  art: string;
   sub: string;
   line: string;
   about: string;
@@ -198,30 +198,32 @@ export interface Premium {
   doesnt: string;
   settings: Array<{ id: string; ask: string; kind: string; default: string; min?: number; max?: number }>;
   tests: number;
+  /** Parts for your own programs, not an agent, and what they are. */
   library?: boolean;
+  inside: Array<[name: string, says: string]>;
+  robots?: boolean;
   recipes?: number;
   chapters?: number;
   can: string[];
   asksFirst: string[];
   sites: string[];
-  limit: string | null;
   runs: string | null;
   apps: string[];
 }
 const up1 = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-export const PREMIUM = premium as readonly Premium[];
-const premiumListing = (x: Premium, programs: ReadonlySet<string>): Listing => ({
-  id: `premium:${x.id}`,
-  shelf: 'premium',
+export const PROGRAMS = programs as unknown as readonly Program[];
+const programListing = (x: Program, here: ReadonlySet<string>): Listing => ({
+  id: `astac:${x.id}`,
+  shelf: x.library ? 'lob' : 'agents',
   sub: x.sub,
   name: x.name,
   line: x.line,
   about: x.about,
-  kind: x.library ? 'Parts for your programs' : x.recipes ? 'Agent, cookbook and skillbook' : 'Agent in Astac',
-  mark: { k: 'art', src: `/store/${x.art}.webp` },
+  kind: x.library ? x.version : 'Written in Astac',
+  mark: x.library ? { k: 'icon', src: badgeFile('astac') } : { k: 'face', id: `astac-${x.id}`, name: x.name, avatar: null },
   maker: null,
   ours: true,
-  have: programs.has(x.name.replace(/\W/g, '')),
+  have: here.has(x.name.replace(/\W/g, '')),
   touch: [
     ...x.can.map((c) => ['yes', up1(c)] as const),
     ...x.apps.map((a) => ['yes', `Use an app called ${a}`] as const),
@@ -230,8 +232,8 @@ const premiumListing = (x: Premium, programs: ReadonlySet<string>): Listing => (
     ...x.asksFirst.map((c) => ['ask', up1(c)] as const),
     ['no', x.doesnt],
   ],
-  premium: x,
-  ...(x.sub === 'Robotics' ? { robots: true } : {}),
+  program: x,
+  ...(x.robots ? { robots: true } : {}),
 });
 
 /* ---- models ---- */
@@ -433,7 +435,7 @@ export function listings(w: World): Listing[] {
   const own = (w.detect?.ollama.models ?? []).filter((m) => !LOCAL.some((l) => sameTag(l.tag, m)));
   return [
     ...BOT_TEMPLATES.map((t) => agentListing(t, w.made)),
-    ...PREMIUM.map((x) => premiumListing(x, w.programs)),
+    ...PROGRAMS.map((x) => programListing(x, w.programs)),
     ...TEAM_TEMPLATES.map(
       (t): Listing => ({
         id: `team:${t.id}`,

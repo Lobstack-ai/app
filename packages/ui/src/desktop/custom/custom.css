@@ -1,6 +1,6 @@
 /*
  * What a person can make their own: wallpapers, themes, colors, cursors, and
- * the Store's shelf, catalog and premium pages. The rest of the Store is the
+ * the Store's shelf, catalog and Astac pages. The rest of the Store is the
  * approved design's (prototype.css).
  */
 
@@ -169,11 +169,6 @@
 }
 
 /* ---- agents' cursors ---- */
-
-.os-charm {
-  display: block;
-  filter: drop-shadow(0 2px 3px var(--overlay));
-}
 
 .lobos .os-agc-t {
   opacity: 0.34;
@@ -344,13 +339,6 @@
   animation: os-hero-in var(--dur-slow) var(--ease) both;
 }
 
-.os-hero-b > img.os-hero-r {
-  left: auto;
-  right: 0;
-  width: 58%;
-  object-position: 50% 58%;
-}
-
 /* The picture darkens, or pales, only under the words. */
 .os-hero-b::after,
 .os-banner::before {
@@ -379,8 +367,7 @@
 }
 
 .os-hero-t,
-.os-banner > div,
-.os-feature > div {
+.os-banner > div {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -395,15 +382,13 @@
 }
 
 .lobos .os-hero-t small,
-.lobos .os-banner small,
-.lobos .os-feature small {
+.lobos .os-banner small {
   color: inherit;
   opacity: 0.78;
 }
 
 .lobos .os-hero-t p,
-.lobos .os-banner p,
-.lobos .os-feature p {
+.lobos .os-banner p {
   margin: 0 0 8px;
   opacity: 0.86;
   line-height: 20px;
@@ -411,8 +396,7 @@
 }
 
 .os-hero .p-st-hero-h,
-.os-banner .p-st-hero-h,
-.os-feature .p-st-hero-h {
+.os-banner .p-st-hero-h {
   text-wrap: balance;
 }
 
@@ -512,14 +496,12 @@
   width: 34px;
   height: 34px;
   min-width: 0;
-  object-fit: contain;
-  filter: grayscale(1);
-  opacity: 0.34;
+  border-radius: 24%;
+  opacity: 0.4;
   transition: transform var(--dur) var(--ease);
 }
 
 .os-strip-r img[data-on] {
-  filter: none;
   opacity: 1;
 }
 
@@ -561,55 +543,11 @@
   width: 22px;
   height: 5px;
   border-radius: var(--r-full);
-  background: color-mix(in srgb, var(--art-ink) 24%, transparent);
+  background: var(--btn);
 }
 
 .os-level i[data-on] {
-  background: var(--art-ink);
-}
-
-.os-quests {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.lobos .os-quest {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px;
-  border-radius: var(--r-lg);
-  background: var(--win2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.os-quest > .p-row {
-  margin-top: 10px;
-  min-height: 28px;
-}
-
-.os-quest-p {
-  display: grid;
-  place-items: center;
-  height: 128px;
-  margin: -14px -14px 10px;
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
-  background: radial-gradient(70% 80% at 50% 38%, var(--art-lit), var(--art-ground));
-}
-
-.os-quest-p img {
-  width: 96px;
-  height: 96px;
-  object-fit: contain;
-  filter: grayscale(1) brightness(0.62);
-  opacity: 0.62;
-}
-
-.os-quest[data-on] .os-quest-p img {
-  filter: drop-shadow(0 6px 10px var(--overlay));
-  opacity: 1;
+  background: var(--blue);
 }
 
 .os-quest-n {
@@ -634,98 +572,13 @@
   opacity: 0.85;
 }
 
-/* ---- premium ---- */
+/* ---- written in Astac ---- */
 
-.os-artgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(206px, 1fr));
-  gap: 12px;
-}
-
-.lobos .os-artcard {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  background: var(--win2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.lobos .os-artcard:focus-visible,
 .lobos .os-theme:focus-visible .p-wthumb,
 .lobos .os-mcard:focus-visible,
 .lobos .os-cshape:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-
-.os-artcard-p {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 5 / 4;
-  overflow: hidden;
-  background: var(--art-ground);
-}
-
-.os-artcard-p img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.os-artcard-t {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px 12px;
-}
-
-.os-artcard-t > small {
-  text-wrap: pretty;
-}
-
-.os-artcard-t > .p-row {
-  margin-top: auto;
-  padding-top: 8px;
-}
-
-.lobos .os-art {
-  display: block;
-  flex: 0 0 auto;
-  object-fit: cover;
-}
-
-.lobos .os-feature {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 248px;
-  margin-bottom: 16px;
-  overflow: hidden;
-  border-radius: var(--r-xl);
-  background: var(--art-ground);
-  color: var(--art-ink);
-}
-
-.os-feature > img {
-  position: absolute;
-  right: 0;
-  top: 0;
-  width: 56%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 58%;
-  mask-image: linear-gradient(to right, transparent, var(--art-ground) 38%);
-}
-
-.os-hero-r {
-  mask-image: linear-gradient(to right, transparent, var(--art-ground) 38%);
-}
-
-.os-feature > div {
-  padding-bottom: 0;
 }
 
 .os-books {
@@ -881,14 +734,9 @@
 
 @container win (max-width: 1040px) {
   .os-hero-t,
-  .os-banner > div,
-  .os-feature > div {
+  .os-banner > div {
     padding-left: 28px;
     max-width: 272px;
-  }
-
-  .os-feature > div {
-    max-width: 300px;
   }
 
   .os-hero-n {
@@ -913,4 +761,44 @@
   .os-hero-l {
     opacity: 0.35;
   }
+}
+
+.os-inside code {
+  flex: 0 0 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--t-sm) / 20px 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.os-quests {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.lobos .os-quest {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.os-quest img {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: 24%;
+}
+
+.os-quest:not([data-on]) img {
+  opacity: 0.45;
+}
+
+.lobos .os-quest .p-two small {
+  overflow: visible;
+  white-space: normal;
 }

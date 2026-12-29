@@ -296,14 +296,12 @@ export interface AstacInstall {
   fresh: boolean;
 }
 
-/** A premium package, looked at or installed. `locked`: what is missing before lobstack.ai hands it over. */
-export interface PremiumLook {
-  locked: 'login' | 'team' | null;
-  says: string | null;
+/** An Astac agent or package from the Store, looked at or installed. */
+export interface PackageLook {
   install: AstacInstall | null;
   bot: Bot | null;
-  /** Parts to use in your own programs, instead of an agent. */
-  library: { file: string; text: string } | null;
+  /** Parts to use in your own programs, instead of an agent: the files it adds. */
+  library: Array<{ file: string; text: string }> | null;
 }
 
 /* ---------------- packages ---------------- */

@@ -32,8 +32,6 @@ export function Face({ mark, size, name }: { mark: Mark; size: number; name: str
           <WallThumb wall={mark.wall as Wall} />
         </span>
       );
-    case 'art':
-      return <img className="os-art" src={mark.src} style={box} alt="" draggable={false} loading="lazy" />;
     case 'letter':
       return (
         <span className={`${p('st-tile')} os-tone`} data-tone={mark.tone} style={{ ...box, fontSize: Math.round(size * 0.42) }} aria-hidden="true">

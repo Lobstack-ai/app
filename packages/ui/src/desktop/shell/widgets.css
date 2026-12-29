@@ -166,11 +166,11 @@
 
 .os-w-shelf img {
   width: 100%;
+  border-radius: 24%;
 }
 
 .os-w-shelf img:not([data-on]) {
-  opacity: 0.22;
-  filter: grayscale(1);
+  opacity: 0.4;
 }
 
 /* ---- in the Store ---- */

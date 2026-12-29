@@ -20,7 +20,7 @@ const LOGOS = ['anthropic', 'openai', 'google', 'meta', 'deepseek', 'mistral', '
 /** A different theme each day, the same one for everybody. */
 export const todays = (now = new Date()): (typeof THEMES)[number] => THEMES[1 + (Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000) % (THEMES.length - 1))]!;
 
-export function Hero({ go, onOpen }: { go: (page: Page, sub?: string) => void; onOpen: (id: string) => void }): JSX.Element {
+export function Hero({ go }: { go: (page: Page, sub?: string) => void }): JSX.Element {
   const actions = useActions();
   const v = useModels();
   const worn = useWorn();
@@ -56,16 +56,6 @@ export function Hero({ go, onOpen }: { go: (page: Page, sub?: string) => void; o
           <CursorArt shape={t.cursor} size={40} />
         </span>
       ),
-    },
-    {
-      id: 'smith',
-      ink: 'light',
-      back: <img src="/store/smith.webp" alt="" className="os-hero-r" />,
-      small: 'Premium',
-      title: 'Smith writes agents',
-      line: 'Say what the job is. It writes the program, tests it, and asks before anything is installed',
-      yes: 'Meet Smith',
-      run: () => onOpen('premium:engineer'),
     },
     {
       id: 'models',

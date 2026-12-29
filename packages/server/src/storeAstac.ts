@@ -1,26 +1,20 @@
 /**
- * Premium Astac packages, from lobstack.ai (/api/v1/store/astac/{id}).
+ * The Astac agents and packages in the Store. Their programs come with
+ * LobstackOS (packages/server/astac), for anybody to read and change.
  *
- * What a package says about itself is in the app, for anybody to read. The
- * program is not: this app is open source, so it is handed over only to a
- * computer logged in to a workspace whose plan has it.
- *
- * A package has a few blanks (`{{signed}}`), filled in with what the person
- * typed BEFORE the program is checked. So the card they say yes to is written
- * from the program that will really run, and nothing typed in a blank may
- * close a quote or open a brace: a name can never become code.
+ * Some have a few blanks (`{{signed}}`), filled in with what the person typed
+ * BEFORE the program is checked. So the card they say yes to is written from
+ * the program that will really run, and nothing typed in a blank may close a
+ * quote or open a brace: a name can never become code.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { lobstackDeviceHeaders } from './device.js';
+import { ASTAC_PACKAGES } from './astacPackages.js';
 
-const TIMEOUT_MS = 15_000;
-const FRESH_MS = 10 * 60_000;
-const NAME = /^[a-z][a-z0-9-]{1,40}$/;
 /** The books that come with one go in its own folder, and nowhere else. */
 const BOOK = /^(cookbook|skillbook)\/[a-z0-9][a-z0-9-]{0,60}\.(astc|md)$/;
 
-export class PremiumRefused extends Error {}
+export class PackageRefused extends Error {}
 interface Setting {
   id: string;
   ask: string;
@@ -29,56 +23,22 @@ interface Setting {
   min?: number;
   max?: number;
 }
-export interface Premium {
+export interface AstacPackage {
   version: string;
   settings: Setting[];
   program: string;
   files: Record<string, string>;
 }
-export type Got = { locked: 'login' | 'team'; says: string } | { locked: null; pack: Premium };
-
-export class PremiumStore {
-  private readonly seen = new Map<string, { at: number; who: string; pack: Premium }>();
-
-  constructor(
-    private readonly site: () => Promise<{ origin: string; apiKey: string | null }>,
-    private readonly fetchImpl: typeof fetch = fetch,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  async get(id: string): Promise<Got> {
-    if (!NAME.test(id)) throw new PremiumRefused('There’s no package by that name.');
-    const { origin, apiKey } = await this.site();
-    if (!apiKey) return { locked: 'login', says: 'Log in to Lobstack to get this package.' };
-    /* Another account asks again for itself. In memory only, like the key it came from. */
-    const who = `${origin} ${apiKey}`;
-    const had = this.seen.get(id);
-    if (had && had.who === who && this.now() - had.at < FRESH_MS) return { locked: null, pack: had.pack };
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${origin}/api/v1/store/astac/${id}`, { headers: { authorization: `Bearer ${apiKey}`, ...lobstackDeviceHeaders() }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch {
-      throw new PremiumRefused('lobstack.ai could not be reached. Check the connection and try again.');
-    }
-    const body = (await res.json().catch(() => null)) as (Partial<Premium> & { error?: { message?: unknown } }) | null;
-    const said = typeof body?.error?.message === 'string' ? body.error.message.slice(0, 300) : null;
-    if (res.status === 401) return { locked: 'login', says: said ?? 'Log in to Lobstack to get this package.' };
-    if (res.status === 402) return { locked: 'team', says: said ?? 'Premium packages come with Team.' };
-    if (!res.ok) throw new PremiumRefused(said ?? (res.status === 404 ? 'lobstack.ai doesn’t have this package yet. Try again later.' : `lobstack.ai answered ${res.status}. Try again later.`));
-    if (typeof body?.program !== 'string' || !body.program.trim() || typeof body.version !== 'string') throw new PremiumRefused('That package didn’t arrive whole. Try again.');
-    const pack: Premium = {
-      version: body.version,
-      program: body.program,
-      settings: Array.isArray(body.settings) ? body.settings.filter((s) => typeof s?.id === 'string' && typeof s.kind === 'string') : [],
-      files: Object.fromEntries(Object.entries(body.files ?? {}).filter(([name, text]) => BOOK.test(name) && typeof text === 'string')),
-    };
-    this.seen.set(id, { at: this.now(), who, pack });
-    return { locked: null, pack };
-  }
+export function packageOf(id: string): AstacPackage {
+  const found = Object.hasOwn(ASTAC_PACKAGES, id) ? ASTAC_PACKAGES[id] : undefined;
+  if (!found) throw new PackageRefused('There’s no package by that name.');
+  return found;
 }
+/** What goes in a project: one file beside its programs, or a folder of them. */
+export const filesOf = (id: string, pack: AstacPackage): Array<{ file: string; text: string }> => (pack.program ? [{ file: `${id}.astc`, text: pack.program }] : Object.entries(pack.files).map(([file, text]) => ({ file, text })));
 
 const bad = (s: Setting, why: string): never => {
-  throw new PremiumRefused(`${String(s.ask ?? s.id).replace(/[?.]$/, '')}: ${why}`);
+  throw new PackageRefused(`${String(s.ask ?? s.id).replace(/[?.]$/, '')}: ${why}`);
 };
 /** What was typed, as the program can hold it. */
 function value(s: Setting, typed: string): string {
@@ -107,18 +67,18 @@ function value(s: Setting, typed: string): string {
     case 'text':
       return v.length <= 80 ? v : bad(s, 'keep it under 80 letters');
     default:
-      throw new PremiumRefused('This package needs a newer LobstackOS.');
+      throw new PackageRefused('This package needs a newer LobstackOS.');
   }
 }
 
 /** The whole program, with the person's own answers in it. */
-export function filled(pack: Pick<Premium, 'program' | 'settings'>, typed: Record<string, unknown> = {}): string {
+export function filled(pack: Pick<AstacPackage, 'program' | 'settings'>, typed: Record<string, unknown> = {}): string {
   const v: Record<string, string> = {};
   for (const s of pack.settings) v[s.id] = value(s, typeof typed[s.id] === 'string' ? (typed[s.id] as string) : String(s.default ?? ''));
   /* A page it may open is one website: where that page is. */
   for (const s of pack.settings) if (s.kind === 'page') v['site'] = new URL(v[s.id]!).host;
   return pack.program.replace(/\{\{([a-z]+)\}\}/g, (_all, k: string) => {
-    if (!Object.hasOwn(v, k)) throw new PremiumRefused('This package needs a newer LobstackOS.');
+    if (!Object.hasOwn(v, k)) throw new PackageRefused('This package needs a newer LobstackOS.');
     return v[k]!;
   });
 }

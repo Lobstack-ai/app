@@ -107,7 +107,7 @@ type Shown = 'All' | 'Astac' | CodeLang;
 const LANG_OF: Record<string, Shown> = { astc: 'Astac', py: 'Python', ts: 'TypeScript', tsx: 'TypeScript', js: 'TypeScript', jsx: 'TypeScript', json: 'TypeScript', rs: 'Rust', go: 'Go' };
 const LANGS: readonly CodeLang[] = ['Python', 'TypeScript', 'Rust', 'Go'];
 
-export function PackSide({ session: s, path, onStore }: { session: CodeSession; path: string | null; onStore: () => void }): JSX.Element {
+export function PackSide({ session: s, path, onStore }: { session: CodeSession; path: string | null; onStore: (lang: Shown) => void }): JSX.Element {
   const [picked, setPicked] = useState<Shown | null>(null);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ key: string; packages: CodePackage[]; problem: string | null } | null>(null);
@@ -179,7 +179,7 @@ export function PackSide({ session: s, path, onStore }: { session: CodeSession; 
         <Pick label="Language" value={lang} options={[['All', 'All Languages'], ['Astac', 'Astac'], ['Python', 'Python'], ['TypeScript', 'TypeScript'], ['Rust', 'Rust'], ['Go', 'Go']]} onPick={setPicked} />
       </div>
       {lang === 'Astac' ? (
-        <None title="Astac packages are in the Store">Whole programs to install or learn from, and Smith, an agent that writes Astac with you. What the language itself needs is built in</None>
+        <None title="Astac packages are in the Store">Dates, tables, exact money and more, a cookbook to start from, and whole agents to open and change. What the language itself needs is built in</None>
       ) : rows === null ? (
         <p className={p('muted ishint')} role="status">
           Searching…
@@ -205,7 +205,7 @@ export function PackSide({ session: s, path, onStore }: { session: CodeSession; 
           {found?.key === key && found.problem ? found.problem : ask ? (lang === 'Python' || lang === 'Go' ? `Nothing by that name. ${lang === 'Go' ? 'Go' : 'Python'} packages are found by their whole name` : 'Nothing by that name') : s.root ? 'None in this project yet. Search to add one' : 'Search to see what there is'}
         </p>
       )}
-      <Btn kind="ghost vpad-b" onClick={onStore}>
+      <Btn kind="ghost vpad-b" onClick={() => onStore(lang)}>
         {lang === 'Astac' ? 'Open the Store' : 'More in the Store'}
       </Btn>
     </>

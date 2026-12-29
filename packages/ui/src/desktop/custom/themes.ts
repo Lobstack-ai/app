@@ -20,7 +20,7 @@ export const THEMES: readonly Theme[] = [
   { id: 'deep-space', name: 'Deep Space', line: 'One ringed planet, and quiet', wall: 'ringed-world', look: 'dark', accent: 'stone', cursor: 'comet', pointer: 'comet' },
   { id: 'last-train', name: 'Last Train', line: 'An anime evening, after rain', wall: 'after-rain', look: 'dark', accent: 'hue', hue: 285, cursor: 'spark', pointer: 'ink' },
   { id: 'black-ink', name: 'Black Ink', line: 'Manga, on white paper', wall: 'ink-storm', look: 'light', accent: 'stone', cursor: 'comet', pointer: 'ink' },
-  { id: 'clay-studio', name: 'Clay Studio', line: 'Soft shapes in morning light', wall: 'clay-forms', look: 'light', accent: 'clay', cursor: 'ring', pointer: 'ring' },
+  { id: 'paper-dusk', name: 'Paper Dusk', line: 'Hills cut from paper', wall: 'paper-hills', look: 'dark', accent: 'clay', cursor: 'ring', pointer: 'ring' },
   { id: 'arcade', name: 'Arcade', line: 'A pixel harbor at night', wall: 'pixel-harbor', look: 'dark', accent: 'hue', hue: 345, cursor: 'pixel', pointer: 'pixel' },
   { id: 'workshop', name: 'Workshop', line: 'For people who build robots', wall: 'steady-hand', look: 'dark', accent: 'clay', cursor: 'ring', pointer: 'ink' },
   { id: 'glasshouse', name: 'Glasshouse', line: 'Code, etched in glass', wall: 'glass-code', look: 'dark', accent: 'sea', cursor: 'spark', pointer: 'ring' },

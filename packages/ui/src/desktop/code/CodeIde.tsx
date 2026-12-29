@@ -960,7 +960,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
                 ) : view === 'tests' ? (
                   <TestSide session={s} path={path} onWay={(w) => runWay(w)} />
                 ) : (
-                  <PackSide session={s} path={path} onStore={() => actions.setView({ kind: 'apps' })} />
+                  <PackSide session={s} path={path} onStore={(lang) => actions.store.set({ apps: { filter: 'all', shelf: 'lob', ...(lang === 'All' ? {} : { sub: lang }) } })} />
                 )}
               </div>
             </div>

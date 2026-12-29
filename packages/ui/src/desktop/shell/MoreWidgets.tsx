@@ -6,8 +6,7 @@ import { formatRelative } from '../../lib/format.js';
 import { startsAt, useAgenda } from '../agenda.js';
 import { useOverview } from '../agentsNow.js';
 import { agentFor, handTo } from '../ask.js';
-import { charmFile } from '../custom/cursors.js';
-import { levelOf, QUESTS, useShelf } from '../custom/shelf.js';
+import { badgeFile, levelOf, QUESTS, useShelf } from '../custom/shelf.js';
 import { goApp } from '../goApp.js';
 import { useMachine } from '../machine.js';
 import { firstDay } from '../os/calendarTime.js';
@@ -289,7 +288,7 @@ export function Shelf(): JSX.Element {
       <Top end={<small className={p('muted num')}>{earned.length} of {QUESTS.length}</small>}>{levelOf(earned.length).name}</Top>
       <div className="os-w-shelf">
         {QUESTS.map((q) => (
-          <img key={q.id} src={charmFile(q.id)} alt="" data-on={earned.includes(q.id) || undefined} draggable={false} />
+          <img key={q.id} src={badgeFile(q.id)} alt="" data-on={earned.includes(q.id) || undefined} draggable={false} />
         ))}
       </div>
       <small className={p('muted clip')}>{next ? `Next: ${next.task}` : 'You have all nine'}</small>

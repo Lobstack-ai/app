@@ -2,7 +2,6 @@ import { p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import { ROBOTICS, type Listing } from './listings.js';
 import { Sec, type Act, Card } from './parts.js';
-import { ArtGrid } from './Premium.js';
 
 /** For people who build and run robots: what is on every shelf for them, in one place. */
 export function Robotics({ all, act, onOpen, onModels }: { all: readonly Listing[]; act: (l: Listing) => Act; onOpen: (id: string) => void; onModels: () => void }): JSX.Element {
@@ -21,14 +20,11 @@ export function Robotics({ all, act, onOpen, onModels }: { all: readonly Listing
         <div>
           <div className={p('st-hero-h')}>{ROBOTICS.name}</div>
           <p>{ROBOTICS.line}</p>
-          <Btn kind="white" onClick={() => onOpen('premium:robot-cell')}>
+          <Btn kind="white" onClick={() => onOpen('astac:robot-cell')}>
             See Robot Cell
           </Btn>
         </div>
       </div>
-      <Sec title="Premium">
-        <ArtGrid list={[...of('premium'), ...all.filter((l) => l.id === 'premium:engineer' || l.id === 'premium:watchtower' || l.id === 'premium:release-captain')]} act={act} onOpen={onOpen} />
-      </Sec>
       <Sec title="Agents and Playbooks">{grid([...of('agents'), ...of('skills')])}</Sec>
       <Sec title="Code for Your Robot">{grid(of('lob'))}</Sec>
       <Sec

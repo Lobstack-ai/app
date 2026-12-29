@@ -1,39 +1,47 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { filled, PremiumRefused, PremiumStore, putBooks } from './storeAstac.js';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { astac } from '@harness/runtime';
+import { ASTAC_PACKAGES } from './astacPackages.js';
+import { filesOf, filled, PackageRefused, packageOf, putBooks } from './storeAstac.js';
 
-const answer = (status: number, body: unknown): typeof fetch => vi.fn(async () => Response.json(body, { status })) as unknown as typeof fetch;
-const store = (f: typeof fetch, apiKey: string | null = 'k'): PremiumStore => new PremiumStore(async () => ({ origin: 'https://lobstack.test', apiKey }), f);
-const PACK = { version: '1.0.0', program: 'agent A { }', settings: [], files: { 'cookbook/01-a.astc': 'x', '../../evil.astc': 'no', 'cookbook/a.sh': 'no' } };
+const AT = fileURLToPath(new URL('../astac/', import.meta.url));
 
-describe('getting a premium package', () => {
-  it('asks nobody without a log-in, and says which plan has it', async () => {
-    const f = answer(200, PACK);
-    expect(await store(f, null).get('front-desk')).toMatchObject({ locked: 'login' });
-    expect(f).not.toHaveBeenCalled();
-    expect(await store(answer(402, { error: { message: 'Premium packages come with Team.' } })).get('front-desk')).toEqual({ locked: 'team', says: 'Premium packages come with Team.' });
-    expect(await store(answer(401, {})).get('front-desk')).toMatchObject({ locked: 'login' });
+describe('the Astac agents and packages in the Store', () => {
+  it('are the ones in packages/server/astac', () => {
+    /* When this fails: ASTAC=/path/to/astac node scripts/store-astac.mjs */
+    expect(Object.keys(ASTAC_PACKAGES).sort()).toEqual(readdirSync(AT).sort());
+    for (const [id, pack] of Object.entries(ASTAC_PACKAGES)) {
+      if (id !== 'cookbook') expect(pack.program, id).toBe(readFileSync(join(AT, id, 'program.astc'), 'utf8'));
+      for (const [name, text] of Object.entries(pack.files)) expect(text, name).toBe(readFileSync(join(AT, name.startsWith('cookbook/') ? '' : id, name), 'utf8'));
+    }
   });
-  it('keeps only the books it knows, and asks once', async () => {
-    const f = answer(200, PACK);
-    const s = store(f);
-    expect(await s.get('front-desk')).toMatchObject({ locked: null, pack: { files: { 'cookbook/01-a.astc': 'x' } } });
-    await s.get('front-desk');
-    expect(f).toHaveBeenCalledTimes(1);
+  it('pass their own tests in this app, with what they come filled in with', () => {
+    for (const [id, pack] of Object.entries(ASTAC_PACKAGES)) {
+      const texts = pack.program ? [filled(pack)] : filesOf(id, pack).map((f) => f.text.replace(/\{\{\w+\}\}/g, 'x'));
+      for (const text of texts) {
+        const { ok, tests } = astac.look('test', text);
+        expect(ok, id).toBe(true);
+        expect(tests?.length, id).toBeGreaterThan(0);
+        expect(tests!.filter((t) => !t.ok), id).toEqual([]);
+      }
+    }
   });
-  it('refuses a name that isn’t one, half an answer, and a site that has none yet', async () => {
-    await expect(store(answer(200, PACK)).get('../x')).rejects.toBeInstanceOf(PremiumRefused);
-    await expect(store(answer(200, { version: '1' })).get('front-desk')).rejects.toThrow(/whole/);
-    await expect(store(answer(404, null)).get('front-desk')).rejects.toThrow(/yet/);
+  it('refuses a name that isn’t one', () => {
+    for (const id of ['../x', 'constructor', '']) expect(() => packageOf(id)).toThrow(PackageRefused);
+  });
+  it('adds one file to a project, or a folder of them', () => {
+    expect(filesOf('dates', packageOf('dates')).map((f) => f.file)).toEqual(['dates.astc']);
+    expect(filesOf('cookbook', packageOf('cookbook')).every((f) => /^cookbook\/\d\d-[a-z-]+\.astc$/.test(f.file))).toBe(true);
   });
 });
 
 describe('filling in the blanks', () => {
   const one = (kind: string, more = {}): Parameters<typeof filled>[0] => ({ program: '<{{x}}>', settings: [{ id: 'x', ask: 'What?', kind, default: '5', ...more }] });
   it('never lets what was typed become code', () => {
-    for (const evil of ['a" + pay("x', 'a{model.ask("x")}', 'a\nuses pay', 'a\\', '`']) expect(() => filled(one('text'), { x: evil })).toThrow(PremiumRefused);
+    for (const evil of ['a" + pay("x', 'a{model.ask("x")}', 'a\nuses pay', 'a\\', '`']) expect(() => filled(one('text'), { x: evil })).toThrow(PackageRefused);
     expect(filled(one('text'), { x: 'The $1 & Co. team' })).toBe('<The $1 & Co. team>');
   });
   it('checks each kind', () => {
@@ -47,10 +55,10 @@ describe('filling in the blanks', () => {
   it('opens the page’s own website and no other', () => {
     const p = { program: '{{page}} {{site}}', settings: [{ id: 'page', ask: 'Which page?', kind: 'page', default: '' }] };
     expect(filled(p, { page: 'acme.example/prices' })).toBe('https://acme.example/prices acme.example');
-    for (const evil of ['http://acme.example', 'https://a:b@acme.example', 'https://localhost', 'https://127.0.0.1', 'https://acme.example:8443', 'file:///etc/passwd']) expect(() => filled(p, { page: evil })).toThrow(PremiumRefused);
+    for (const evil of ['http://acme.example', 'https://a:b@acme.example', 'https://localhost', 'https://127.0.0.1', 'https://acme.example:8443', 'file:///etc/passwd']) expect(() => filled(p, { page: evil })).toThrow(PackageRefused);
   });
   it('doesn’t run a program with a blank nobody filled', () => {
-    expect(() => filled({ program: '{{who}}', settings: [] })).toThrow(PremiumRefused);
+    expect(() => filled({ program: '{{who}}', settings: [] })).toThrow(PackageRefused);
   });
 });
 

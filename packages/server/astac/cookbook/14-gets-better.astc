@@ -1,0 +1,28 @@
+// RECIPE 14: An agent that proposes a better version of itself.
+// Learn: workshop, improve_on_past, and why it can never give itself more.
+import "astac/build"
+
+agent GetsBetter {
+  uses model, workshop, notify
+  limit model 12 per run
+  runs "every Friday at 17:00"
+
+  fn main() -> Text {
+    var turned_down = 0
+    for a in workshop.past("GetsBetter") else [] {
+      if a.status == "Declined" { turned_down += 1 }
+    }
+    if turned_down < 2 { return "fine as it is" }
+    let draft = improve_on_past("GetsBetter", "Ask less often for what the person keeps turning down.", 2)
+    if not draft.ok { return "no better version yet" }
+    // Proposed, never installed by itself. The person reads it and decides.
+    workshop.propose(draft.program, "You turned down {turned_down} questions")
+    notify.tell("I wrote a version of myself that would ask less. It's in proposals")
+    "proposed"
+  }
+}
+
+test "leaves itself alone when it's doing well" {
+  expect GetsBetter.run() == "fine as it is"
+  expect not trial.did("workshop.propose")
+}

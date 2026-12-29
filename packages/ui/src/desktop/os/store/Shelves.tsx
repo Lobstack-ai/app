@@ -6,6 +6,7 @@ import { copyText } from '../../../lib/clipboard.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { openSystemSettings } from '../../machine.js';
 import { modelOf, paysWith, planWords, startPlan, useModels } from '../../models.js';
+import { AstacMark } from '../../code/parts.js';
 import { BrandTile, hasBrand } from '../../Brand.js';
 import { G, p } from '../../p.js';
 import { Btn, Link, Pick } from '../../parts.js';
@@ -17,7 +18,6 @@ import { CompanyLogo } from '../../CompanyLogo.js';
 import { AgentCursors, Colors, Themes, Walls, WidgetCards, WidgetShelf, YourPointer } from '../../custom/Customize.js';
 import { Catalog, lookFor, ModelTabs } from './Catalog.js';
 import { Hero } from './Hero.js';
-import { ArtGrid } from './Premium.js';
 import { ShelfStrip, useQuestGo } from './YourShelf.js';
 
 /** The Store's pages of things. */
@@ -79,10 +79,10 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string)
   useEffect(x.here.weigh, [x.here.weigh]);
   return (
     <>
-      <Hero go={go} onOpen={x.onOpen} />
+      <Hero go={go} />
       <ShelfStrip onOpen={() => go('shelf')} onGo={quest} />
-      <Sec title="Premium, Written in Astac" end={<All onClick={() => go('premium')} />}>
-        <ArtGrid list={get('premium:engineer', 'premium:front-desk', 'premium:cash-guard', 'premium:watchtower')} act={x.act} onOpen={x.onOpen} />
+      <Sec title="New Agents" end={<All onClick={() => go('agents')} />}>
+        <Grid list={get('astac:front-desk', 'astac:cash-guard', 'astac:watchtower', 'astac:proposal-room', 'astac:release-captain', 'astac:smith')} {...x} />
       </Sec>
       <Sec title="Widgets for Your Desktop" end={<All onClick={() => go('looks', 'Widgets')} />}>
         <WidgetCards ids={['ask', 'next', 'spend']} />
@@ -329,7 +329,10 @@ function MyModels({ all, sub, ...x }: { all: readonly Listing[]; sub: string } &
 /* ---- packages ---- */
 
 export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } & Sub & Shared): JSX.Element {
-  const langs = Object.keys(LANG_BRAND) as Language[];
+  const langs = ['Astac', ...(Object.keys(LANG_BRAND) as Language[])] as const;
+  /* An agent written in Astac is on the Agents shelf, and here too: it is a program you can open and change. */
+  const of = (l: string): Listing[] => all.filter((y) => (l === 'Astac' ? y.program : y.sub === l)).sort((a, b) => Number(!a.program?.library) - Number(!b.program?.library));
+  const logo = (l: string, size: number): JSX.Element => (l === 'Astac' ? <AstacMark size={size} /> : <BrandTile k={LANG_BRAND[l as Language]} size={size} />);
   return (
     <>
       <Head title="Packages">{SHELVES.lob.line}</Head>
@@ -337,7 +340,7 @@ export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
         <div className={p('st-chips')} style={{ margin: 0 }}>
           {(['All', ...langs] as const).map((l) => (
             <button key={l} type="button" className={p('st-chip mq-lc', sub === l && 'on')} aria-pressed={sub === l} onClick={() => onSub(l)}>
-              {l === 'All' ? null : <BrandTile k={LANG_BRAND[l]} size={16} />}
+              {l === 'All' ? null : logo(l, 16)}
               <span>{l === 'All' ? 'All Languages' : l}</span>
             </button>
           ))}
@@ -350,17 +353,17 @@ export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
             key={l}
             title={
               <span className={p('mq-lh')}>
-                <BrandTile k={LANG_BRAND[l]} size={22} />
+                {logo(l, 22)}
                 <b>{l}</b>
               </span>
             }
             end={<All onClick={() => onSub(l)} />}
           >
-            <Grid list={all.filter((y) => y.sub === l).slice(0, 3)} {...x} />
+            <Grid list={of(l).slice(0, l === 'Astac' ? 6 : 3)} {...x} />
           </Sec>
         ))
       ) : (
-        <Grid list={all.filter((l) => l.sub === sub)} {...x} />
+        <Grid list={of(sub)} {...x} />
       )}
     </>
   );
@@ -398,14 +401,14 @@ export const OwnPage = ({ onMade }: { onMade: (id: Id) => void }): JSX.Element =
   </>
 );
 const PARTS = ['Themes', 'Wallpapers', 'Widgets', 'Colors', 'Agent Cursors', 'Your Pointer'] as const;
-export function Customize({ sub, onSub, onShelf }: Sub & { onShelf: () => void }): JSX.Element {
+export function Customize({ sub, onSub }: Sub): JSX.Element {
   const actions = useActions();
   const on = sub === 'All' ? 'Themes' : sub;
   return (
     <>
       <Head title="Customize">{SHELVES.looks.line}</Head>
       <Chips all={PARTS} on={on} onPick={onSub} />
-      {on === 'Wallpapers' ? <Walls /> : on === 'Widgets' ? <WidgetShelf /> : on === 'Colors' ? <Colors /> : on === 'Agent Cursors' ? <AgentCursors onShelf={onShelf} /> : on === 'Your Pointer' ? <YourPointer /> : <Themes />}
+      {on === 'Wallpapers' ? <Walls /> : on === 'Widgets' ? <WidgetShelf /> : on === 'Colors' ? <Colors /> : on === 'Agent Cursors' ? <AgentCursors /> : on === 'Your Pointer' ? <YourPointer /> : <Themes />}
       <small className={p('muted wn-n')}>
         Light or dark, the dock and the lock screen are in <Link onClick={() => actions.store.openSettings('general')}>Settings</Link>
       </small>

@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { BotSigil } from '../../components/Sigil.js';
 import { p } from '../p.js';
-import type { Charm, CursorShape, Size } from '../prefs.js';
+import type { CursorShape, Size } from '../prefs.js';
 
 /** What an agent's cursor can look like. The tip is where it works. */
 
@@ -26,15 +26,12 @@ export const SHAPES: ReadonlyArray<readonly [CursorShape, string]> = [
   ['pixel', 'Pixel'],
   ['spark', 'Spark'],
 ];
-export const isCharm = (s: CursorShape): s is Charm => !DRAWN[s];
-export const charmFile = (c: Charm): string => `/store/charms/${c}.webp`;
 export const SIZE: Record<Size, number> = { s: 18, m: 24, l: 34 };
 
 export function CursorArt({ shape, size }: { shape: CursorShape; size: number }): JSX.Element {
-  if (isCharm(shape)) return <img className="os-charm" src={charmFile(shape)} width={Math.round(size * 1.35)} height={Math.round(size * 1.35)} alt="" draggable={false} />;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24">
-      {DRAWN[shape]}
+      {DRAWN[shape] ?? DRAWN.arrow}
     </svg>
   );
 }

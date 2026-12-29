@@ -12,7 +12,7 @@ import { useHere } from './store/here.js';
 import { ItemPage } from './store/ItemPage.js';
 import { CatalogItem, FIRST, lookFor } from './store/Catalog.js';
 import { CODERS, find, fits, hasModel, MAIN, MORE, ROBOTICS, SHELVES, type Listing, type Page, type Shelf } from './store/listings.js';
-import { GetPremium, PremiumShelf } from './store/Premium.js';
+import { GetProgram } from './store/Programs.js';
 import { Robotics } from './store/Robotics.js';
 import { useQuestGo, YourShelf } from './store/YourShelf.js';
 import type { Act } from './store/parts.js';
@@ -139,8 +139,8 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       return room && !room.ok ? { label: 'Won’t Fit', title: `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb} GB` } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
     }
     if (x.pack) return { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
-    if (x.premium) {
-      const bot = x.have ? state.bots.find((b) => !b.archived && astacProgram(b.runtime) === x.premium!.name.replace(/\W/g, '')) : undefined;
+    if (x.program) {
+      const bot = x.have ? state.bots.find((b) => !b.archived && astacProgram(b.runtime) === x.program!.name.replace(/\W/g, '')) : undefined;
       return bot ? { label: 'Open', run: () => actions.setView({ kind: 'agent', botId: bot.id }) } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
     }
     if (x.wall) return wall === x.wall ? { label: 'On Your Desktop', done: true } : { label: 'Use It', run: () => setWall(x.wall as Parameters<typeof setWall>[0]) };
@@ -174,7 +174,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
         ) : (
           <p className={p('muted')}>Reading the Store…</p>
         );
-      const like = here.all.filter((x) => x.id !== l.id && x.shelf === l.shelf && !x.cannot && (l.shelf === 'agents' || l.shelf === 'premium' || x.sub === l.sub)).slice(0, 4);
+      const like = here.all.filter((x) => x.id !== l.id && x.shelf === l.shelf && !x.cannot && (l.program?.library ? x.program?.library === true : l.shelf === 'agents' || x.sub === l.sub)).slice(0, 4);
       return (
         <ItemPage
           key={l.id}
@@ -204,9 +204,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       case 'models':
         return <Models all={shelf('models')} {...sub} {...shared} />;
       case 'lob':
-        return <Packages all={shelf('lob')} {...sub} {...shared} />;
-      case 'premium':
-        return <PremiumShelf all={shelf('premium')} {...sub} act={act} onOpen={open} />;
+        return <Packages all={here.all.filter((x) => x.shelf === 'lob' || x.program)} {...sub} {...shared} />;
       case 'robotics':
         return (
           <Robotics
@@ -224,7 +222,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       case 'skills':
         return <Knowledge all={shelf('skills')} {...sub} {...shared} onOwn={() => go({ page: 'own' })} />;
       case 'looks':
-        return <Customize {...sub} onShelf={() => go({ page: 'shelf' })} />;
+        return <Customize {...sub} />;
       case 'drivers':
         return <Hardware detect={here.detect} />;
       case 'installed':
@@ -313,8 +311,8 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
                 go({ page: 'apps', id: about.id, connectorId });
               }}
             />
-          ) : about.premium ? (
-            <GetPremium key={about.id} l={about} onClose={close} />
+          ) : about.program ? (
+            <GetProgram key={about.id} l={about} onClose={close} />
           ) : about.service ? (
             <ApproveService l={about} here={here} onClose={close} />
           ) : about.model ? (

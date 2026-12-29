@@ -270,8 +270,7 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       return done;
     }
     case 'store.astac':
-      /* The programs aren't in this repository, so there is none to show in sample mode. */
-      return { locked: 'team', says: 'Premium packages come with Team. In sample mode there is nothing to download.', install: null, bot: null, library: null };
+      return refuse('Sample mode installs nothing. This works on your own computer.');
     case 'store.ratings': {
       /* Only what you rate here. Ratings are never made up, samples included. */
       const ratings: Record<string, StarCounts> = {};

@@ -9,7 +9,7 @@ import { WallThumb } from '../Wall.js';
 import { GALLERY, ownWall, setWall, useOwnWall, useWall, WALL_SETS, type WallSet } from '../wallpaper.js';
 import { Scard, Srow, Trow } from '../os/settings/rows.js';
 import { hueAt, shareOf, swatch } from './colors.js';
-import { AgentCursor, charmFile, CursorArt, SHAPES } from './cursors.js';
+import { AgentCursor, CursorArt, SHAPES } from './cursors.js';
 import { QUESTS, useShelf } from './shelf.js';
 import { isTheme, THEMES, wearTheme, type Theme } from './themes.js';
 
@@ -270,35 +270,20 @@ function CursorStage(): JSX.Element {
     </div>
   );
 }
-export function AgentCursors({ onShelf }: { onShelf?: () => void }): JSX.Element {
+export function AgentCursors(): JSX.Element {
   const c = cursorPrefs.use();
-  const earned = useShelf();
-  const [told, setTold] = useState<string | null>(null);
-  const cell = (id: CursorShape, name: string, locked: string | null): JSX.Element => (
-    <button key={id} type="button" className="os-cshape" aria-pressed={c.shape === id} data-locked={locked ? '' : undefined} title={locked ? `${locked} to get it` : name} aria-label={locked ? `${name}. ${locked} to get it` : name} onClick={() => (locked ? setTold(`${locked} to get the ${name}`) : (setTold(null), cursorPrefs.set({ shape: id })))}>
-      <span style={{ '--c': 'var(--av-0a)' } as CSSProperties}>
-        <CursorArt shape={id} size={26} />
-      </span>
-    </button>
-  );
   return (
     <>
       <CursorStage />
       <div className="os-cshapes" role="group" aria-label="Agent cursor">
-        {SHAPES.map(([id, name]) => cell(id, name, null))}
-        {QUESTS.map((q) => cell(q.id, q.name, earned.includes(q.id) ? null : q.task))}
+        {SHAPES.map(([id, name]) => (
+          <button key={id} type="button" className="os-cshape" aria-pressed={c.shape === id} title={name} aria-label={name} onClick={() => cursorPrefs.set({ shape: id })}>
+            <span style={{ '--c': 'var(--av-0a)' } as CSSProperties}>
+              <CursorArt shape={id} size={26} />
+            </span>
+          </button>
+        ))}
       </div>
-      <p className={p('muted sm')} role="status">
-        {told ?? 'The ones from your shelf come from things you do here'}
-        {onShelf ? (
-          <>
-            {'. '}
-            <button type="button" className={p('link')} onClick={onShelf}>
-              See Your Shelf
-            </button>
-          </>
-        ) : null}
-      </p>
       <Scard style={{ marginTop: 12 }}>
         <Srow
           note="See where each agent is working"
@@ -367,4 +352,3 @@ export function YourPointer(): JSX.Element {
     </>
   );
 }
-export { charmFile };

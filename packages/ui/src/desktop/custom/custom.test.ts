@@ -5,8 +5,8 @@ import { astacRuntime } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { GALLERY, isLive, wallFile, wallInfo } from '../wallpaper.js';
 import { accentOf, hueAt, rgbOf, shareOf } from './colors.js';
-import { charmFile, isCharm, SHAPES } from './cursors.js';
-import { done, levelOf, QUESTS, type Doings } from './shelf.js';
+import { SHAPES } from './cursors.js';
+import { badgeFile, done, levelOf, QUESTS, type Doings } from './shelf.js';
 import { THEMES } from './themes.js';
 
 const PUBLIC = fileURLToPath(new URL('../../../public', import.meta.url));
@@ -33,7 +33,7 @@ describe('themes', () => {
       expect(w, t.id).toBeTruthy();
       /* A light theme over a dark picture would put dark windows' words on it, and the other way round. */
       if (w!.ink) expect(t.look, t.id).toBe(w!.ink === 'dark' ? 'light' : 'dark');
-      expect(isCharm(t.cursor), `${t.id} needs nothing earned`).toBe(false);
+      expect(SHAPES.some(([id]) => id === t.cursor), t.id).toBe(true);
       expect(t.accent === 'hue', t.id).toBe(t.hue !== undefined);
     }
   });
@@ -67,12 +67,12 @@ describe('your shelf', () => {
   it('starts empty, and counts only what was really done', () => {
     expect(done(nothing)).toEqual([]);
     expect(done({ ...nothing, bots: [bot({ archived: true })] })).toEqual([]);
-    expect(done({ ...nothing, bots: [bot()] })).toEqual(['bell']);
-    expect(done({ ...nothing, bots: [bot({ skillIds: ['s'], runtime: astacRuntime('FrontDesk') })] })).toEqual(['bell', 'brush', 'arm']);
+    expect(done({ ...nothing, bots: [bot()] })).toEqual(['agent']);
+    expect(done({ ...nothing, bots: [bot({ skillIds: ['s'], runtime: astacRuntime('FrontDesk') })] })).toEqual(['agent', 'playbook', 'astac']);
     expect(done({ ...nothing, connectors: [{ kind: 'slack', status: 'error' }, { kind: 'filesystem', status: 'ready' }] })).toEqual([]);
-    expect(done({ ...nothing, connectors: [{ kind: 'slack', status: 'ready' }] })).toEqual(['plane']);
+    expect(done({ ...nothing, connectors: [{ kind: 'slack', status: 'ready' }] })).toEqual(['app']);
     expect(done({ ...nothing, channels: [{ kind: 'channel', archived: false, memberBotIds: ['a'] }] })).toEqual([]);
-    expect(done({ ...nothing, wall: 'nebula', accent: 'hue', cursor: 'pixel' })).toEqual(['crane']);
+    expect(done({ ...nothing, wall: 'nebula', accent: 'hue', cursor: 'pixel' })).toEqual(['look']);
   });
   it('never asks for a yes, for money or for coming back each day', () => {
     for (const q of QUESTS) expect(`${q.task} ${q.why}`).not.toMatch(/approv|\bpay|spend|buy|every day|streak|in a row/i);
@@ -80,10 +80,8 @@ describe('your shelf', () => {
   it('has nine things, each with its picture, and a name for how far along you are', () => {
     expect(QUESTS).toHaveLength(9);
     for (const q of QUESTS) {
-      expect(isCharm(q.id)).toBe(true);
-      expect(existsSync(join(PUBLIC, charmFile(q.id))), q.id).toBe(true);
+      expect(existsSync(join(PUBLIC, badgeFile(q.id))), q.id).toBe(true);
     }
-    for (const [id] of SHAPES) expect(isCharm(id)).toBe(false);
     expect(levelOf(0)).toEqual({ name: 'Newcomer', next: 'Builder', left: 3 });
     expect(levelOf(5)).toEqual({ name: 'Builder', next: 'Operator', left: 1 });
     expect(levelOf(9)).toEqual({ name: 'Architect', next: null, left: 0 });
