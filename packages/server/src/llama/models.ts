@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import type { LocalOffer } from '@harness/core';
 import { log } from '../logger.js';
 import { readJson, writeJson } from '../smallFile.js';
+import type { Hardware } from './hardware.js';
 
 export interface ModelFile {
   id: string;
@@ -27,9 +28,19 @@ export interface ModelFile {
   sha256: string;
   /** Gigabytes of memory a computer needs to run it and still do other things. */
   needsGb: number;
+  /** Gigabytes a graphics card needs, for a model too slow without one. Absent: ordinary memory is enough. */
+  graphicsGb?: number;
+  /** How much it reads at once, when it was tested with more than the default (sidecar.ts). */
+  contextSize?: number;
 }
 /** The biggest first. Their sizes and sums are Hugging Face's own, read 2026-12-26. */
 export const MODEL_FILES: readonly ModelFile[] = [
+  {
+    /* The best local model we have tested at the app's own hard tasks, with exactly this file and these limits (scripts/local-eval, December 2026). */
+    id: 'qwen3.8-27b', name: 'Qwen3.8 27B', by: 'Qwen', needsGb: 30, graphicsGb: 22, contextSize: 32_768,
+    repo: 'unsloth/Qwen3.8-27B-GGUF', rev: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9', file: 'Qwen3.8-27B-UD-Q4_K_XL.gguf',
+    bytes: 17_659_407_264, sha256: '2a5f3565f39cf885103da591182c1266da64745737b42b452fd3e675369f1211',
+  },
   {
     id: 'nemotron-3.5-lightning', name: 'Nemotron 3.5 Lightning', by: 'NVIDIA', needsGb: 30,
     repo: 'ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', rev: '75d8aba6a80eb9481ae3802f39ed8abb06d6e2e0', file: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf',
@@ -50,7 +61,11 @@ export const MODEL_FILES: readonly ModelFile[] = [
 const GB = 1024 ** 3;
 /** A 32 GB computer says it has a little less, so gigabytes are rounded. */
 export const memoryGb = (bytes: number): number => Math.round(bytes / GB);
-export const fitting = (gb: number, files: readonly ModelFile[] = MODEL_FILES): ModelFile | null => files.find((f) => gb >= f.needsGb) ?? null;
+export const fitting = (gb: number, files: readonly ModelFile[] = MODEL_FILES, graphicsGb = 0): ModelFile | null =>
+  files.find((f) => gb >= f.needsGb && graphicsGb >= (f.graphicsGb ?? 0)) ?? null;
+/** The memory of the card a model would run on. Only NVIDIA's own build counts: nothing else was tested. */
+export const graphicsGb = (h: Pick<Hardware, 'backend' | 'gpus'>): number =>
+  h.backend === 'cuda' ? memoryGb(Math.max(0, ...h.gpus.filter((g) => g.vendor === 'nvidia').map((g) => g.memoryMb ?? 0)) * 1024 ** 2) : 0;
 
 export interface ModelGetterOptions {
   dataDir: string;
@@ -60,6 +75,8 @@ export interface ModelGetterOptions {
   ready: (path: string, m: ModelFile) => Promise<void>;
   files?: readonly ModelFile[];
   memory?: () => number;
+  /** Asked once, and only if a file here needs a graphics card. */
+  graphics?: () => Promise<number>;
   fetchImpl?: typeof fetch;
   room?: () => Promise<number | null>;
 }
@@ -70,6 +87,7 @@ export class ModelGetter {
   private received = 0;
   private problem: string | null = null;
   private told = 0;
+  private card: Promise<number> | null = null;
 
   constructor(private readonly o: ModelGetterOptions) {}
 
@@ -80,8 +98,10 @@ export class ModelGetter {
   private get askedFile(): string {
     return join(this.dir, 'getting.json');
   }
-  private get model(): ModelFile | null {
-    return fitting(memoryGb((this.o.memory ?? totalmem)()), this.o.files);
+  private async model(): Promise<ModelFile | null> {
+    const files = this.o.files ?? MODEL_FILES;
+    if (files.some((f) => f.graphicsGb) && this.o.graphics) this.card ??= this.o.graphics().catch(() => 0);
+    return fitting(memoryGb((this.o.memory ?? totalmem)()), files, (await this.card) ?? 0);
   }
   pathOf(m: ModelFile): string {
     return join(this.dir, m.file);
@@ -97,7 +117,7 @@ export class ModelGetter {
 
   async offer(): Promise<LocalOffer> {
     const gb = memoryGb((this.o.memory ?? totalmem)());
-    const m = this.model;
+    const m = await this.model();
     const have = m !== null && (await this.whole(m));
     const smallest = (this.o.files ?? MODEL_FILES).at(-1)!;
     return {
@@ -118,7 +138,7 @@ export class ModelGetter {
 
   /** Starts, or goes on. Doesn't wait for it to be here. */
   async get(): Promise<LocalOffer> {
-    const m = this.model;
+    const m = await this.model();
     if (!m || this.going) return this.offer();
     this.problem = null;
     if (!(await this.whole(m))) {
@@ -151,7 +171,7 @@ export class ModelGetter {
 
   /** "Don't Download". */
   async drop(): Promise<LocalOffer> {
-    const m = this.model;
+    const m = await this.model();
     this.stop?.abort();
     await this.going;
     this.problem = null;
@@ -162,7 +182,8 @@ export class ModelGetter {
 
   /** At start: go on with what was asked for before. */
   async resume(): Promise<void> {
-    if (readJson<{ id?: string }>(this.askedFile)?.id === this.model?.id && this.model) await this.get();
+    const asked = readJson<{ id?: string }>(this.askedFile)?.id;
+    if (asked && asked === (await this.model())?.id) await this.get();
   }
   /** The app is closing. What came is kept. */
   async close(): Promise<void> {

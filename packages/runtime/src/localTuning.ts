@@ -75,11 +75,12 @@ export interface Sampling {
  *              top_k 20, min_p 0, presence_penalty 0. Its general set adds a
  *              presence penalty of 1.5, which taxes the quotes and keys a
  *              JSON argument has to repeat; tool calls are the precise case.
+ *   Astacor    Built on Qwen 3.8 and tested with Qwen's set.
  */
 export function samplingFor(model: string): Sampling {
   const id = model.toLowerCase();
   if (id.includes('nemotron')) return { temperature: 0.6, top_p: 0.95 };
-  if (/qwen-?3/.test(id)) return { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0 };
+  if (/qwen-?3|astacor/.test(id)) return { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0 };
   return {};
 }
 
