@@ -66,19 +66,78 @@ export const MONAD_MAINNET: PaymentNetwork = {
   facilitator: 'https://x402-facilitator.molandak.org',
 };
 
+/*
+ * Base, where most services that charge by the call want to be paid. Checked
+ * live 2026-12-29: chain ids, that both RPCs answer `eth_simulateV1`, and that
+ * each USDC's own DOMAIN_SEPARATOR is the one these names and versions make.
+ * It is "USDC" on the test network and "USD Coin" on the real one.
+ */
+export const BASE_SEPOLIA: PaymentNetwork = {
+  id: 'eip155:84532',
+  chainId: 84532,
+  name: 'Base Sepolia',
+  testnet: true,
+  rpc: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'],
+  native: { symbol: 'ETH', decimals: 18 },
+  usdc: { address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', decimals: 6, eip712Name: 'USDC', eip712Version: '2' },
+  explorer: 'https://sepolia.basescan.org',
+  faucets: [{ label: 'Circle faucet (test USDC)', url: 'https://faucet.circle.com' }],
+  facilitator: 'https://x402.org/facilitator',
+};
+
+export const BASE_MAINNET: PaymentNetwork = {
+  id: 'eip155:8453',
+  chainId: 8453,
+  name: 'Base',
+  testnet: false,
+  rpc: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
+  native: { symbol: 'ETH', decimals: 18 },
+  usdc: { address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6, eip712Name: 'USD Coin', eip712Version: '2' },
+  explorer: 'https://basescan.org',
+  facilitator: 'https://api.cdp.coinbase.com/platform/v2/x402',
+};
+
 /**
  * Mainnet is off. Real money waits until the testnet build has been used for
  * real and reviewed (docs/specs/agent-payments.md).
  */
 export const PAYMENTS_MAINNET = false;
 
-export const PAYMENT_NETWORKS: readonly PaymentNetwork[] = PAYMENTS_MAINNET ? [MONAD_TESTNET, MONAD_MAINNET] : [MONAD_TESTNET];
+export const PAYMENT_NETWORKS: readonly PaymentNetwork[] = PAYMENTS_MAINNET ? [MONAD_TESTNET, BASE_SEPOLIA, MONAD_MAINNET, BASE_MAINNET] : [MONAD_TESTNET, BASE_SEPOLIA];
 
 export function paymentNetwork(id: string): PaymentNetwork | undefined {
   return PAYMENT_NETWORKS.find((n) => n.id === id);
 }
 
+/** Where a wallet lives first. Monad (Brandon, 2026-12-25). Base is for the services that only take it. */
 export const DEFAULT_PAYMENT_NETWORK = MONAD_TESTNET;
+
+/** The network a payment was made on, whether or not it can be paid on today. */
+export function networkOf(id: string): PaymentNetwork {
+  return [MONAD_TESTNET, BASE_SEPOLIA, MONAD_MAINNET, BASE_MAINNET].find((n) => n.id === id) ?? DEFAULT_PAYMENT_NETWORK;
+}
+
+/** What people call it: "Base", test network or not. The screen says once that the money is test money. */
+export const networkWord = (n: Pick<PaymentNetwork, 'name'>): string => n.name.replace(/ (testnet|Sepolia)$/, '');
+
+/** Everywhere a wallet can pay, its own network first. Never test and real money together. */
+export function networksWith(home: PaymentNetwork): PaymentNetwork[] {
+  return [home, ...PAYMENT_NETWORKS.filter((n) => n.id !== home.id && n.testnet === home.testnet)];
+}
+
+/** What one wallet holds on one network. The address is the same on all of them. */
+export interface NetworkBalance {
+  network: PaymentNetwork;
+  usdc: string | null;
+  native: string | null;
+  error?: string;
+}
+
+/** The dollars in a wallet, on every network together. Null: none of them could be read. */
+export function dollarsIn(all: readonly NetworkBalance[]): number | null {
+  const known = all.map((b) => (b.error || b.usdc === null ? Number.NaN : Number(b.usdc))).filter(Number.isFinite);
+  return known.length === 0 ? null : known.reduce((n, v) => n + v, 0);
+}
 
 export function explorerTx(network: PaymentNetwork, hash: string): string {
   return `${network.explorer}/tx/${hash}`;
@@ -367,6 +426,8 @@ export interface BotWalletView {
   wallet: BotWallet | null;
   network: PaymentNetwork;
   balances: { native: string | null; usdc: string | null; error?: string };
+  /** The same wallet on every network it can pay on, `network` first. */
+  on: NetworkBalance[];
   spent: SpentSoFar;
   payments: ChainPayment[];
 }

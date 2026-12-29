@@ -1,3 +1,4 @@
+import { dollarsIn } from '@harness/core';
 import { useEffect, useMemo, useState } from 'react';
 import { botRuntime, type Approval, type Bot, type BotWalletView, type DevicesList, type DeviceView, type LedgerRun, type RunSummary, type RunTimeline } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
@@ -62,11 +63,8 @@ export function useWallets(): BotWalletView[] | null {
   return wallets;
 }
 
-/** Money in a balance string from the chain; nothing when it could not be read. */
-export const usdOf = (v: BotWalletView): number | null => {
-  const n = v.balances.usdc === null ? Number.NaN : Number(v.balances.usdc.replace(/,/g, ''));
-  return v.balances.error || !Number.isFinite(n) ? null : n;
-};
+/** The dollars in an agent's wallet, wherever they are; nothing when none of it could be read. */
+export const usdOf = (v: BotWalletView): number | null => dollarsIn(v.on);
 
 export const usd = (v: number): string => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const plainUsd = (v: number): string => usd(v).replace('.00', '');

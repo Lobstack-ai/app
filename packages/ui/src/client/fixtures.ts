@@ -132,6 +132,7 @@ import {
   type Improvement,
   type EvidenceLink,
   type ComputerAction,
+  BASE_SEPOLIA,
   MONAD_TESTNET,
   cleanSpendingRules,
   spentSoFar,
@@ -7394,6 +7395,12 @@ function walletView(botId: string): BotWalletView {
     enabled: workspace.labsPayments === true,
     wallet,
     network: MONAD_TESTNET,
+    on: wallet
+      ? [
+          { network: MONAD_TESTNET, ...(botId === 'bot_ledger' ? { native: '0.4812', usdc: '4.9' } : { native: '0', usdc: '0' }) },
+          { network: BASE_SEPOLIA, native: '0', usdc: botId === 'bot_ledger' ? '2.5' : '0' },
+        ]
+      : [],
     balances: wallet
       ? botId === 'bot_ledger'
         ? { native: '0.4812', usdc: '4.9' }

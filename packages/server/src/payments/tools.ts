@@ -14,7 +14,7 @@
  * `PaymentService.policy`, reached through `Orchestrator.policyFor`, so a tool
  * cannot talk itself past it.
  */
-import { explorerAddress, fromAtomic, type Id, type LocalToolSpec } from '@harness/core';
+import { explorerAddress, explorerTx, fromAtomic, type Id, type LocalToolSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import { describeTransfers, publicClient, readReceipt } from './chain.js';
 import { searchBazaar } from './discover.js';
@@ -43,6 +43,8 @@ const obj = (a: unknown): Record<string, unknown> => (a && typeof a === 'object'
 export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
   const { payments, store } = ctx;
   const net = payments.network;
+  const nets = payments.networks;
+  const names = nets.map((n) => n.name).join(' and ');
   const deps = ctx.deps ?? {};
 
   const noWallet = (): string =>
@@ -52,7 +54,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
     {
       name: 'wallet_status',
       description:
-        `Your own wallet on ${net.name}: its address, balances (MON for gas, USDC to pay with), your spending rules and ` +
+        `Your own wallet, one address on ${names}: what it holds on each (USDC to pay with, and the network’s coin for the fee of a transfer; a service needs no fee), your spending rules and ` +
         'what you have spent today. Read this before planning a payment. You cannot change the rules; the person can, in your Wallet settings.',
       readOnly: true,
       parameters: { type: 'object', properties: {} },
@@ -60,14 +62,12 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         const view = await payments.view(ctx.botId);
         if (!view.wallet) return { wallet: null, note: noWallet() };
         return {
-          network: net.name,
           address: view.wallet.address,
-          explorer: explorerAddress(net, view.wallet.address),
-          balances: view.balances.error ? view.balances.error : { MON: view.balances.native, USDC: view.balances.usdc },
+          balances: Object.fromEntries(view.on.map((b) => [b.network.name, b.error ?? { USDC: b.usdc, [b.network.native.symbol]: b.native, explorer: explorerAddress(b.network, view.wallet!.address) }])),
           rules: view.wallet.rules,
           spentTodayUsd: Math.round(view.spent.todayUsd * 1e6) / 1e6,
-          recent: view.payments.slice(0, 5).map((p) => ({ plan: p.id, status: p.status, usdc: fromAtomic(BigInt(p.amount), 6), payTo: p.host ?? p.payTo, tx: p.txHash })),
-          ...(net.testnet ? { testnet: `This is ${net.name}: test money only.`, faucets: net.faucets } : {}),
+          recent: view.payments.slice(0, 5).map((p) => ({ plan: p.id, status: p.status, network: payments.networkOf(p).name, usdc: fromAtomic(BigInt(p.amount), 6), payTo: p.host ?? p.payTo, tx: p.txHash })),
+          ...(net.testnet ? { testnet: 'Test money only.', faucets: Object.fromEntries(nets.map((n) => [n.name, n.faucets])) } : {}),
         };
       },
     },
@@ -75,7 +75,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       name: 'find_paid_services',
       description:
         'Search the x402 Bazaar for agent-callable paid APIs and services (data, search, inference, tools), with their prices. ' +
-        `Results that accept ${net.testnet ? 'Monad' : net.name} come first: those you can pay. Then call one with paid_fetch.`,
+        `The ones marked payable come first: they take USDC on ${names}, where your wallet is. Then call one with paid_fetch.`,
       readOnly: true,
       parameters: {
         type: 'object',
@@ -92,14 +92,14 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
           note:
             found.length === 0
               ? 'Nothing listed for that. Try other words.'
-              : `${found.filter((f) => f.monad).length} of ${found.length} accept Monad. ${net.testnet ? `Listed services settle on mainnet; on ${net.name} you can pay test endpoints, like the person's own.` : ''}`.trim(),
+              : `${found.filter((f) => f.payable).length} of ${found.length} can be paid from your wallet.${net.testnet ? ' Your wallet holds test money, so the others, which want real money, cannot be paid yet.' : ''}`,
         };
       },
     },
     {
       name: 'plan_payment',
       description:
-        `Plan a USDC payment from your wallet to an address on ${net.name}. Nothing is sent: the transfer is simulated on chain, ` +
+        `Plan a USDC payment from your wallet to an address, on ${net.name} unless you say another network. Nothing is sent: the transfer is simulated on chain, ` +
         'gas is estimated, and your spending rules are checked. Returns a plan id and what will happen. To pay, call send_payment with that plan id.',
       readOnly: true,
       parameters: {
@@ -107,6 +107,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         properties: {
           to: { type: 'string', description: 'The 0x… address to pay.' },
           amount_usdc: { type: 'string', description: 'How much USDC, like "0.25".' },
+          network: { type: 'string', enum: nets.map((n) => n.name), description: `Which network the address is on. ${net.name} unless you were told another.` },
           why: { type: 'string', description: 'What the payment is for, in a sentence the person will read.' },
         },
         required: ['to', 'amount_usdc', 'why'],
@@ -115,7 +116,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         const a = obj(args);
         if (!payments.wallet(ctx.botId)) return { planned: false, note: noWallet() };
         await settleSent(payments, store, ctx.botId, deps, SETTLE_BUDGET_MS); // a send left unconfirmed is looked at again before it is counted
-        const plan = await planTransfer(payments, store, { botId: ctx.botId, runId: ctx.runId(), to: str(a.to), amountUsdc: str(a.amount_usdc), why: str(a.why), unattended: ctx.isUnattended() }, deps);
+        const plan = await planTransfer(payments, store, { botId: ctx.botId, runId: ctx.runId(), to: str(a.to), amountUsdc: str(a.amount_usdc), ...(str(a.network) ? { network: nets.find((n) => n.name.toLowerCase() === str(a.network).trim().toLowerCase())?.id ?? str(a.network) } : {}), why: str(a.why), unattended: ctx.isUnattended() }, deps);
         if ('error' in plan) return { planned: false, error: plan.error };
         return {
           planned: plan.status === 'planned',
@@ -158,7 +159,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       kind: 'payment',
       description:
         'Fetch a URL that may charge per request with x402. If it asks for payment, the app plans it (the seller’s price, ' +
-        `simulated on ${net.name}), pays it from your wallet within your rules, verifies the settlement on chain, and returns ` +
+        'simulated on the network first), pays it from your wallet within your rules, verifies the settlement on chain, and returns ' +
         'the response with the receipt. If it asks for nothing, you just get the response. Set max_usdc to the most this is worth to you.',
       readOnly: false,
       parameters: {
@@ -220,7 +221,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
     },
     {
       name: 'check_transaction',
-      description: `Read a transaction on ${net.name}: whether it succeeded, its block, and the token transfers in it. For one of your own payments it also settles the payment when the chain can say what became of it, and says so when it cannot.`,
+      description: `Read a transaction on ${names}: whether it succeeded, its block, and the token transfers in it. For one of your own payments it also settles the payment when the chain can say what became of it, and says so when it cannot.`,
       readOnly: true,
       parameters: {
         type: 'object',
@@ -234,18 +235,23 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
         const own = store.payments.byTxHash(hash.toLowerCase());
         const settled = own && own.botId === ctx.botId ? await settleOne(payments, store, own, deps).catch(() => null) : null;
         const payment = settled ? { payment: settled.payment.status, receipt: settled.text } : {};
-        const r = await readReceipt(net, hash as `0x${string}`, deps);
-        if (r.status === 'missing') {
-          const pending = await publicClient(net, deps).getTransaction({ hash: hash as `0x${string}` }).then(() => true, () => false);
-          return { found: pending, status: pending ? 'pending' : 'not found', ...payment };
+        /* Its own payment says which network. Any other hash could be on either. */
+        const where = own ? [payments.networkOf(own)] : nets;
+        for (const at of where) {
+          const r = await readReceipt(at, hash as `0x${string}`, deps);
+          if (r.status === 'missing') continue;
+          return {
+            ...payment,
+            network: at.name,
+            status: r.status,
+            block: r.blockNumber?.toString() ?? null,
+            transfers: describeTransfers(at, r.transfers, (x) => x),
+            explorer: explorerTx(at, hash),
+          };
         }
-        return {
-          ...payment,
-          status: r.status,
-          block: r.blockNumber?.toString() ?? null,
-          transfers: describeTransfers(net, r.transfers, (x) => x),
-          explorer: `${net.explorer}/tx/${hash}`,
-        };
+        const waiting = await Promise.all(where.map((at) => publicClient(at, deps).getTransaction({ hash: hash as `0x${string}` }).then(() => true, () => false)));
+        const pending = waiting.includes(true);
+        return { found: pending, status: pending ? 'pending' : 'not found', ...payment };
       },
     },
   ];

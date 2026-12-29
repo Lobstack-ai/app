@@ -107,9 +107,10 @@ describe('Files', () => {
 
 describe('Wallet', () => {
   it('never counts a balance it could not read', () => {
-    const w = (balances: object): number | null => usdOf({ balances } as never);
-    expect(w({ usdc: '1,204.50', native: null })).toBe(1204.5);
+    const w = (...on: object[]): number | null => usdOf({ on } as never);
+    expect(w({ usdc: '1204.5', native: null }, { usdc: '2', native: null })).toBe(1206.5);
     expect(w({ usdc: null, native: null })).toBeNull();
     expect(w({ usdc: '4', native: null, error: 'offline' })).toBeNull();
+    expect(w({ usdc: null, native: null, error: 'offline' }, { usdc: '3', native: '0' })).toBe(3);
   });
 });

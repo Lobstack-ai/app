@@ -402,7 +402,7 @@ export function serviceListing(s: PaidService, approved: readonly ApprovedPayee[
     maker: label,
     ours: false,
     have: approved.some((a) => a.id === s.host),
-    ...(s.payable ? {} : { cannot: `It takes ${s.prices[0]?.split(' on ')[1] ?? 'another network'}, and agents here pay on Monad` }),
+    ...(s.payable ? {} : { cannot: 'It takes real money only, and agents here pay with test money until Wallet leaves the test network' }),
     touch: [
       ['yes', 'What an agent sends it to look up'],
       ['ask', 'Being paid more than you said yes to'],

@@ -16,12 +16,15 @@ import {
   DEFAULT_SPENDING_RULES,
   evaluateSpend,
   fromAtomic,
+  networkOf,
+  networksWith,
   spentSoFar,
   utcDay,
   type BotWallet,
   type BotWalletView,
   type ChainPayment,
   type Id,
+  type NetworkBalance,
   type PaymentNetwork,
   type PermissionAsk,
   type PolicyOutcome,
@@ -65,6 +68,15 @@ export class PaymentService {
     private readonly payees: Payees | null = null,
   ) {
     this.network = network;
+  }
+
+  /** Everywhere this wallet can pay, its own first: one key, so one address on all of them. */
+  get networks(): PaymentNetwork[] {
+    return networksWith(this.network);
+  }
+  /** The one a payment was planned on. */
+  networkOf(p: Pick<ChainPayment, 'network'>): PaymentNetwork {
+    return p.network === this.network.id ? this.network : networkOf(p.network);
   }
 
   /** Settings, Advanced: Agent payments. */
@@ -137,6 +149,11 @@ export class PaymentService {
     const dayStart = `${now.slice(0, 10)}T00:00:00.000Z`;
     const list = this.store.payments.listSince(botId, dayStart).filter((p) => p.id !== exceptPaymentId);
     return spentSoFar(list, now);
+  }
+
+  /** An x402 payment is about to leave. It got here by the gate: a new payee, or a dearer one, was the person's own yes. */
+  sending(p: ChainPayment): void {
+    this.payees?.approve({ id: p.host ?? p.payTo, usd: p.amountUsd, paid: true });
   }
 
   /** The rules' answer for a payment, from stored rules and recorded payments only. */
@@ -239,25 +256,33 @@ export class PaymentService {
 
   async view(botId: Id): Promise<BotWalletView> {
     const wallet = this.wallet(botId);
-    let balances: BotWalletView['balances'] = { native: null, usdc: null };
-    if (wallet) {
-      try {
-        const b = await balancesOf(this.network, wallet.address, this.deps);
-        balances = { native: fromAtomic(b.native, this.network.native.decimals), usdc: fromAtomic(b.usdc, this.network.usdc.decimals) };
-      } catch (err) {
-        balances = { native: null, usdc: null, error: `Could not read balances from ${this.network.name}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` };
-      }
-    }
+    const on = wallet ? await balancesOn(this.networks, wallet.address, this.deps) : [];
+    const home = on[0];
     return {
       botId,
       enabled: this.enabled(),
       wallet,
       network: this.network,
-      balances,
+      balances: home ? { native: home.native, usdc: home.usdc, ...(home.error ? { error: home.error } : {}) } : { native: null, usdc: null },
+      on,
       spent: this.spent(botId),
       payments: this.store.payments.listByBot(botId, 25),
     };
   }
+}
+
+/** What an address holds on each network. One that can't be read says so, and the others still show. */
+export function balancesOn(networks: readonly PaymentNetwork[], address: `0x${string}`, deps: ChainDeps): Promise<NetworkBalance[]> {
+  return Promise.all(
+    networks.map(async (network): Promise<NetworkBalance> => {
+      try {
+        const b = await balancesOf(network, address, deps);
+        return { network, native: fromAtomic(b.native, network.native.decimals), usdc: fromAtomic(b.usdc, network.usdc.decimals) };
+      } catch (err) {
+        return { network, native: null, usdc: null, error: `Could not read balances from ${network.name}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` };
+      }
+    }),
+  );
 }
 
 /**

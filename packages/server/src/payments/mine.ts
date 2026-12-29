@@ -22,6 +22,8 @@ import {
   DEFAULT_PAYMENT_NETWORK,
   explorerTx,
   fromAtomic,
+  networkOf,
+  networksWith,
   newId,
   nowIso,
   toAtomic,
@@ -39,7 +41,7 @@ import type { Store } from '@harness/store';
 import { rememberSecretForRedaction, vaultUpdate, type SecretVault } from '../vault.js';
 import { balancesOf, chainFor, publicClient, readReceipt, seenOnChain, simulateCalls, transportFor, usdcTransferData, type ChainDeps } from './chain.js';
 import { oneSendAtATime } from './sendQueue.js';
-import { PLAN_TTL_MS } from './service.js';
+import { balancesOn, PLAN_TTL_MS } from './service.js';
 
 interface Saved {
   address: `0x${string}` | null;
@@ -58,6 +60,8 @@ const LOST_AFTER_MS = 10 * 60_000;
 export interface MovePlan extends Pick<MoneyMove, 'from' | 'to' | 'kind' | 'amount'> {
   fromAddress: `0x${string}`;
   toAddress: string;
+  /** Which network it moves on. Absent: the wallet's own. */
+  network?: string;
 }
 
 const said = (err: unknown): string => (err instanceof BaseError ? err.shortMessage : err instanceof Error ? err.message : String(err)).split('\n')[0]!.slice(0, 200);
@@ -183,6 +187,14 @@ export class MyMoney {
     };
   }
 
+  /** Everywhere it can hold money, its own network first. One key, so one address on all of them. */
+  get networks(): PaymentNetwork[] {
+    return networksWith(this.network);
+  }
+  private on(id: string): PaymentNetwork {
+    return id === this.network.id ? this.network : networkOf(id);
+  }
+
   private get ref(): string {
     return `wallet:me:${this.network.id}`;
   }
@@ -210,41 +222,36 @@ export class MyMoney {
 
   async view(): Promise<MyMoneyView> {
     await this.settle();
-    let balances: MyMoneyView['balances'] = { usd: null, fees: null };
-    if (this.s.address) {
-      try {
-        const b = await balancesOf(this.network, this.s.address, this.deps);
-        balances = { usd: fromAtomic(b.usdc, this.network.usdc.decimals), fees: fromAtomic(b.native, this.network.native.decimals) };
-      } catch (err) {
-        balances = { usd: null, fees: null, error: `${this.network.name} can’t be reached: ${said(err)}` };
-      }
-    }
+    const on = this.s.address ? await balancesOn(this.networks, this.s.address, this.deps) : [];
+    const home = on[0];
     return {
       address: this.s.address,
       network: this.network,
-      balances,
+      balances: home ? { usd: home.usdc, fees: home.native, ...(home.error ? { error: `${home.network.name} can’t be reached` } : {}) } : { usd: null, fees: null },
+      on,
       frozen: this.s.frozen,
       moves: this.s.moves.filter((m) => m.status !== 'planned').map(({ gas: _g, value: _v, ...m }) => m).reverse(),
     };
   }
 
-  private decimals(kind: MoneyKind): number {
-    return kind === 'usd' ? this.network.usdc.decimals : this.network.native.decimals;
+  private decimals(kind: MoneyKind, net: PaymentNetwork): number {
+    return kind === 'usd' ? net.usdc.decimals : net.native.decimals;
   }
 
   async plan(p: MovePlan): Promise<MoneyMove> {
-    const net = this.network;
+    const net = p.network ? this.networks.find((n) => n.id === p.network) : this.network;
+    if (!net) throw new Error('This wallet isn’t on that network.');
     if (!isAddress(p.toAddress)) throw new Error('That isn’t a wallet address. It starts with 0x and has 42 characters. If you typed it, check each letter.');
     if (/^0x0{40}$/.test(p.toAddress)) throw new Error('Nobody owns that address. Money sent there is gone.');
     if (p.toAddress.toLowerCase() === net.usdc.address.toLowerCase()) throw new Error('That is the address of the money itself, not a wallet. Money sent there is gone.');
     if (p.toAddress.toLowerCase() === p.fromAddress.toLowerCase()) throw new Error('That is the same wallet.');
-    const value = toAtomic(p.amount, this.decimals(p.kind));
+    const value = toAtomic(p.amount, this.decimals(p.kind, net));
     if (value === null || value <= 0n) throw new Error('Type an amount, like 12.50');
     const to = p.toAddress as `0x${string}`;
     const has = await balancesOf(net, p.fromAddress, this.deps).catch((err: unknown) => {
       throw new Error(`${net.name} can’t be reached: ${said(err)}`);
     });
-    if (p.kind === 'usd' && has.usdc < value) throw new Error(`There is ${fromAtomic(has.usdc, net.usdc.decimals)} in that wallet.`);
+    if (p.kind === 'usd' && has.usdc < value) throw new Error(`There is ${fromAtomic(has.usdc, net.usdc.decimals)} in that wallet${this.networks.length > 1 ? ` on ${net.name}` : ''}.`);
     if (has.native === 0n) throw new Error(`That wallet has no ${net.native.symbol} for the network’s fee. Add a little first.`);
     const call = p.kind === 'usd' ? { to: net.usdc.address, data: usdcTransferData(to, value) } : { to, value };
     let gas: bigint;
@@ -273,7 +280,7 @@ export class MyMoney {
       fromAddress: p.fromAddress,
       toAddress: to,
       kind: p.kind,
-      amount: fromAtomic(value, this.decimals(p.kind)),
+      amount: fromAtomic(value, this.decimals(p.kind, net)),
       fee: fromAtomic(fee, net.native.decimals),
       network: net.id,
       status: 'planned',
@@ -300,7 +307,7 @@ export class MyMoney {
     const m = this.move(id);
     if (!m) return Promise.reject(new Error('That move isn’t here any more. Start again.'));
     if (!account || account.address.toLowerCase() !== m.fromAddress.toLowerCase()) return Promise.reject(new Error('That wallet’s key isn’t on this computer, so nothing was sent.'));
-    const net = this.network;
+    const net = this.on(m.network);
     return oneSendAtATime(`${net.id}:${m.fromAddress.toLowerCase()}`, async () => {
       const now = this.move(id);
       if (now?.status !== 'planned') throw new Error('That was already sent.');
@@ -340,11 +347,12 @@ export class MyMoney {
   private async look(id: Id, waitMs: number): Promise<MoneyMove> {
     const m = this.move(id)!;
     const hash = m.txHash as Hex;
-    const receipt = await readReceipt(this.network, hash, { ...this.deps, waitMs });
+    const net = this.on(m.network);
+    const receipt = await readReceipt(net, hash, { ...this.deps, waitMs });
     if (receipt.status !== 'missing') {
-      return this.change(id, receipt.ok ? { status: 'done', note: null } : { status: 'failed', note: `The network turned it down. No money moved. ${explorerTx(this.network, hash)}` });
+      return this.change(id, receipt.ok ? { status: 'done', note: null } : { status: 'failed', note: `The network turned it down. No money moved. ${explorerTx(net, hash)}` });
     }
-    if (Date.now() - Date.parse(m.createdAt) > LOST_AFTER_MS + PLAN_TTL_MS && (await seenOnChain(this.network, hash, this.deps)) === 'nowhere') {
+    if (Date.now() - Date.parse(m.createdAt) > LOST_AFTER_MS + PLAN_TTL_MS && (await seenOnChain(net, hash, this.deps)) === 'nowhere') {
       return this.change(id, { status: 'failed', note: 'No network has it, so it didn’t go out. Check your balance before you send it again' });
     }
     return m;

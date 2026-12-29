@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { qrEncode, qrPath, type Id, type MoneyFrom, type MoneyKind, type MoneyMove, type MoneyTo, type MyMoneyView } from '@harness/core';
+import { networkOf, networkWord, qrEncode, qrPath, type Id, type MoneyFrom, type MoneyKind, type MoneyMove, type MoneyTo, type MyMoneyView } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { openUrl } from '../../../lib/openUrl.js';
@@ -18,14 +18,15 @@ export interface Wallets {
 
 const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 export const placeName = (at: MoneyFrom | MoneyTo, nameOf: (id: string) => string): string => (at.who === 'me' ? 'your wallet' : at.who === 'agent' ? nameOf(at.botId) : short(at.address));
-export const moneyText = (m: Pick<MoneyMove, 'kind' | 'amount'>, coin = 'MON'): string => (m.kind === 'usd' ? formatCents(Number(m.amount)) : `${m.amount} ${coin}`);
+export const moneyText = (m: Pick<MoneyMove, 'kind' | 'amount' | 'network'>): string => (m.kind === 'usd' ? formatCents(Number(m.amount)) : `${m.amount} ${networkOf(m.network).native.symbol}`);
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => void }): JSX.Element {
   const actions = useActions();
   const address = view.address!;
   const code = useMemo(() => qrEncode(address), [address]);
-  const net = view.network;
+  const [on, setOn] = useState(view.network.id);
+  const net = view.on.find((b) => b.network.id === on)?.network ?? view.network;
   const [buy, setBuy] = useState(false);
   return (
     <Sheet
@@ -48,12 +49,24 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
         ))}
       </div>
       {buy ? (
-        <p className={p('muted')}>{net.testnet ? `Buying with a card or a bank isn’t here yet. This wallet is on ${net.name}, where money isn’t real, so there is nothing to buy. Get test money for free under From Another Wallet` : 'Buying with a card or a bank isn’t here yet. Send digital dollars from a wallet or an exchange you already use'}</p>
+        <p className={p('muted')}>{net.testnet ? `Buying with a card or a bank isn’t here yet. This wallet holds test money for now, so there is nothing to buy. Get test money for free under From Another Wallet` : 'Buying with a card or a bank isn’t here yet. Send digital dollars from a wallet or an exchange you already use'}</p>
       ) : (
         <>
+      {view.on.length > 1 ? (
+        <div className={p('fld')}>
+          Where
+          <Pick
+            label="Where"
+            value={net.id}
+            options={view.on.map((b) => [b.network.id, networkWord(b.network)] as const)}
+            onPick={setOn}
+          />
+          <small className={p('muted')}>{net.id === view.network.id ? 'Your wallet’s own network' : `What most services in the Store take`}. The address is the same</small>
+        </div>
+      ) : null}
       <p className={p('muted')}>
         {net.testnet
-          ? `This wallet is on ${net.name}, so it holds test money only. Get some from these pages, and paste this address there`
+          ? `It holds test money only for now. Get some from ${(net.faucets ?? []).length > 1 ? 'these pages' : 'this page'}: paste this address there, and pick ${net.name}`
           : `Send USDC on ${net.name} to this address. Anything else sent here is lost`}
       </p>
       <div className="os-qr">
@@ -107,7 +120,9 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const coin = view.network.native.symbol;
+  const [on, setOn] = useState(view.on.length > 1 ? [...view.on].sort((a, b) => Number(b.usdc ?? 0) - Number(a.usdc ?? 0))[0]!.network.id : view.network.id);
+  const net = networkOf(on);
+  const coin = net.native.symbol;
   const nameOf = (id: string): string => wallets.agents.find((a) => a.botId === id)?.name ?? 'An agent';
   const others = places.filter(([v]) => v !== from);
 
@@ -116,7 +131,7 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
     setProblem(null);
     try {
       const target: MoneyTo = to === 'address' ? { who: 'address', address: address.trim() } : toPlace(to)!;
-      setPlan(await actions.transport.request('money.plan', { from: toPlace(from)!, to: target, kind, amount: amount.trim().replace(/^\$/, '').replace(/,/g, '') }));
+      setPlan(await actions.transport.request('money.plan', { from: toPlace(from)!, to: target, kind, amount: amount.trim().replace(/^\$/, '').replace(/,/g, ''), network: on }));
     } catch (err) {
       setProblem(said(err));
     } finally {
@@ -130,7 +145,7 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
     setProblem(null);
     try {
       const done = await actions.transport.request('money.send', { id: plan.id, ...(asksPin ? { pin } : {}) });
-      const what = `${moneyText(done, coin)} to ${placeName(done.to, nameOf)}`;
+      const what = `${moneyText(done)} to ${placeName(done.to, nameOf)}`;
       if (done.status === 'failed') {
         setProblem(done.note ?? 'It didn’t go through. No money moved');
         setPlan(null);
@@ -150,11 +165,12 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
     const lines: ReadonlyArray<readonly [string, string]> = [
       ['From', placeName(plan.from, nameOf) === 'your wallet' ? 'Your wallet' : `${placeName(plan.from, nameOf)}’s wallet`],
       ['To', plan.to.who === 'address' ? plan.toAddress : plan.to.who === 'me' ? 'Your wallet' : `${nameOf(plan.to.botId)}’s wallet`],
+      ['On', networkWord(net)],
       ['Network fee', `Up to ${plan.fee} ${coin}`],
     ];
     return (
       <Sheet
-        title={`Send ${moneyText(plan, coin)}?`}
+        title={`Send ${moneyText(plan)}?`}
         onClose={onClose}
         foot={
           <>
@@ -163,7 +179,7 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
             </Btn>
             <span className={p('grow')} />
             <Btn kind="white" disabled={busy || (asksPin && pin.length !== 6)} onClick={() => void send()}>
-              {busy ? 'Sending' : `Send ${moneyText(plan, coin)}`}
+              {busy ? 'Sending' : `Send ${moneyText(plan)}`}
             </Btn>
           </>
         }
@@ -226,8 +242,14 @@ export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyV
       {to === 'address' ? (
         <label className={p('fld')}>
           Address
-          <input value={address} placeholder={`A wallet address on ${view.network.name}`} spellCheck={false} autoComplete="off" onChange={(e) => setAddress(e.target.value)} />
+          <input value={address} placeholder={`A wallet address on ${networkWord(net)}`} spellCheck={false} autoComplete="off" onChange={(e) => setAddress(e.target.value)} />
         </label>
+      ) : null}
+      {view.on.length > 1 ? (
+        <div className={p('fld')}>
+          On
+          <Pick label="On" value={on} options={view.on.map((b) => [b.network.id, networkWord(b.network)] as const)} onPick={setOn} />
+        </div>
       ) : null}
       <div className={p('fld')}>
         What

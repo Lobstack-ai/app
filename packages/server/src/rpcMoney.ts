@@ -88,7 +88,7 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
   'money.plan': async (p, deps) => {
     const money = mine(deps);
     if ((p.from.who as string) === 'address') throw bad('Money can only leave a wallet that is here.');
-    return plainly(money.plan({ from: p.from, to: p.to, kind: p.kind === 'fees' ? 'fees' : 'usd', amount: String(p.amount), fromAddress: addressOf(deps, p.from) as `0x${string}`, toAddress: addressOf(deps, p.to) }));
+    return plainly(money.plan({ from: p.from, to: p.to, kind: p.kind === 'fees' ? 'fees' : 'usd', amount: String(p.amount), fromAddress: addressOf(deps, p.from) as `0x${string}`, toAddress: addressOf(deps, p.to), ...(p.network ? { network: String(p.network) } : {}) }));
   },
   'money.send': async (p, deps) => {
     const money = mine(deps);

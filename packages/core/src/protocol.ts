@@ -1506,7 +1506,8 @@ export interface MethodParams {
   /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
   'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
-  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
+  /** `network`: which one it moves on. Absent: the wallet's own. */
+  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string; network?: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
   'money.send': { id: Id; pin?: string };
   /** People and services the person said yes to paying (core money.ts ApprovedPayee). */

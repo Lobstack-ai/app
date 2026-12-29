@@ -1,4 +1,4 @@
-import { type EventPayloads, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { type EventPayloads, BASE_SEPOLIA, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 import { WORDS } from './settings.js';
 
@@ -101,6 +101,7 @@ const lockState = (w: ComputerWorld): LockState => ({ hasPin: pin !== null, lock
 const money = (): MyMoneyView => ({
   address: mine.address,
   network: MONAD_TESTNET,
+  on: mine.address ? [{ network: MONAD_TESTNET, usdc: String(mine.usd), native: '0.8' }, { network: BASE_SEPOLIA, usdc: '0', native: '0' }] : [],
   balances: mine.address ? { usd: String(mine.usd), fees: '0.8' } : { usd: null, fees: null },
   frozen: mine.frozen,
   moves: [...mine.moves],
@@ -258,7 +259,7 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       const amount = Number(p['amount']);
       if (!(amount > 0)) return refuse('Type an amount, like 12.50');
       if (from.who === 'me' && p['kind'] === 'usd' && amount > mine.usd) return refuse(`There is ${mine.usd} in that wallet.`);
-      plan = { id: `mov_${mine.moves.length + 1}`, from, to, fromAddress: at(from) as `0x${string}`, toAddress: at(to) as `0x${string}`, kind: p['kind'] as MoneyMove['kind'], amount: String(amount), fee: '0.0069', network: MONAD_TESTNET.id, status: 'planned', note: null, txHash: null, createdAt: new Date().toISOString() };
+      plan = { id: `mov_${mine.moves.length + 1}`, from, to, fromAddress: at(from) as `0x${string}`, toAddress: at(to) as `0x${string}`, kind: p['kind'] as MoneyMove['kind'], amount: String(amount), fee: '0.0069', network: typeof p['network'] === 'string' ? p['network'] : MONAD_TESTNET.id, status: 'planned', note: null, txHash: null, createdAt: new Date().toISOString() };
       return plan;
     }
     case 'money.send': {

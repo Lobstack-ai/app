@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
-import { DEFAULT_SPENDING_RULES, MONAD_TESTNET, type MoneyMove, type PermissionAsk } from '@harness/core';
+import { BASE_SEPOLIA, DEFAULT_SPENDING_RULES, MONAD_TESTNET, type PaymentNetwork, type MoneyMove, type PermissionAsk } from '@harness/core';
 import { openStore, type Store } from '@harness/store';
 import { memoryVault } from '../vault.js';
 import { TRANSFER_TOPIC } from './chain.js';
@@ -31,6 +31,8 @@ const topicAddr = (a: string) => pad(a as Hex, { size: 32 }).toLowerCase();
 
 interface Chain {
   usdc: Map<string, bigint>;
+  /** The same, on Base. */
+  onBase: Map<string, bigint>;
   native: Map<string, bigint>;
   receipts: Map<string, { status: '0x1' | '0x0'; logs: { address: string; topics: string[]; data: string }[] }>;
   simulateRevert: string | null;
@@ -58,9 +60,12 @@ interface Chain {
   usedAuth: Set<string>;
 }
 let chain: Chain;
+/** The network being asked: every answer below is that one's. */
+let at: PaymentNetwork = MONAD_TESTNET;
+const held = (who: string): bigint => (at === BASE_SEPOLIA ? chain.onBase : chain.usdc).get(who.toLowerCase()) ?? 0n;
 
 function transferLog(from: string, to: string, value: bigint) {
-  return { address: USDC, topics: [TRANSFER_TOPIC, topicAddr(from), topicAddr(to)], data: word(value) };
+  return { address: at.usdc.address.toLowerCase(), topics: [TRANSFER_TOPIC, topicAddr(from), topicAddr(to)], data: word(value) };
 }
 
 /** Effects of a call on USDC: transfer, or transferWithAuthorization (EIP-3009). */
@@ -68,7 +73,7 @@ function effect(from: string, data: Hex): { logs: ReturnType<typeof transferLog>
   if (data.startsWith('0xa9059cbb')) {
     const { args } = decodeFunctionData({ abi: erc20Abi, data });
     const [to, value] = args as [string, bigint];
-    if ((chain.usdc.get(from.toLowerCase()) ?? 0n) < value) return { logs: [], revert: 'ERC20: transfer amount exceeds balance' };
+    if (held(from) < value) return { logs: [], revert: 'ERC20: transfer amount exceeds balance' };
     return { logs: [transferLog(from.toLowerCase(), to.toLowerCase(), value)] };
   }
   if (data.startsWith('0xe3ee160e')) {
@@ -78,7 +83,7 @@ function effect(from: string, data: Hex): { logs: ReturnType<typeof transferLog>
     const f = `0x${arg(0).slice(24)}`;
     const t = `0x${arg(1).slice(24)}`;
     const value = BigInt(`0x${arg(2)}`);
-    if ((chain.usdc.get(f) ?? 0n) < value) return { logs: [], revert: 'FiatTokenV2: transfer amount exceeds balance' };
+    if (held(f) < value) return { logs: [], revert: 'FiatTokenV2: transfer amount exceeds balance' };
     return { logs: [transferLog(f, t, value)] };
   }
   return { logs: [] };
@@ -87,7 +92,7 @@ function effect(from: string, data: Hex): { logs: ReturnType<typeof transferLog>
 function rpc(method: string, params: unknown[]): unknown {
   switch (method) {
     case 'eth_chainId':
-      return toHex(MONAD_TESTNET.chainId);
+      return toHex(at.chainId);
     case 'eth_getBalance':
       return toHex(chain.native.get(String(params[0]).toLowerCase()) ?? 0n);
     case 'eth_gasPrice':
@@ -103,7 +108,7 @@ function rpc(method: string, params: unknown[]): unknown {
       const call = params[0] as { to: string; data: Hex };
       // authorizationState(address,bytes32)
       if (call.data.startsWith('0xe94a0102')) return word(chain.usedAuth.has(`0x${call.data.slice(74)}`) ? 1n : 0n);
-      if (call.data.startsWith('0x70a08231')) return word(chain.usdc.get(`0x${call.data.slice(34)}`.toLowerCase()) ?? 0n);
+      if (call.data.startsWith('0x70a08231')) return word(held(`0x${call.data.slice(34)}`));
       return '0x';
     }
     case 'eth_simulateV1': {
@@ -152,9 +157,11 @@ let walletAddress = '';
 
 const fakeFetch: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  if (!MONAD_TESTNET.rpc.includes(url.replace(/\/$/, ''))) return fetch(input, init);
+  const net = [MONAD_TESTNET, BASE_SEPOLIA].find((n) => n.rpc.includes(url.replace(/\/$/, '')));
+  if (!net) return fetch(input, init);
   const body = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown[] } | { id: number; method: string; params: unknown[] }[];
   const one = (b: { id: number; method: string; params: unknown[] }) => {
+    at = net;
     try {
       return { jsonrpc: '2.0', id: b.id, result: rpc(b.method, b.params) };
     } catch (err) {
@@ -178,6 +185,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
 let seller: Server;
 let sellerUrl = '';
 let sellerPrice = 50_000n; // 0.05 USDC
+/** Which networks it takes. */
+let sells: PaymentNetwork[] = [MONAD_TESTNET];
 let paidSignatures = 0;
 /** What the seller does with a signed payment: settle it or hold it, and what it says about it. */
 let sellerActs: { settles: boolean; says: 'paid' | 'not settled' | '402 again' | 'nothing' | 'hangs up' | 'a reverted transaction' | 'a made-up transaction' } = { settles: true, says: 'paid' };
@@ -195,19 +204,20 @@ function settleHanded(): string {
 beforeAll(async () => {
   seller = createServer((req, res) => {
     const sig = req.headers['payment-signature'];
-    const requirements = { scheme: 'exact', network: MONAD_TESTNET.id, asset: MONAD_TESTNET.usdc.address, amount: sellerPrice.toString(), payTo: PAYEE, maxTimeoutSeconds: 120, extra: { name: 'USDC', version: '2' } };
+    const accepts = sells.map((n) => ({ scheme: 'exact', network: n.id, asset: n.usdc.address, amount: sellerPrice.toString(), payTo: PAYEE, maxTimeoutSeconds: 120, extra: { name: n.usdc.eip712Name, version: n.usdc.eip712Version } }));
     if (req.url === '/free') {
       res.writeHead(200, { 'content-type': 'application/json' }).end('{"free":true}');
       return;
     }
     if (!sig) {
-      const required = { x402Version: 2, resource: { url: `${sellerUrl}${req.url}`, description: 'Monad gas oracle', mimeType: 'application/json' }, accepts: [requirements] };
+      const required = { x402Version: 2, resource: { url: `${sellerUrl}${req.url}`, description: 'Monad gas oracle', mimeType: 'application/json' }, accepts };
       res.writeHead(402, { 'payment-required': encodePaymentRequiredHeader(required as never), 'content-type': 'application/json' }).end('{}');
       return;
     }
     // A real seller asks a facilitator to verify and settle; this one settles on the fake chain.
-    const payload = decodePaymentSignatureHeader(String(sig)) as unknown as { payload: { authorization: NonNullable<typeof handed> } };
+    const payload = decodePaymentSignatureHeader(String(sig)) as unknown as { accepted: { network: string }; payload: { authorization: NonNullable<typeof handed> } };
     handed = payload.payload.authorization;
+    at = sells.find((n) => n.id === payload.accepted.network)!;
     paidSignatures += 1;
     const hash = sellerActs.settles ? settleHanded() : `0x${'0'.repeat(64)}`;
     const answer = (status: number, settle: object | null) =>
@@ -245,6 +255,7 @@ afterEach(() => {
 /* ---- the app side ---- */
 let store: Store;
 let payments: PaymentService;
+let vault: ReturnType<typeof memoryVault>;
 let botId: string;
 let unattended = false;
 
@@ -279,10 +290,13 @@ beforeEach(async () => {
   store = openStore({ file: ':memory:', workspaceName: 'Acme' });
   store.workspace.update({ labsPayments: true });
   botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
-  payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
+  vault = memoryVault();
+  payments = new PaymentService(store, vault, { fetchImpl: fakeFetch });
   const w = await payments.create(botId);
   walletAddress = w.address.toLowerCase();
-  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], raws: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false, usedAuth: new Set() };
+  at = MONAD_TESTNET;
+  sells = [MONAD_TESTNET];
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), onBase: new Map(), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], raws: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false, usedAuth: new Set() };
   sellerPrice = 50_000n;
   paidSignatures = 0;
   sellerActs = { settles: true, says: 'paid' };
@@ -299,9 +313,10 @@ describe('a bot wallet', () => {
     expect((await vault.get(`wallet:${other}:${MONAD_TESTNET.id}`)).privateKey).toMatch(/^0x[0-9a-f]{64}$/);
     expect(JSON.stringify(store.payments.wallet(other, MONAD_TESTNET.id))).not.toContain((await vault.get(`wallet:${other}:${MONAD_TESTNET.id}`)).privateKey);
     expect((await s.create(other)).address).toBe(w.address);
-    const status = (await tool('wallet_status').handler({})) as { address: string; balances: { USDC: string } };
+    const status = (await tool('wallet_status').handler({})) as { address: string; balances: Record<string, { USDC: string }> };
     expect(status.address.toLowerCase()).toBe(walletAddress);
-    expect(status.balances.USDC).toBe('2');
+    expect(status.balances['Monad testnet']!.USDC).toBe('2');
+    expect(status.balances['Base Sepolia']!.USDC).toBe('0');
   });
 });
 
@@ -340,7 +355,7 @@ describe('Plan → Act → Verify: a transfer', () => {
     chain.usdc.set(walletAddress, 1n);
     const poor = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
     expect(poor.planned).toBe(false);
-    expect(poor.plan).toMatch(/FAILS -- the wallet holds 0.000001 USDC and this needs 0.05 \(test USDC: faucet.circle.com\)/);
+    expect(poor.plan).toMatch(/FAILS -- the wallet holds 0.000001 USDC on Monad testnet and this needs 0.05 \(test USDC: faucet.circle.com\)/);
     chain.usdc.set(walletAddress, 2_000_000n);
     chain.simulateRevert = 'Blacklistable: account is blacklisted';
     const reverts = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.05', why: 'test' })) as { planned: boolean; plan: string };
@@ -815,6 +830,48 @@ describe('Plan → Act → Verify: x402', () => {
     const row = store.payments.listByBot(botId)[0]!;
     expect(row).toMatchObject({ kind: 'x402', host: '127.0.0.1', status: 'verified', amountUsd: 0.05 });
     expect(row.plan.resource?.description).toBe('Monad gas oracle');
+  });
+
+  it('pays a service that only takes Base, from the money the same wallet has there', async () => {
+    sells = [BASE_SEPOLIA];
+    chain.onBase.set(walletAddress, 1_000_000n);
+    const out = await call('paid_fetch', { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' });
+    expect(out.result).toMatchObject({ paid: true, payment: 'verified' });
+    expect(store.payments.listByBot(botId, 5)[0]).toMatchObject({ network: BASE_SEPOLIA.id, asset: BASE_SEPOLIA.usdc.address, status: 'verified' });
+    expect((out.result as { receipt: string }).receipt).toContain('Base Sepolia');
+    /* It counts against the same day's limit as everything else. */
+    expect(payments.spent(botId).todayUsd).toBeCloseTo(0.05);
+  });
+
+  it('pays on the network that has enough when the seller takes both', async () => {
+    sells = [MONAD_TESTNET, BASE_SEPOLIA];
+    chain.usdc.set(walletAddress, 10n);
+    chain.onBase.set(walletAddress, 1_000_000n);
+    await call('paid_fetch', { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' });
+    expect(store.payments.listByBot(botId, 5)[0]).toMatchObject({ network: BASE_SEPOLIA.id, status: 'verified' });
+  });
+
+  it('says which network is short of money, and signs nothing', async () => {
+    sells = [BASE_SEPOLIA];
+    const out = await call('paid_fetch', { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' });
+    expect(out.error).toContain('0 USDC on Base Sepolia');
+    expect(paidSignatures).toBe(0);
+  });
+
+  it('remembers a service it paid, so the next small payment can go ahead by itself', async () => {
+    const known = new Map<string, number>();
+    payments = new PaymentService(store, vault, { fetchImpl: fakeFetch }, undefined, undefined, undefined, {
+      knows: (id, usd) => (known.get(id) ?? -1) >= usd,
+      approve: (p) => void known.set(p.id, p.usd),
+    });
+    expect((await call('paid_fetch', { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' })).policy).toBe('ask');
+    known.set('127.0.0.1', 0.05); // the person's yes, as the gate leaves it
+    expect((await call('paid_fetch', { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' })).policy).toBe('approved');
+    known.clear();
+    const t = tool('paid_fetch');
+    const args = { url: `${sellerUrl}/x`, max_usdc: 0.1, why: 'a test' };
+    await t.handler(args, { detail: await t.detailFor!(args) });
+    expect(known.get('127.0.0.1')).toBe(0.05);
   });
 
   it('pays nothing for a page that asks for nothing', async () => {

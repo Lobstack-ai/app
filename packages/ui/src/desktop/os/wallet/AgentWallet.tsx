@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { explorerAddress, normalisePayee, SPENDING_CEILING, type Bot, type BotWalletView, type SpendingRules } from '@harness/core';
+import { dollarsIn, explorerAddress, networkWord, normalisePayee, SPENDING_CEILING, type Bot, type BotWalletView, type SpendingRules } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { copyText } from '../../../lib/clipboard.js';
@@ -49,7 +49,7 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
       </div>
     );
   if (!view) return <p className={p('muted')}>Reading {bot.name}’s wallet…</p>;
-  const { wallet, network: net, balances } = view;
+  const { wallet, network: net, on } = view;
 
   if (!wallet)
     return (
@@ -123,16 +123,16 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
       <Pick label={name} value={String(value)} options={options} onPick={(v) => set(patch(Number(v)), title, `${bot.name}: ${name.toLowerCase()}, $${v}`)} />
     </div>
   );
-  const usd = balances.error || balances.usdc === null ? null : Number(balances.usdc.replace(/,/g, ''));
+  const usd = dollarsIn(on);
   const low = usd !== null && usd < Math.max(rules.autoApproveUsd, 0.01);
-  const noFees = !balances.error && balances.native !== null && Number(balances.native.replace(/,/g, '')) === 0;
+  const copy = (said: string): void => void copyText(wallet.address).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? said : 'It couldn’t be copied. Select it and copy it yourself'));
   return (
     <>
       <div className={p('wl-top')}>
         <div className={p('two grow')}>
           <span className={p('muted')}>In {bot.name}’s wallet</span>
           <b className={p('wl-big num')}>{usd === null ? '—' : formatCents(usd)}</b>
-          <small className={p('muted')}>{balances.error ?? `${net.testnet ? 'Test money, on a test network. ' : ''}${balances.native ?? '0'} ${net.native.symbol} for network fees`}</small>
+          <small className={p('muted')}>{net.testnet ? 'Test money. ' : ''}{low ? 'Almost empty' : 'It can never pay more than you allow below'}</small>
         </div>
         <div className={p('row g8')}>
           <Btn disabled={busy} onClick={() => void load()}>
@@ -145,21 +145,31 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
           ) : null}
         </div>
       </div>
-      {low || noFees ? (
+      <section>
+        <h3 className={p('gl-h')}>Where Its Money Is</h3>
         <div className={p('gl')}>
-          <div className={p('gl-r')}>
-            <G i="warn" s={18} />
-            <Two grow note={noFees ? `Every payment needs a little ${net.native.symbol} for the network’s fee` : 'It asks for nothing until there is money in it'}>
-              {low ? `${bot.name}’s wallet is almost empty` : `${bot.name} can’t pay the network’s fee`}
-            </Two>
-            {(net.faucets ?? []).slice(0, 2).map((f) => (
-              <Btn key={f.url} onClick={() => void openUrl(f.url)}>
-                {f.label}
-              </Btn>
-            ))}
-          </div>
+          {on.map((b) => (
+            <div key={b.network.id} className={p('gl-r')}>
+              <Two grow note={b.error ? 'It can’t be reached right now' : `${b.network.id === net.id ? 'Its own network' : 'What most services in the Store take'}. ${b.native ?? '0'} ${b.network.native.symbol} for fees`}>
+                {networkWord(b.network)}
+              </Two>
+              <b className={p('num')}>{b.usdc === null ? '—' : formatCents(Number(b.usdc))}</b>
+              {(b.network.faucets ?? []).slice(-1).map((f) => (
+                <Btn
+                  key={f.url}
+                  onClick={() => {
+                    copy(`Address copied. Paste it there, and pick ${b.network.name}`);
+                    void openUrl(f.url);
+                  }}
+                >
+                  Get Test Money
+                </Btn>
+              ))}
+            </div>
+          ))}
         </div>
-      ) : null}
+        <small className={p('muted gl-n')}>Paying a service needs no fee. Sending money to an address does</small>
+      </section>
       <section>
         <h3 className={p('gl-h')}>
           What It Can Spend
@@ -204,10 +214,10 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
         <h3 className={p('gl-h')}>Its Address</h3>
         <div className={p('gl')}>
           <div className={p('gl-r')}>
-            <Two grow note={`${net.name}. Send only ${net.testnet ? 'test money' : 'USDC'} here`}>
+            <Two grow note={`The same on ${on.map((b) => networkWord(b.network)).join(' and ')}. Send only ${net.testnet ? 'test money' : 'USDC'} here`}>
               <span className={`${p('mono')} os-addr`}>{wallet.address}</span>
             </Two>
-            <Btn onClick={() => void copyText(wallet.address).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? 'Address copied' : 'It couldn’t be copied. Select it and copy it yourself'))}>Copy</Btn>
+            <Btn onClick={() => copy('Address copied')}>Copy</Btn>
             <Btn kind="ghost" onClick={() => void openUrl(explorerAddress(net, wallet.address))}>
               See It on the Chain
             </Btn>
@@ -220,7 +230,7 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
           <Link onClick={() => actions.setView({ kind: 'agent', botId: bot.id })}>{bot.name}’s Page</Link>
         </h3>
         <div className={p('gl')}>
-          {view.payments.length === 0 ? <div className={p('gl-r muted')}>None yet. The ones its limits refuse show here too</div> : view.payments.map((x) => <PaidRow key={x.id} x={x} who={bot.name} net={net} mine />)}
+          {view.payments.length === 0 ? <div className={p('gl-r muted')}>None yet. The ones its limits refuse show here too</div> : view.payments.map((x) => <PaidRow key={x.id} x={x} who={bot.name} mine />)}
         </div>
       </section>
       {pin ? <PinAsk ask={pin} onClose={() => setPin(null)} /> : null}

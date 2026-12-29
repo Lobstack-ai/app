@@ -221,7 +221,7 @@ export function Services({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
       ) : (
         <Grid list={shown} {...x} />
       )}
-      <small className={p('muted wn-n')}>Listed by the people who run them, in the public x402 directory. Lobstack hasn’t tested them, and agents pay with test money until Wallet leaves the test network</small>
+      <small className={p('muted wn-n')}>Listed by the people who run them, in the public x402 directory. Lobstack hasn’t tested them. Agents pay with test money for now, so the ones that take test money come first</small>
     </>
   );
 }
