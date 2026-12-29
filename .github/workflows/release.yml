@@ -490,6 +490,25 @@ jobs:
       - name: What was produced
         shell: bash
         run: node scripts/verify-release.mjs
+      # The very files about to be released, on a computer that never had them:
+      # installed, opened twice, taken off, and put over the last version while
+      # it runs. A signed Mac app is asked about the way a Mac asks. Anything
+      # wrong stops the release here, while nobody has it.
+      - name: Install it and open it
+        if: matrix.target != 'linux'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/try-installed.mjs --out=pictures ${{ matrix.target == 'macos' && env.HAVE_APPLE_CERT == 'true' && '--signed' || '' }}
+      - name: Keep the pictures
+        if: always() && matrix.target != 'linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: installed-app-${{ matrix.target }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
       # When a leg fails, its log comes back as a branch, `ci-logs/<run>-<target>-failed`,
       # because the people fixing a release do not always have the Actions page
       # in front of them (2026-10-02: 0.11.1 and 0.11.2 failed on macOS and

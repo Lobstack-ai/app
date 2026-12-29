@@ -33,8 +33,10 @@ git tag v0.2.0 && git push --tags
 
 The tag push builds on Windows, macOS and Linux, checks that the tag matches
 `tauri.conf.json`, runs `pnpm verify --phase=pkg`, and opens a **draft** release
-with the artifacts attached. Draft, because somebody should install one before
-the world can. The release body is `release-notes/vX.Y.Z.md` when that file is
+with the artifacts attached. Before anything is attached, the finished Windows and
+Mac apps are installed on a clean machine, opened twice, and (Windows) put over the
+last release while it runs (`scripts/try-installed.mjs`); the pictures it takes are
+on the run. Draft, because somebody should still look at one before the world can. The release body is `release-notes/vX.Y.Z.md` when that file is
 in the tagged commit, and GitHub's generated notes when it isn't, so write it in
 the version-bump PR.
 

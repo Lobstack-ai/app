@@ -69,13 +69,20 @@ fn opens_full(saved: Option<&str>) -> bool {
 /// setup, the lock screen and the desktop are all there from the start.
 fn open_full(app: &AppHandle) {
     let saved = window_file(app).and_then(|p| std::fs::read_to_string(p).ok());
-    if !opens_full(saved.as_deref()) {
+    let Some(window) = app.get_webview_window("main") else {
         return;
+    };
+    let full = opens_full(saved.as_deref());
+    /* On Windows it is one or the other: see `set_full`. */
+    let mut done = Ok(());
+    if !full || !cfg!(target_os = "windows") {
+        done = window.maximize();
     }
-    if let Some(window) = app.get_webview_window("main") {
-        if let Err(err) = set_full(&window, true) {
-            eprintln!("[shell] could not open full screen: {err}");
-        }
+    if full {
+        done = set_full(&window, true);
+    }
+    if let Err(err) = done {
+        eprintln!("[shell] could not open over the screen: {err}");
     }
 }
 
@@ -89,11 +96,25 @@ fn set_full(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
     #[cfg(target_os = "windows")]
     if on {
         window.set_resizable(false)?;
+        /*
+         * Windows keeps a maximised frameless window's contents clear of the
+         * taskbar, and goes on doing it when the same window is full screen:
+         * the window covers the screen and a blank band is left along the
+         * bottom (tao, WM_NCCALCSIZE). So it is one or the other.
+         */
+        if window.is_maximized()? {
+            window.unmaximize()?;
+        }
     }
     let done = window.set_fullscreen(on);
     #[cfg(target_os = "windows")]
     if !on || done.is_err() {
         window.set_resizable(true)?;
+    }
+    /* Out of full screen it fills what the taskbar leaves, as it always has. */
+    #[cfg(target_os = "windows")]
+    if !on && done.is_ok() {
+        window.maximize()?;
     }
     done
 }

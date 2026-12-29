@@ -23,7 +23,7 @@ const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined,
 const money = (n: number): string => `$${n.toFixed(n % 1 === 0 && n >= 1 ? 0 : 2)}`;
 
 /** Programs that are a plan's own way in, so they are that plan's row. */
-const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'mistral-vibe']);
+const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'grok-build', 'mistral-vibe']);
 
 export function ModelsPage(): JSX.Element {
   const v = useModels();

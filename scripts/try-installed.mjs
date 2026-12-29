@@ -129,7 +129,7 @@ function screen(shot) {
   if (said) say(`no picture of the screen: ${said.slice(0, 200)}`);
 }
 /** The desktop is up: the window says a person can use it, and nothing it shows says it couldn't start. */
-async function working(shot, before) {
+async function working(shot, before, mine = true) {
   await until('the window to say it can be used', 90_000, () => usable() > before);
   say('the window says it can be used');
   await wait(3_000);
@@ -142,6 +142,13 @@ async function working(shot, before) {
   });
   await wait(3_000);
   const now = (await page('document.body.innerText', shot)) ?? text;
+  if (mine) {
+    /* It opens over the whole screen, taskbar and all, with nothing left bare. */
+    const size = await page('[innerWidth, innerHeight, screen.width, screen.height].join(" ")');
+    const [w, h, sw, sh] = size.split(' ').map(Number);
+    if (w !== sw || h !== sh) throw new Error(`It should fill the screen, ${sw} by ${sh}, and its page is ${w} by ${h}`);
+    say(`it fills the screen, ${sw} by ${sh}`);
+  }
   if (/didn’t start|did not start|can’t be reached|stopped answering|would not open/i.test(now)) throw new Error(`The window says it isn’t working:\n${now.slice(0, 800)}`);
   say(`the window shows: ${now.replace(/\s+/g, ' ').slice(0, 160)}`);
 }
@@ -223,7 +230,7 @@ async function windows() {
   seen = usable();
   open(at.exe);
   await started(null);
-  await working('3-last-version', seen);
+  await working('3-last-version', seen, false);
   const from = existsSync(OLD) && !lstatSync(OLD).isSymbolicLink() ? OLD : NEW;
   const spaces = readdirSync(join(from, 'workspaces'));
   writeFileSync(join(from, 'kept.txt'), 'something of theirs');
