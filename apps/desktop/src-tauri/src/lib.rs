@@ -28,6 +28,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod chrome;
+mod data_folder;
 mod login_page;
 mod stand_in;
 
@@ -173,7 +174,7 @@ fn remote_url(app: &tauri::AppHandle) -> Option<String> {
 
 /// The remote daemon's token, from the OS credential store.
 fn remote_token(app: &tauri::AppHandle) -> Option<String> {
-    let entry = keyring::Entry::new(&data_dir_name(app), "remote-token").ok()?;
+    let entry = keyring::Entry::new(&credential_name(app), "remote-token").ok()?;
     match entry.get_password() {
         Ok(token) if !token.trim().is_empty() => Some(token.trim().to_string()),
         _ => None,
@@ -252,7 +253,7 @@ fn set_remote_daemon(app: tauri::AppHandle, url: String, token: String) -> Resul
         return Err("A remote daemon requires a token.".into());
     }
 
-    let entry = keyring::Entry::new(&data_dir_name(&app), "remote-token")
+    let entry = keyring::Entry::new(&credential_name(&app), "remote-token")
         .map_err(|err| format!("This machine's credential store is unavailable ({err}), so the token cannot be stored."))?;
     entry
         .set_password(token.trim())
@@ -296,7 +297,7 @@ fn clear_remote_daemon(app: tauri::AppHandle) -> Result<(), String> {
     // even though nothing would read it. A failure here is not worth refusing
     // the change for -- the URL is gone, which is what decides where the app
     // connects.
-    if let Ok(entry) = keyring::Entry::new(&data_dir_name(&app), "remote-token") {
+    if let Ok(entry) = keyring::Entry::new(&credential_name(&app), "remote-token") {
         let _ = entry.delete_credential();
     }
     Ok(())
@@ -353,20 +354,8 @@ fn log_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(data_root()?.join(data_dir_name(app)).join("logs"))
 }
 
-/// The one name every on-disk location is keyed on.
-///
-/// It has to come from product.config.json rather than a literal, and it has to
-/// come from there in EVERY place, which is the part that was wrong: log_dir
-/// read the config while the vault key and the legacy key file used the string
-/// "agent-harness" directly. Renaming `dataDirName` would therefore have moved
-/// the workspace database and the key file while the shell went on looking for
-/// the key under the old name, found nothing, and minted a fresh one --
-/// silently making every connector secret already stored undecryptable, on the
-/// first launch after the rename.
-///
-/// LEGACY_DATA_DIR_NAME is what shipped before branding. `adopt` below reads it
-/// so a machine that predates a rename keeps its vault.
-const LEGACY_DATA_DIR_NAME: &str = "agent-harness";
+/// What the folder was called before it had the product's name. See data_folder.rs.
+const LEGACY_DATA_DIR_NAME: &str = data_folder::OLD_NAME;
 
 /// The resource directory, spelled the way the rest of Windows spells it.
 ///
@@ -395,16 +384,46 @@ fn resource_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(dunce::simplified(&dir).to_path_buf())
 }
 
+/// One word out of the product.config.json that ships beside the daemon.
+fn product_word(app: &tauri::AppHandle, key: &str) -> Option<String> {
+    let config = resource_dir(app)?.join("daemon").join("product.config.json");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
+    Some(parsed.get(key)?.as_str()?.to_string())
+}
+
+/// The one name every on-disk location is keyed on.
+///
+/// It comes from product.config.json rather than a literal, in EVERY place, and
+/// the first time it is asked for, a folder that still has the old name is
+/// moved to the new one. Whatever that settles on is the answer for as long as
+/// this process runs, and the daemon is told the same (`HARNESS_DATA_DIR_NAME`):
+/// two answers to "where is my data" is how a person ends up with an empty app.
+///
+/// First asked for in `setup`, after the single instance lock is held, so no
+/// other copy of the app has the folder open.
 fn data_dir_name(app: &tauri::AppHandle) -> String {
-    (|| {
-        let config = resource_dir(app)?
-            .join("daemon")
-            .join("product.config.json");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(config).ok()?).ok()?;
-        Some(parsed.get("dataDirName")?.as_str()?.to_string())
-    })()
-    .unwrap_or_else(|| LEGACY_DATA_DIR_NAME.to_string())
+    static SETTLED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SETTLED
+        .get_or_init(|| {
+            let Some(name) = product_word(app, "dataDirName") else {
+                return LEGACY_DATA_DIR_NAME.to_string();
+            };
+            match data_root() {
+                Some(root) => data_folder::settle(&root, &name, &data_folder::Disk),
+                None => name,
+            }
+        })
+        .clone()
+}
+
+/// The name of our entries in the system credential store.
+///
+/// Its own setting, because the folder's name changed and this must not: under
+/// another name the vault key would not be found, a fresh one would be made,
+/// and every secret already stored would be unreadable from then on.
+fn credential_name(app: &tauri::AppHandle) -> String {
+    product_word(app, "credentialName").unwrap_or_else(|| data_dir_name(app))
 }
 
 /// Whether this build has somewhere to look for updates.
@@ -981,6 +1000,7 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         eprintln!("[shell] no randomness for the socket token; not starting the daemon");
         return None;
     };
+    command.env("HARNESS_DATA_DIR_NAME", data_dir_name(app));
     // `HARNESS_SECRETS` is not a secret: it tells the daemon a line is coming.
     command.env("HARNESS_SECRETS", "stdin");
     /*
@@ -1420,9 +1440,14 @@ fn plan_vault_keys(
 
 /// The vault keys to hand the packaged daemon, preferred first.
 fn vault_keys(app: &tauri::AppHandle) -> Vec<VaultKeyLine> {
-    let name = data_dir_name(app);
-    let legacy_dir_key = legacy_dir_key_file(&name).and_then(|p| std::fs::read_to_string(p).ok());
-    plan_vault_keys(&OsKeyStore, &name, legacy_dir_key, &mut mint_vault_key)
+    let legacy_dir_key =
+        legacy_dir_key_file(&data_dir_name(app)).and_then(|p| std::fs::read_to_string(p).ok());
+    plan_vault_keys(
+        &OsKeyStore,
+        &credential_name(app),
+        legacy_dir_key,
+        &mut mint_vault_key,
+    )
 }
 
 /// A key file left under the pre-branding data directory, on a machine where
@@ -1866,8 +1891,9 @@ fn startup_log_path() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let text = std::fs::read_to_string(exe_dir.join("daemon").join("product.config.json")).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let name = parsed.get("dataDirName")?.as_str()?;
-    Some(data_root()?.join(name).join("logs").join("startup-error.log"))
+    let root = data_root()?;
+    let name = data_folder::now(&root, parsed.get("dataDirName")?.as_str()?);
+    Some(root.join(name).join("logs").join("startup-error.log"))
 }
 
 #[cfg(windows)]

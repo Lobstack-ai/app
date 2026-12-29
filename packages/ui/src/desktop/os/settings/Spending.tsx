@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BotWalletView, MoneySpending } from '@harness/core';
+import { isOutsideAgentModel, isRouterModel, prettyModelName, ROUTER_NAME, type BotWalletView, type MoneySpending, type SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { useLock } from '../../machine.js';
+import { MakerLogo } from '../../ModelPicker.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick } from '../../parts.js';
 import { Sheet } from '../../sheet.js';
+import './spending.css';
 
-/** Settings › Spending: what agents spent, and the limits they can't pass. */
+/**
+ * Settings › Spending: what models cost and what agents sent, day by day, and
+ * the limits they can't pass. They are two kinds of money, so they are always
+ * shown apart as well as added up.
+ */
 
 const LIMITS = [100, 250, 500, 1000, 2500] as const;
 export const usd = (n: number, cents = 2): string => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents, maximumFractionDigits: cents });
@@ -34,6 +40,20 @@ export function SpendingPage(): JSX.Element {
     setWallets(all.filter((w): w is BotWalletView => w !== null && w.wallet !== null));
   }, [actions, ids]);
   useEffect(() => void load(), [load]);
+  /* As it happens: when the page opens, and each time an agent finishes something. */
+  useEffect(() => {
+    void actions.refreshSpend();
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const again = (): void => {
+      clearTimeout(soon);
+      soon = setTimeout(() => void Promise.all([actions.refreshSpend(), load()]), 600);
+    };
+    const off = actions.listen('run.updated', ({ run }) => run.endedAt && again());
+    return () => {
+      clearTimeout(soon);
+      off();
+    };
+  }, [actions, load]);
 
   const setLimit = async (dayUsd: number, pin?: string): Promise<void> => {
     setS(await actions.transport.request('money.limit', { dayUsd, ...(pin ? { pin } : {}) }));
@@ -52,7 +72,10 @@ export function SpendingPage(): JSX.Element {
 
   const limit = s?.limitUsd ?? 0;
   const today = s?.todayUsd ?? 0;
-  const top = Math.max(limit, ...(s?.days.map((d) => d.usd) ?? [])) * 1.15 || 1;
+  const models = state.spend;
+  const days = both(models?.days ?? [], s?.days ?? []);
+  const spentToday = days.at(-1);
+  const top = Math.max(0.01, ...days.map((d) => d.models + d.sent));
   const now = new Date();
   const month = now.toLocaleDateString(undefined, { month: 'long' });
   const on = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -60,32 +83,99 @@ export function SpendingPage(): JSX.Element {
 
   return (
     <>
-      <div className={p('scard sp-now')}>
+      <div className={`${p('scard sp-now')} os-sp`}>
         <div className={p('row')}>
           <span className={p('two grow')}>
-            <small className={p('muted')}>Money sent today</small>
-            <b className={p('num sp-big')}>{usd(today)}</b>
+            <small className={p('muted')}>Spent in {month}</small>
+            <b className={p('num sp-big')}>{models || s ? cost((models?.totalUsd ?? 0) + (s?.monthUsd ?? 0)) : '…'}</b>
           </span>
-          <Figure name="Left today">{usd(Math.max(0, limit - today))}</Figure>
-          <Figure name={month}>{usd(s?.monthUsd ?? 0)}</Figure>
-          <Figure name="Models, this month">{state.spend ? usd(state.spend.totalUsd) : '…'}</Figure>
+          <Figure name="Today">{cost((spentToday?.models ?? 0) + (spentToday?.sent ?? 0))}</Figure>
+          <Figure name="Models" key1>
+            {cost(models?.totalUsd ?? 0)}
+          </Figure>
+          <Figure name="Sent by agents" key2>
+            {usd(s?.monthUsd ?? 0)}
+          </Figure>
         </div>
-        <div className={p('bars sp-bars')} role="img" aria-label={`Money sent each day this month. ${usd(s?.monthUsd ?? 0)} so far, with a limit of ${short(limit)} a day`}>
-          {(s?.days ?? []).map((d, i, all) => (
-            <span key={d.day} title={`${on(d.day)}: ${usd(d.usd)}`} style={{ height: `${Math.max(1, (d.usd / top) * 100)}%`, ...(i === all.length - 1 ? { background: 'var(--t1)', opacity: 1 } : {}) }} />
+        <div className="os-sp-days" role="img" aria-label={`Each day in ${month}. Models ${cost(models?.totalUsd ?? 0)}, sent by agents ${usd(s?.monthUsd ?? 0)}`}>
+          {days.map((d) => (
+            <span key={d.day} title={`${on(d.day)}\nModels ${cost(d.models)}\nSent ${usd(d.sent)}`}>
+              {d.sent > 0 ? <i className="sent" style={{ height: `${(d.sent / top) * 100}%` }} /> : null}
+              {d.models > 0 ? <i style={{ height: `${(d.models / top) * 100}%` }} /> : null}
+            </span>
           ))}
-          <i style={{ bottom: `${(limit / top) * 100}%` }}>
-            <small>Daily limit {short(limit)}</small>
-          </i>
         </div>
         <div className={p('row muted sm')} style={{ justifyContent: 'space-between', marginTop: 8 }}>
-          <span>{s?.days[0] ? on(s.days[0].day) : ''}</span>
+          <span>{days[0] ? on(days[0].day) : ''}</span>
           <span>Today</span>
         </div>
       </div>
 
-      <div className={p('sh3')}>Limits</div>
+      <div className={p('sh3')}>Models</div>
       <div className={p('scard')}>
+        {models?.chosen.map((c) => (
+          <div key={c.model} className={p('crow')}>
+            <span className={p('row g12 grow')}>
+              <MakerLogo maker={isRouterModel(c.model) ? 'lobstack' : makerOf(c.model)} name={prettyModelName(c.model)} size={28} />
+              <span className={p('two')}>
+                <span>{isRouterModel(c.model) ? ROUTER_NAME : prettyModelName(c.model)}</span>
+                <small className={p('muted')}>
+                  {isRouterModel(c.model) ? `${answered(c.by)} · ` : ''}
+                  {c.requests.toLocaleString()} call{c.requests === 1 ? '' : 's'}
+                </small>
+              </span>
+            </span>
+            <span className={p(c.usd > 0 ? 'num' : 'muted sm')}>{c.usd > 0 ? cost(c.usd) : isOutsideAgentModel(c.model) ? 'On your own plan' : 'No cost'}</span>
+          </div>
+        ))}
+        {!models?.chosen.length ? <div className={p('crow muted')}>No model has been used this month</div> : null}
+        {models?.basis.unpriced ? (
+          <div className={p('crow')}>
+            <span className={p('muted sm')}>
+              {models.basis.unpriced.toLocaleString()} call{models.basis.unpriced === 1 ? '' : 's'} came back without a price, so the real cost is a little more
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {models?.byBot.some((b) => b.usd > 0) ? (
+        <>
+          <div className={p('sh3')}>Agents</div>
+          <div className={p('scard')}>
+            {models.byBot
+              .filter((b) => b.usd > 0)
+              .slice(0, 8)
+              .map((b) => (
+                <button key={b.botId} type="button" className={p('crow wl-sr')} onClick={() => actions.setView({ kind: 'agent', botId: b.botId })}>
+                  <span className={p('row g12 grow')}>
+                    <BotSigil id={b.botId} name={b.botName} avatar={bots.find((x) => x.id === b.botId)?.avatar ?? null} size={28} />
+                    <span className={p('two')}>
+                      <span>{b.botName}</span>
+                      <small className={p('muted')}>
+                        {b.runs.toLocaleString()} job{b.runs === 1 ? '' : 's'}
+                      </small>
+                    </span>
+                  </span>
+                  <span className={p('num')}>{cost(b.usd)}</span>
+                </button>
+              ))}
+          </div>
+        </>
+      ) : null}
+
+      <div className={p('sh3')}>Money Agents Send</div>
+      <div className={p('scard')}>
+        <div className={p('crow')}>
+          <span className={p('two grow')}>
+            <span>
+              Sent today, {usd(today)} of {short(limit)}
+            </span>
+            <small className={p('muted')}>{usd(Math.max(0, limit - today))} left. What models cost isn’t part of this limit</small>
+          </span>
+          <span className="os-sp-left" aria-hidden="true">
+            <i style={{ width: `${limit ? Math.min(100, (today / limit) * 100) : 0}%` }} />
+          </span>
+        </div>
         <div className={p('crow')}>
           <span className={p('two grow')}>
             <span>Each day</span>
@@ -161,9 +251,36 @@ export function SpendingPage(): JSX.Element {
   );
 }
 
-const Figure = ({ name, children }: { name: string; children: string }): JSX.Element => (
+/** A model call can cost less than a cent, and "$0.00" would say it was free. */
+export const cost = (n: number): string => (n > 0 && n < 0.01 ? 'Under $0.01' : usd(n));
+
+/** Both kinds of money, a day at a time. */
+export function both(models: SpendSummary['days'], sent: MoneySpending['days']): Array<{ day: string; models: number; sent: number }> {
+  const all = new Map<string, { day: string; models: number; sent: number }>();
+  const at = (day: string): { models: number; sent: number } => all.get(day) ?? (all.set(day, { day, models: 0, sent: 0 }), all.get(day)!);
+  for (const d of models) at(d.day).models += d.usd;
+  for (const d of sent) at(d.day).sent += d.usd;
+  return [...all.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Who made a model, by its id, for its logo. */
+const MAKERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/claude/, 'anthropic'], [/gpt|^o\d|codex/, 'openai'], [/gemini|gemma/, 'google'], [/grok/, 'xai'], [/glm/, 'zai'], [/kimi/, 'moonshotai'], [/qwen|qwq/, 'alibaba'], [/deepseek/, 'deepseek'],
+  [/minimax/, 'minimax'], [/llama|muse/, 'meta'], [/mistral|devstral|codestral/, 'mistral'], [/nemotron/, 'nvidia'], [/copilot/, 'github-copilot'],
+];
+export const makerOf = (id: string): string => MAKERS.find(([re]) => re.test(id.toLowerCase()))?.[1] ?? id;
+
+function answered(by: readonly string[]): string {
+  const names = by.slice(0, 2).map((m) => prettyModelName(m));
+  return `${names.join(' and ')}${by.length > 2 ? ` and ${by.length - 2} more` : ''} answered`;
+}
+
+const Figure = ({ name, children, key1 = false, key2 = false }: { name: string; children: string; /** The color it has in the chart. */ key1?: boolean; key2?: boolean }): JSX.Element => (
   <span className={p('two sp-r')}>
-    <small className={p('muted')}>{name}</small>
+    <small className={p('muted')}>
+      {key1 || key2 ? <i className={key2 ? 'os-sp-key sent' : 'os-sp-key'} /> : null}
+      {name}
+    </small>
     <b className={p('num')}>{children}</b>
   </span>
 );

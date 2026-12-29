@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AstacReceipt, TerminalInfo } from '@harness/core';
 import { useActions } from '../../state/app.js';
-import { BotSigil } from '../../components/Sigil.js';
 import { G, p } from '../p.js';
 import { Btn, Pick } from '../parts.js';
 import { Shell } from '../term/Shell.js';
@@ -11,7 +10,9 @@ import { useShell } from '../term/useShell.js';
 import { plain, type Reply } from '../term/words.js';
 import { BAD, CARE, DOWN } from './parts.js';
 import { askWindow } from '../windowAsk.js';
-import { isAstac, type CodeSession } from './session.js';
+import type { Run } from './bench.js';
+import { doing } from './Debug.js';
+import { baseName, type CodeSession } from './session.js';
 
 /** The panel under the editor: Problems, Output, Terminal and Receipts. */
 
@@ -41,59 +42,111 @@ export function Receipts({ list }: { list: readonly AstacReceipt[] }): JSX.Eleme
 
 const up = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** What a try-out printed, and any ask waiting for a yes. */
-export function Output({ session: s, path }: { session: CodeSession; path: string | null }): JSX.Element {
-  const b = s.bench;
-  const [give, setGive] = useState<Record<string, string>>({});
-  const run = path && b.run?.path === path ? b.run : null;
-  if (!path || !isAstac(path) || !run) return <div className={p('muted iempty')}>Press Run on a .astc file. What the agent prints, and any ask waiting for your yes, shows here</div>;
-  const r = run.result;
-  const a = b.agentIn(path);
-  const about = (
-    <div className={p('lcap')}>
-      {a ? (
-        <>
-          <div className={p('row g12')}>
-            <BotSigil id={`astac:${a.name}`} name={a.name} size={36} />
-            <div className={p('two grow')}>
-              <b>{a.name}</b>
-              <small className={p('muted')}>What a person sees before they install it</small>
-            </div>
+/**
+ * What programs print. One that runs for real has a terminal of its own here,
+ * so what it asks for can be typed; an Astac try-out has its asks, waiting
+ * for a yes. Several stand side by side when several run.
+ */
+export function Output({ session: s, on }: { session: CodeSession; on: boolean }): JSX.Element {
+  const pr = s.programs;
+  const { run } = s.bench;
+  const { current } = pr;
+  if (!run && !pr.all.length) return <div className={p('muted iempty')} hidden={!on}>{pr.starting ? 'Starting…' : 'Press Run. What your program prints shows here, and any ask waiting for your yes'}</div>;
+  const show = (id: string | null) => (): void => ((pr.shown = id), s.changed());
+  const state = current ? doing(current) : null;
+  return (
+    <div className="code-out" hidden={!on}>
+      <div className="code-outh">
+        {(run ? 1 : 0) + pr.all.length > 1 ? (
+          <div className="code-which" role="tablist" aria-label="Programs">
+            {run ? (
+              <button type="button" role="tab" aria-selected={!current} onClick={show(null)}>
+                {baseName(run.path)}
+              </button>
+            ) : null}
+            {pr.all.map((r) => (
+              <button key={r.info.terminalId} type="button" role="tab" aria-selected={r === current} onClick={show(r.info.terminalId)}>
+                <i className={`code-dot ${doing(r).state}`} />
+                {r.info.run!.label.replace(/^Run /, '')}
+              </button>
+            ))}
           </div>
-          <div className={p('frow wide')}>
-            <span className={p('muted')}>Can use</span>
-            <span>
-              {a.uses.length
-                ? a.uses.map((u) => (
-                    <span key={u}>
-                      <span className={p('tag')}>{u}</span>{' '}
-                    </span>
-                  ))
-                : 'Nothing outside itself'}
-            </span>
-          </div>
-          {a.limit ? (
-            <div className={p('frow wide')}>
-              <span className={p('muted')}>Spending limit</span>
-              <span className={p('num')}>{a.limit} per run</span>
-            </div>
-          ) : null}
-          {a.runs ? (
-            <div className={p('frow wide')}>
-              <span className={p('muted')}>Runs</span>
-              <span>{a.runs}</span>
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <div className={p('two')}>
-          <b>A plain program</b>
-          <small className={p('muted')}>No agent here, so it can’t reach files, mail or money</small>
+        ) : (
+          <b className={p('clip')}>{current ? current.info.run!.label.replace(/^Run /, '') : baseName(run!.path)}</b>
+        )}
+        {state ? (
+          <span className={`code-state ${state.state}`} role="status">
+            {state.words}
+          </span>
+        ) : null}
+        <span className={p('grow')} />
+        {current ? (
+          <>
+            {current.exit === null ? (
+              <Btn kind="subtle sm" onClick={() => void pr.stop(current)}>
+                Stop
+              </Btn>
+            ) : (
+              <Btn kind="ghost sm" onClick={() => void pr.close(current)}>
+                Clear
+              </Btn>
+            )}
+            <Btn kind="subtle sm" disabled={pr.starting} onClick={() => void pr.again(current)}>
+              {current.exit === null ? 'Restart' : 'Run Again'}
+            </Btn>
+          </>
+        ) : (
+          <>
+            <small className={p('muted')}>When it asks</small>
+            <Pick label="How to answer asks" value={s.bench.answering} options={[['ask', 'Ask Me'], ['yes', 'Say Yes to All'], ['no', 'Say No to All']]} onPick={(v) => void s.bench.set(v)} />
+          </>
+        )}
+      </div>
+      {pr.all.map((r) => (
+        <div key={r.info.terminalId} className="code-term" hidden={r !== current}>
+          <Shell info={r.info} said={() => r.text} ended={() => r.exit !== null} on={on && r === current} />
         </div>
-      )}
+      ))}
+      {!current && run ? <TryOut session={s} run={run} /> : null}
     </div>
   );
-  const ask = r?.ask;
+}
+
+function TryOut({ session: s, run }: { session: CodeSession; run: Run }): JSX.Element {
+  const b = s.bench;
+  const [give, setGive] = useState<Record<string, string>>({});
+  const r = run.result;
+  const a = b.agentIn(run.path);
+  const ask = b.far ? null : (r?.ask ?? null);
+  if (run.needs) {
+    return (
+      <form
+        className="code-give"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void b.start(run.path, run.debug, give).then(() => run.debug && s.programs.pickFrame(0));
+        }}
+      >
+        <div>
+          <b>{a?.name ?? 'It'} needs {run.needs.length === 1 ? 'one thing' : `${run.needs.length} things`} to start</b>
+          <small className={p('muted')}>Its main takes {run.needs.length === 1 ? 'this' : 'these'}. An installed agent is given {run.needs.length === 1 ? 'it' : 'them'} by whoever starts it</small>
+        </div>
+        {run.needs.map((n, i) => (
+          <label key={n}>
+            <span>{up(n.replace(/_/g, ' '))}</span>
+            <input value={give[n] ?? ''} autoFocus={i === 0} autoComplete="off" spellCheck={false} onChange={(e) => setGive({ ...give, [n]: e.target.value })} />
+          </label>
+        ))}
+        <Btn kind="white" type="submit" disabled={run.needs.some((n) => !give[n]?.trim())}>
+          {run.debug ? 'Debug' : 'Run'}
+        </Btn>
+      </form>
+    );
+  }
+  if (!r) return <div className={p('muted iempty')}>Running…</div>;
+  if (!r.ok) return <div className={p('muted iempty')}>Fix the problems first. Nothing ran</div>;
+  const out = b.far ? r.out.slice(0, b.far.out) : r.out;
+  const receipts = b.far ? r.receipts.slice(0, b.far.receipts) : r.receipts;
   const does = ask
     ? ask.acts.length
       ? `A yes does ${ask.acts.length === 1 && ask.all ? 'exactly this, and nothing else permanent' : ask.all ? `these ${ask.acts.length} things, and nothing else permanent` : 'this'}`
@@ -101,109 +154,85 @@ export function Output({ session: s, path }: { session: CodeSession; path: strin
         ? `A yes lets it ${ask.allows.join(', ')}. It can’t say exactly what yet`
         : null
     : null;
-  let body: JSX.Element;
-  if (run.needs) {
-    body = (
-      <form
-        className={p('card lask')}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void b.start(path, run.debug, give);
-        }}
-      >
-        <b>{a?.name ?? 'It'} needs something to start</b>
-        {run.needs.map((n) => (
-          <label key={n} className={p('fld')} style={{ margin: '10px 0' }}>
-            <span>{up(n.replace(/_/g, ' '))}</span>
-            <input value={give[n] ?? ''} autoComplete="off" onChange={(e) => setGive({ ...give, [n]: e.target.value })} />
-          </label>
-        ))}
-        <Btn kind="gold" type="submit">
-          Run
-        </Btn>
-      </form>
-    );
-  } else if (!r) body = <div className={p('lempty muted')}>Running…</div>;
-  else if (!r.ok) body = <div className={p('lempty muted')}>Fix the problems first. Nothing ran</div>;
-  else
-    body = (
-      <>
-        <div className={p('lout')}>{r.out.length ? r.out.map((l, i) => <div key={i}>{l}</div>) : <div className={p('muted')}>No output</div>}</div>
-        {ask ? (
-          <div className={p('card lask')}>
-            <div className={p('row g8')}>
-              <span className={p('pip')} style={{ background: 'var(--amber)' }} />
-              <b>{ask.who || r.who} needs your yes</b>
-            </div>
-            <div className={p('lask-q')}>{ask.question}</div>
-            {does ? (
-              <div className={p('lask-l')}>
-                <small className={p('muted')}>{does}</small>
-                {ask.acts.map((x, i) => (
-                  <div key={i} className={p('lask-a')}>
-                    <G i="warn" s={14} />
-                    <span>{up(x)}</span>
-                  </div>
-                ))}
-                {ask.acts.length && !ask.all ? <small className={p('muted')}>It may do more, depending on what happens. Each one asks you again</small> : null}
-              </div>
-            ) : null}
-            {ask.stops ? (
-              <div className={p('lask-s')}>
-                <G i="x" s={14} />
-                <span>Even with a yes it would stop. {ask.stops}</span>
-              </div>
-            ) : null}
-            <div className={p('row g8')}>
-              <Btn kind="gold grow" disabled={b.busy} onClick={() => void b.answer(true)}>
-                Approve
-              </Btn>
-              <Btn kind="subtle grow" disabled={b.busy} onClick={() => void b.answer(false)}>
-                Decline
-              </Btn>
-            </div>
-          </div>
-        ) : null}
-        {r.stopped ? (
-          <div className={p('lstop')}>
-            <b>Stopped</b>
-            <span>
-              {r.stopped.msg}
-              {r.stopped.line ? ` · line ${r.stopped.line}` : ''}
-            </span>
-          </div>
-        ) : null}
-        {!ask && !r.stopped ? <div className={p('ldone muted')}>Finished. Nothing real was paid or sent</div> : null}
-        {r.receipts.length ? (
-          <>
-            <div className={p('lsh')}>Receipts</div>
-            <Receipts list={r.receipts} />
-          </>
-        ) : null}
-      </>
-    );
   return (
-    <div className={p('vout')}>
-      <div className={p('lmode')}>
-        <span className={p('muted')}>Answer asks</span>
-        <Pick kind="" label="How to answer asks" value={b.answering} options={[['ask', 'Ask Me Each Time'], ['yes', 'Test: Say Yes to All'], ['no', 'Test: Say No to All']]} onPick={(v) => void b.set(v)} />
-      </div>
-      {ask || run.needs ? (
-        <>
-          {body}
-          {about}
-        </>
+    <div className="code-try">
+      {out.length ? (
+        <pre>{out.join('\n')}</pre>
       ) : (
-        <>
-          {about}
-          {body}
-        </>
+        <p className={p('muted')}>{b.far ? 'Nothing printed yet' : 'It printed nothing'}</p>
       )}
+      {ask ? (
+        <div className="code-asks">
+          <b>{ask.who || r.who} needs your yes</b>
+          <p>{ask.question}</p>
+          {does ? (
+            <ul>
+              <li>
+                <small className={p('muted')}>{does}</small>
+              </li>
+              {ask.acts.map((x, i) => (
+                <li key={i}>
+                  <G i="warn" s={15} />
+                  <span>{up(x)}</span>
+                </li>
+              ))}
+              {ask.acts.length && !ask.all ? (
+                <li>
+                  <small className={p('muted')}>It may do more, depending on what happens. Each one asks you again</small>
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
+          {ask.stops ? <p className={p('errt')}>Even with a yes it would stop. {ask.stops}</p> : null}
+          <div className="code-two">
+            <Btn kind="gold" disabled={b.busy} onClick={() => void b.answer(true).then(() => run.debug && s.programs.pickFrame(0))}>
+              Approve
+            </Btn>
+            <Btn kind="subtle" disabled={b.busy} onClick={() => void b.answer(false).then(() => run.debug && s.programs.pickFrame(0))}>
+              Decline
+            </Btn>
+          </div>
+        </div>
+      ) : null}
+      {r.stopped && !b.far ? (
+        <p className={p('errt')}>
+          Stopped. {r.stopped.msg}
+          {r.stopped.line ? ` Line ${r.stopped.line}` : ''}
+        </p>
+      ) : null}
+      {!ask && !r.stopped && !b.far ? <p className={p('muted')}>Finished. Nothing real was paid or sent</p> : null}
+      {receipts.length ? (
+        <section>
+          <h3>Receipts</h3>
+          <Receipts list={receipts} />
+        </section>
+      ) : null}
+      {a && !b.far ? (
+        <section>
+          <h3>What a person sees before they install {a.name}</h3>
+          <dl>
+            <dt>Can use</dt>
+            <dd>{a.uses.length ? a.uses.join(', ') : 'Nothing outside itself'}</dd>
+            {a.limit ? (
+              <>
+                <dt>Spending limit</dt>
+                <dd className={p('num')}>{a.limit} per run</dd>
+              </>
+            ) : null}
+            {a.runs ? (
+              <>
+                <dt>Runs</dt>
+                <dd>{a.runs}</dd>
+              </>
+            ) : null}
+          </dl>
+        </section>
+      ) : null}
     </div>
   );
 }
 
-export function Bottom({ session: s, pane, setPane, path, max, onMax, onClose }: { session: CodeSession; pane: Pane; setPane: (p: Pane) => void; path: string | null; max: boolean; onMax: () => void; onClose: () => void }): JSX.Element {
+export function Bottom({ session: s, pane, setPane, max, onMax, onClose }: { session: CodeSession; pane: Pane; setPane: (p: Pane) => void; max: boolean; onMax: () => void; onClose: () => void }): JSX.Element {
   const receipts = s.bench.run?.result?.receipts ?? [];
   const problems = [...s.problems, ...s.far.filter((x) => !s.docs.has(x.path))];
   const tabs: ReadonlyArray<readonly [Pane, string, number]> = [
@@ -222,11 +251,11 @@ export function Bottom({ session: s, pane, setPane, path, max, onMax, onClose }:
           </button>
         ))}
         <span className={p('grow')} />
-        <Btn kind="ghost icon sm" title={max ? 'Restore Panel' : 'Maximize Panel'} aria-label={max ? 'Restore Panel' : 'Maximize Panel'} onClick={onMax}>
-          <G d={max ? 'M6 15l6-6 6 6' : DOWN} s={13} />
+        <Btn kind="ghost icon" title={max ? 'Restore Panel' : 'Maximize Panel'} aria-label={max ? 'Restore Panel' : 'Maximize Panel'} onClick={onMax}>
+          <G d={max ? 'M6 15l6-6 6 6' : DOWN} s={17} />
         </Btn>
-        <Btn kind="ghost icon sm" title="Close Panel (Ctrl `)" aria-label="Close Panel" onClick={onClose}>
-          <G i="x" s={13} />
+        <Btn kind="ghost icon" title="Close Panel (Ctrl `)" aria-label="Close Panel" onClick={onClose}>
+          <G i="x" s={16} />
         </Btn>
       </div>
       <div className={p('ibb')} data-pane={pane}>
@@ -245,7 +274,7 @@ export function Bottom({ session: s, pane, setPane, path, max, onMax, onClose }:
             <div className={p('muted iempty')}>No problems in the project. Every Astac file is checked, and JavaScript, TypeScript, JSON, CSS and HTML while they are open</div>
           )
         ) : null}
-        {pane === 'output' ? <Output session={s} path={path} /> : null}
+        <Output session={s} on={pane === 'output'} />
         {pane === 'receipts' ? receipts.length ? <Receipts list={receipts} /> : <div className={p('muted iempty')}>Receipts from the last run show here</div> : null}
         <ProjectShell session={s} on={pane === 'terminal'} />
       </div>
@@ -283,7 +312,7 @@ function ProjectShell({ session: s, on }: { session: CodeSession; on: boolean })
       void (async () => {
         try {
           const { terminals } = await actions.transport.request('terminal.list', {});
-          const had = terminals.find((t) => t.cwd === at && !t.exited);
+          const had = terminals.find((t) => t.cwd === at && !t.exited && !t.run);
           const it = info && !info.exited ? info : (had ?? (await actions.transport.request('terminal.open', { ...s.place!, cols: 100, rows: 12 })));
           setInfo(it);
           setReal(true);

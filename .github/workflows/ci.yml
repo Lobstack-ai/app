@@ -151,6 +151,10 @@ jobs:
       - name: A connector that dies says why, in the daemon
         run: pnpm --filter @harness/server exec vitest run src/connectors/startup.test.ts
 
+      # Paths, junctions and terminals are where Windows differs.
+      - name: The data folder gets its new name, and Lobstack Code runs and debugs programs
+        run: pnpm --filter @harness/server exec vitest run src/dataFolder.test.ts src/codeRun.test.ts
+
       # The local model server (llama/), with a fake server binary: it starts,
       # is stopped and waited for, restarts after a crash, and a server a
       # killed daemon left running is found and stopped. Process handling is

@@ -134,6 +134,8 @@ export interface ModelsListOptions {
   now?: () => number;
   /** False: never goes online (tests, and "only on this computer"). */
   online?: () => boolean;
+  /** Handed the whole answer too, for the catalog (catalog.ts). */
+  whole?: (body: unknown, at: string) => void;
 }
 
 export class ModelsList {
@@ -188,8 +190,11 @@ export class ModelsList {
     try {
       const res = await (this.opts.fetchImpl ?? fetch)(MODELS_DEV_URL, { signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(`models.dev answered ${res.status}`);
-      const next = readModelsDev(await res.json(), new Date(this.now()).toISOString());
+      const body: unknown = await res.json();
+      const at = new Date(this.now()).toISOString();
+      const next = readModelsDev(body, at);
       if (!next) throw new Error('models.dev sent something else');
+      this.opts.whole?.(body, at);
       this.list = next;
       if (this.opts.file) {
         mkdirSync(dirname(this.opts.file), { recursive: true });

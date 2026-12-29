@@ -90,7 +90,10 @@ function useFit(on: boolean, { host, term, fit }: ReturnType<typeof useXterm>, o
   }, [on, host, term, fit, onSize]);
 }
 
-export function Shell({ info, on, focus = true }: { info: TerminalInfo & { scrollback?: string }; on: boolean; /** Take the keyboard when it shows. */ focus?: boolean }): JSX.Element {
+/** Nothing can be typed to a program that has ended, so there is no cursor. */
+const HIDE = '\x1b[?25l';
+
+export function Shell({ info, on, focus = true, said, ended }: { info: TerminalInfo & { scrollback?: string }; /** What a program has printed so far, asked for as it is drawn. */ said?: () => string; ended?: () => boolean; on: boolean; /** Take the keyboard when it shows. */ focus?: boolean }): JSX.Element {
   const actions = useActions();
   const it = useXterm(false);
   const { host, term } = it;
@@ -99,11 +102,13 @@ export function Shell({ info, on, focus = true }: { info: TerminalInfo & { scrol
   useEffect(() => {
     const x = term.current;
     if (!x) return undefined;
-    if (first.current) x.write(first.current);
+    const had = said ? said() : first.current;
+    if (had) x.write(had);
+    if (info.run && ended?.()) x.write(HIDE);
     const sub = x.onData((data) => void actions.ask('terminal.input', { terminalId: id, data }).catch(() => undefined));
     const offs = [
       actions.listen('terminal.data', (e) => e.terminalId === id && x.write(e.data)),
-      actions.listen('terminal.exit', (e) => e.terminalId === id && x.write(`\r\n\x1b[2m[This shell ended with code ${e.exitCode}. Close this tab or open a new one]\x1b[0m\r\n`)),
+      actions.listen('terminal.exit', (e) => e.terminalId === id && x.write(info.run ? HIDE : `\r\n\x1b[2m[This shell ended with code ${e.exitCode}. Close this tab or open a new one]\x1b[0m\r\n`)),
     ];
     return () => {
       sub.dispose();

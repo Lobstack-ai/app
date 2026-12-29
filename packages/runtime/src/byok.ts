@@ -172,6 +172,8 @@ export interface ByokRuntimeOptions {
 export interface ByokHost {
   /** Who it is, in the words a person reads. */
   label: string;
+  /** `baseUrl` is the whole address already, so nothing is added to it (`https://api.z.ai/api/paas/v4`). */
+  exact?: boolean;
   /** Added to every request: OpenRouter's provider rules. Read per call. */
   body?: () => Record<string, unknown>;
   /**
@@ -2009,7 +2011,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
   const endpoint: Endpoint = {
     vendor,
     baseUrl,
-    apiRoot: apiRootFor(baseUrl, vendor),
+    apiRoot: opts.host?.exact ? baseUrl : apiRootFor(baseUrl, vendor),
     lean: Boolean(local) || (vendor === 'openai' && isLoopbackUrl(baseUrl)),
     // No key for the local engine, and no fallback to the environment's either:
     // a BYOK_API_KEY must not be sent to a local server.

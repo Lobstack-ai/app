@@ -1,4 +1,4 @@
-import type { ModelChoice, ModelMaker, ModelsView, PayWay, PlanId, PlanProgress, PlanView } from '@harness/core';
+import type { CatalogModel, CatalogPage, ModelChoice, ModelMaker, ModelsView, PayWay, PlanId, PlanProgress, PlanView, SellerView } from '@harness/core';
 
 /** Plans and models in sample mode: the design's own sample, and nobody's real account. */
 
@@ -80,6 +80,8 @@ function view(): ModelsView {
     makers: MAKERS,
     models: models().filter((m) => m.maker !== 'openrouter' || or),
     plans,
+    sellers: [...sellers],
+    catalog: { models: CATALOG.length, sellers: SELLERS.length },
     order: state.order,
     agents: state.agents,
     gateway: { on: true, monthUsd: 0.42, limitUsd: 25 },
@@ -87,6 +89,33 @@ function view(): ModelsView {
     list: { at: state.at, from: 'models.dev' },
     openrouterCount: or ? 338 : null,
   });
+}
+
+/* The catalog in sample mode: the models above, as if three companies sold them. The real list is the service's. */
+const SELLERS = [
+  { id: 'openrouter', name: 'OpenRouter' },
+  { id: 'groq', name: 'Groq' },
+  { id: 'togetherai', name: 'Together AI' },
+] as const;
+const sellers: SellerView[] = [];
+const CATALOG: CatalogModel[] = LINES.filter(([id]) => /^(pick|or):/.test(id)).map(([id, name, maker, note], i) => {
+  const at = id.slice(id.indexOf(':') + 1);
+  const by = maker === 'openrouter' ? at.split('/')[0]! : maker;
+  return { id: at, name, maker: by, makerName: MAKERS.find((m) => m.id === by)?.name ?? by.charAt(0).toUpperCase() + by.slice(1), note, released: '', ctx: 200_000, tools: true, thinks: i % 2 === 0, sees: i % 3 === 0, open: maker === 'openrouter', free: false, gives: null, sellers: SELLERS.length, inUsd: null, outUsd: null };
+});
+function demoCatalog(p: Record<string, unknown>): CatalogPage {
+  const words = String(p['q'] ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const only = (p['only'] as string[] | undefined) ?? [];
+  const found = CATALOG.filter((m) => words.every((w) => `${m.name} ${m.makerName} ${m.note}`.toLowerCase().includes(w)) && (!p['maker'] || m.maker === p['maker']) && only.every((k) => (k === 'makes' ? m.gives : m[k as 'tools'])));
+  const from = Number(p['from'] ?? 0);
+  return {
+    at: state.at,
+    total: CATALOG.length,
+    found: found.length,
+    models: found.slice(from, from + 48),
+    makers: [...new Set(CATALOG.map((m) => m.maker))].map((id) => ({ id, name: CATALOG.find((m) => m.maker === id)!.makerName, count: CATALOG.filter((m) => m.maker === id).length })),
+    sellers: SELLERS.map((s) => ({ ...s, count: CATALOG.length, on: sellers.some((x) => x.id === s.id), takesKey: true })),
+  };
 }
 
 export function demoModels(method: string, p: Record<string, unknown>, w: ModelsWorld): unknown {
@@ -119,6 +148,19 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
     case 'models.runOn':
       state.runOn = String(p['value']);
       return view();
+    case 'models.catalog':
+      return demoCatalog(p);
+    case 'models.offers': {
+      const model = CATALOG.find((m) => m.id === p['id']) ?? CATALOG[0]!;
+      return { model, offers: SELLERS.map((s) => ({ seller: s.id, sellerName: s.name, model: model.id, inUsd: null, outUsd: null, on: sellers.some((x) => x.id === s.id), shop: 'known', takesKey: true, site: null })) };
+    }
+    case 'models.sellerKey': {
+      const at = sellers.findIndex((x) => x.id === p['seller']);
+      if (at >= 0) sellers.splice(at, 1);
+      const s = SELLERS.find((x) => x.id === p['seller']);
+      if (p['key'] && s) sellers.push({ ...s, since: new Date().toISOString(), checked: true, models: CATALOG.length, problem: null });
+      return view();
+    }
     case 'models.search': {
       const q = String(p['q']).toLowerCase();
       const found = models().filter((m) => m.maker === 'openrouter' && `${m.name} ${m.note}`.toLowerCase().includes(q));

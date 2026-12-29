@@ -1,4 +1,4 @@
-import type { CodeBranch, CodeChanged, CodeCommit, CodeEntry, CodeHit, CodeProject, CodeProposal, CodePull, CodeQuery, CodeStatus, Repo } from '@harness/core';
+import type { CodeWay, CodeBranch, CodeChanged, CodeCommit, CodeEntry, CodeHit, CodeProject, CodeProposal, CodePull, CodeQuery, CodeStatus, Repo } from '@harness/core';
 import { AGENT_FILES } from './astacFiles.js';
 import { demoCheck, demoInstall, demoTest, demoTry } from './astacDemo.js';
 import { fixtureFile, fixtureTree } from './code.js';
@@ -166,7 +166,22 @@ export async function demoCode(method: string, p: Record<string, unknown>, repos
   const path = String(p.path ?? '');
   switch (method) {
     case 'code.astacTry':
-      return demoTry(String(p.text), String(p.answers), [...j.files].flatMap(([k, f]): Array<[string, string]> => (f.now === null ? [] : [[k, f.now]])).concat(Object.entries((p.give as Record<string, string>) ?? {}).map(([k, v]) => [`give:${k}`, v])));
+      return demoTry(String(p.text), String(p.answers), [...j.files].flatMap(([k, f]): Array<[string, string]> => (f.now === null ? [] : [[k, f.now]])).concat(Object.entries((p.give as Record<string, string>) ?? {}).map(([k, v]) => [`give:${k}`, v])), p.trace === true);
+    /* Only what Astac's own files do runs here. The rest is a list to look at: there is no computer behind this. */
+    case 'code.ways': {
+      const NAME: Record<string, string> = { js: 'Node 22.23', ts: 'Node 22.23', py: 'Python 3.13', go: 'Go' };
+      const ext = /\.(js|ts|py|go)$/.exec(path)?.[1];
+      let scripts: Record<string, string> = {};
+      try {
+        scripts = (JSON.parse(j.files.get('package.json')?.now ?? '{}') as { scripts?: Record<string, string> }).scripts ?? {};
+      } catch {
+        /* being written */
+      }
+      const ways: CodeWay[] = Object.entries(scripts).map(([n, c]) => ({ id: `npm::${n}`, label: `npm run ${n}`, note: c, kind: /^test/.test(n) ? 'test' : 'script', debug: false, missing: null }));
+      return { ways: [...(ext ? [{ id: 'file', label: `Run ${path.split('/').pop()}`, note: NAME[ext]!, kind: 'file' as const, debug: ext !== 'go', missing: null }] : []), ...ways] };
+    }
+    case 'code.run':
+      return refuse('Programs run in Lobstack on your own computer. This is a sample.');
     case 'code.open':
       return { root: `C:\\Users\\dan\\Code\\${repo?.name ?? 'project'}`, sep: '\\', name: repo?.name ?? 'project', copy: false, agent: p.threadId !== undefined, tracked: j.tracked };
     case 'code.list': {

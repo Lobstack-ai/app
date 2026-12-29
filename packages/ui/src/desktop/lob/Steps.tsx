@@ -31,10 +31,11 @@ export function Chip({ kind, text, tip, onClick, more = false }: { kind?: ReadTh
   );
 }
 
-function Chips({ call }: { call: ToolCall | undefined }): JSX.Element | null {
+function Chips({ calls }: { calls: ReadonlyArray<ToolCall | undefined> }): JSX.Element | null {
   const actions = useActions();
   const [all, setAll] = useState(false);
-  const things = whatRead(call);
+  const seen = new Set<string>();
+  const things = calls.flatMap((c) => whatRead(c)).filter((t) => !seen.has(`${t.kind}${t.full}`) && seen.add(`${t.kind}${t.full}`));
   if (things.length === 0) return null;
   const shown = all ? things : things.slice(0, 4);
   return (
@@ -63,6 +64,17 @@ function useNow(on: boolean): number {
   return now;
 }
 
+/** The same thing done again and again is one line that says how often. What is happening now keeps its own. */
+export function together<T extends { title: string; state: string }>(list: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (const s of list) {
+    const last = out.at(-1);
+    if (last && last[0]!.title === s.title && last[0]!.state === s.state && s.state !== 'now') last.push(s);
+    else out.push([s]);
+  }
+  return out;
+}
+
 const NO_STEPS: readonly Step[] = [];
 const NO_CALLS: readonly ToolCall[] = [];
 
@@ -82,7 +94,8 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
   if (run.status === 'awaiting_approval' && list.length === 0) return null;
   const can = list.length > 0 || reasons.length > 0 || Boolean(end);
   const shown = can && (chosen ?? (live && list.length > 0));
-  const last = live ? list.length - 1 : -1;
+  const lines = together(list);
+  const last = live ? lines.length - 1 : -1;
   return (
     <div className={p('th', live && 'live', shown && 'open')}>
       <div className={p('th-hr')}>
@@ -105,13 +118,14 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
       <div className={p('th-f')}>
         <ol className={p('th-l')} aria-live={live ? 'polite' : undefined}>
           {reasons.length > 0 ? <Reason steps={reasons} /> : null}
-          {list.map((s, i) => (
-            <li key={s.id} className={s.state === 'failed' ? p('no') : p(i === last && 'on')}>
+          {lines.map(([s, ...more], i) => (
+            <li key={s!.id} className={s!.state === 'failed' ? p('no') : p(i === last && 'on')}>
               <div className={p('th-t')}>
-                {i === last ? s.title.replace(/…$/, '') : s.title}
-                {s.state === 'failed' ? <small>Didn’t work</small> : null}
+                {i === last ? s!.title.replace(/…$/, '') : s!.title}
+                {more.length ? <small className="lob-times">{more.length + 1} times</small> : null}
+                {s!.state === 'failed' ? <small>Didn’t work</small> : null}
               </div>
-              <Chips call={byStep.get(s.id)} />
+              <Chips calls={[s!, ...more].map((x) => byStep.get(x.id))} />
               {i === last && watch ? <div className={p('th-cs')}>{watch}</div> : null}
             </li>
           ))}

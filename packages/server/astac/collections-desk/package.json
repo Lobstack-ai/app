@@ -1,0 +1,29 @@
+{
+  "id": "collections-desk",
+  "version": "1.0.0",
+  "name": "Collections Desk",
+  "sub": "Finance",
+  "line": "Reminds people about late invoices, kindly first",
+  "about": "Finds late invoices in Stripe and writes the reminder: kind first, then plain, then with a last date. After three it stops and tells you to call. It never writes twice in a week, and leaves alone anyone you say.",
+  "needs": [
+    "Stripe, connected",
+    "An email app, connected"
+  ],
+  "doesnt": "It can’t charge, refund or change anything in Stripe",
+  "settings": [
+    {
+      "id": "signed",
+      "ask": "Who signs the emails?",
+      "kind": "text",
+      "default": "The Northwind team"
+    },
+    {
+      "id": "gap",
+      "ask": "Days between two reminders",
+      "kind": "number",
+      "default": "7",
+      "min": 2,
+      "max": 60
+    }
+  ]
+}

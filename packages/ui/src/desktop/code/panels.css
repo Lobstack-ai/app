@@ -1,0 +1,1014 @@
+/* Lobstack Code, with room to read and press. One rhythm for every panel: 40px heads, 14px at the sides,
+   8px between things that belong together and 20px between things that don't, and no button under 30px. */
+
+/* ---- the frame ---- */
+
+.lobos .p-vsc .p-vt {
+  height: 42px;
+  padding: 0 10px 0 14px;
+}
+
+.lobos .p-vsc .p-vcc {
+  height: 30px;
+}
+
+.lobos .p-vsc .p-vt-r {
+  gap: 2px;
+}
+
+.lobos .p-vsc .p-vtg {
+  width: 34px;
+  height: 30px;
+  border-radius: var(--o-r-sm);
+  color: var(--t2);
+}
+
+.lobos .p-vsc :is(.p-vtg.p-on, .p-vtg:hover) {
+  color: var(--t1);
+}
+
+.lobos .p-vsc :is(.p-vt, .p-vtabrow, .p-vsth, .p-vch, .p-ibh, .p-vc-row) .p-btn.p-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  color: var(--t2);
+}
+
+.lobos .p-vsc :is(.p-vt, .p-vtabrow, .p-vsth, .p-vch, .p-ibh, .p-vc-row) .p-btn.p-icon:is(:hover, [aria-pressed='true']):not(:disabled) {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.lobos .p-vsc :is(.p-vtabrow, .p-vsth, .p-vch, .p-ibh) {
+  height: 40px;
+}
+
+.lobos .p-vsc .p-vtabs .p-ltb {
+  height: 40px;
+  padding: 0 6px 0 14px;
+  gap: 8px;
+  font-size: var(--t-ui);
+}
+
+.lobos .p-vsc .p-ltb .p-ltx {
+  width: 24px;
+  height: 24px;
+}
+
+.lobos .p-vsc .p-vtabrow .p-vea {
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.lobos .p-vsc :is(.p-vrun, .p-vea-b) {
+  height: 30px;
+  font-size: var(--t-ui);
+}
+
+.lobos .p-vsc .p-vrun .p-vrun-m {
+  padding: 0 8px 0 11px;
+  font-size: var(--t-ui);
+}
+
+.lobos .p-vsc .p-vrun .p-vrun-c {
+  width: 26px;
+}
+
+.lobos .p-vsc .p-vea-b {
+  padding: 0 11px;
+}
+
+.lobos .p-vsc .p-icrumb {
+  height: 30px;
+  padding: 0 18px;
+  gap: 4px;
+}
+
+.lobos .p-vsc .p-iact > button {
+  color: var(--t2);
+}
+
+.lobos .p-vsc .p-iact > button.p-on {
+  color: var(--t1);
+}
+
+.lobos .p-vsc .p-vstat,
+.lobos .p-vsc .p-vstat > * {
+  height: 28px;
+}
+
+/* The code gives way to what comes above and below it. */
+.lobos .p-vsc :is(.os-monaco, .os-monaco > div) {
+  min-height: 0;
+}
+
+/* With many files open, the names of the files matter more than the words on two buttons. */
+.lobos .p-vsc .p-vtabrow {
+  container: tabs / inline-size;
+}
+
+@container tabs (max-width: 860px) {
+  .lobos .p-vsc .p-vea-b span {
+    display: none;
+  }
+
+  .lobos .p-vsc .p-vea-b {
+    padding: 0 9px;
+  }
+}
+
+/* What isn't here then is in More Actions. */
+@container tabs (max-width: 480px) {
+  .lobos .p-vsc :is(.p-vea-b, .p-btn[title='Split Editor']) {
+    display: none;
+  }
+}
+
+/* ---- the side panel ---- */
+
+.lobos .p-vsc .p-vsth {
+  padding: 0 8px 0 14px;
+  color: var(--t1);
+  font-size: var(--t-ui);
+  font-weight: 500;
+}
+
+.lobos .p-vsc .p-itr {
+  height: 28px;
+  font-size: var(--t-ui);
+  gap: 8px;
+}
+
+.lobos .p-vsc .p-vsh {
+  height: 34px;
+  padding: 0 8px;
+  font-size: var(--t-sm);
+}
+
+.lobos .p-vsc .p-iq {
+  height: 34px;
+  margin: 2px 14px 10px;
+}
+
+.lobos .p-vsc .p-vside .p-ishint {
+  padding: 6px 14px 10px;
+  font-size: var(--t-sm);
+  line-height: 19px;
+}
+
+.lobos .p-vsc .p-vside .p-ish2 {
+  padding: 18px 14px 8px;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+.lobos .p-vsc .p-vside .p-icm {
+  min-height: 28px;
+  padding: 4px 14px;
+  font-size: var(--t-sm);
+}
+
+.lobos .p-vsc .p-vside .p-icm code {
+  font-size: var(--t-sm);
+}
+
+.lobos .p-vsc .p-co-lf {
+  padding: 0 14px 10px;
+}
+
+.lobos .p-vsc .p-co-lf .p-chipsel {
+  height: 34px;
+  margin: 0;
+}
+
+.lobos .p-vsc .p-vside > .p-vsbody > .p-vpad-b {
+  height: 34px;
+  background: var(--chip);
+}
+
+.lobos .p-vsc .p-vpk {
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.lobos .p-vsc .p-vpk .p-two {
+  gap: 2px;
+  min-width: 0;
+}
+
+.lobos .p-vsc .p-vpk :is(b, small) {
+  font-size: var(--t-sm);
+  line-height: 17px;
+}
+
+.lobos .p-vsc .p-vpk small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lobos .p-vsc .p-vpad-b {
+  margin: 10px 14px 16px;
+}
+
+/* ---- Run and Debug, and Testing ---- */
+
+.code-side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 4px 14px 24px;
+  font-size: var(--t-ui);
+}
+
+.code-side > .p-btn {
+  height: 34px;
+}
+
+.code-side section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.code-side ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-side h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.code-side h3 .p-link {
+  padding: 0;
+  font-size: var(--t-sm);
+}
+
+.code-side h4 {
+  margin: 0 0 4px;
+  color: var(--t3);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+.code-hint {
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  line-height: 19px;
+  text-wrap: pretty;
+}
+
+.code-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobos .code-run .p-chipsel {
+  width: 100%;
+  max-width: none;
+  height: 36px;
+  margin: 0;
+  font-size: var(--t-ui);
+}
+
+.code-run > small {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-bottom: 4px;
+  font-size: var(--t-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.code-run > small.p-errt {
+  -webkit-line-clamp: 4;
+}
+
+.code-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lobos .code-two .p-btn {
+  height: 34px;
+  min-width: 0;
+}
+
+.code-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--t3);
+}
+
+.code-dot:is(.on, .ok) {
+  background: var(--os-ok);
+}
+
+.code-dot:is(.no, .stop) {
+  background: var(--err);
+}
+
+.code-dot.wait {
+  background: var(--amber);
+}
+
+.code-ways > li,
+.code-stops > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.code-ways > li {
+  min-height: 48px;
+  padding: 6px 0;
+}
+
+.code-ways > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.code-ways > li > :is(div, .code-name) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.code-ways :is(b, small) {
+  overflow: hidden;
+  font-size: var(--t-ui);
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-ways small {
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+
+.lobos .code-ways .p-btn,
+.lobos .code-stops .p-btn {
+  flex: 0 0 auto;
+}
+
+.lobos .code-side .p-btn.p-icon {
+  width: 30px;
+  height: 30px;
+  color: var(--t2);
+}
+
+.code-stops > li {
+  min-height: 32px;
+}
+
+.code-stops .code-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--t-ui);
+  text-align: left;
+}
+
+.code-stops .code-name > span:not([aria-hidden]) {
+  white-space: nowrap;
+}
+
+.code-stops small {
+  color: var(--t3);
+  font-size: var(--t-sm);
+}
+
+.code-stops small:last-child {
+  margin-left: auto;
+  color: var(--t2);
+}
+
+.code-vars + .code-vars {
+  margin-top: 10px;
+}
+
+.code-var {
+  display: grid;
+  grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 26px;
+  text-align: left;
+}
+
+.code-tw {
+  display: grid;
+  place-items: center;
+  color: var(--t3);
+}
+
+.code-side code {
+  overflow: hidden;
+  color: var(--t1);
+  font: var(--t-sm) / 18px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-var code:nth-of-type(1) {
+  max-width: 130px;
+  color: var(--blue);
+}
+
+.code-var code:nth-of-type(2) {
+  margin-left: 6px;
+}
+
+.code-var:hover:not(:disabled) code:nth-of-type(2) {
+  text-decoration: underline;
+}
+
+.code-stack button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: calc(100% + 16px);
+  min-height: 30px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--o-r-sm);
+}
+
+.code-stack button:hover:not(:disabled) {
+  background: var(--chip);
+}
+
+.code-stack button[aria-current='true'] {
+  background: var(--sel);
+}
+
+.code-stack small {
+  flex: 0 0 auto;
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.code-said {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.code-said code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-said code:first-child {
+  color: var(--t3);
+}
+
+.lobos .code-said code.p-errt {
+  color: var(--err);
+}
+
+.code-ask input,
+.code-give input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--o-r-sm);
+  outline: 0;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: var(--t-sm) var(--mono);
+}
+
+.code-ask input:focus,
+.code-give input:focus {
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.code-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.code-sum b {
+  font-size: var(--t-ui);
+  font-weight: 500;
+}
+
+.code-sum > span {
+  overflow: hidden;
+  height: 4px;
+  border-radius: calc(var(--o-r-sm) / 4);
+  background: var(--err);
+}
+
+.code-sum i {
+  display: block;
+  height: 100%;
+  background: var(--os-ok);
+}
+
+.code-t {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.code-t + .code-t {
+  border-top: 1px solid var(--line);
+}
+
+.code-t > svg {
+  margin-top: 1px;
+  color: var(--os-ok);
+}
+
+.code-t.no > svg {
+  color: var(--err);
+}
+
+.code-t > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.code-t b {
+  font-size: var(--t-ui);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.code-t small {
+  color: var(--t2);
+  font-size: var(--t-sm);
+  line-height: 17px;
+}
+
+/* ---- over the code while it is being debugged ---- */
+
+.code-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 8px 4px 18px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber) 9%, var(--win));
+}
+
+.code-bar.no {
+  background: color-mix(in srgb, var(--err) 10%, var(--win));
+}
+
+.code-keys {
+  display: flex;
+  gap: 2px;
+}
+
+.code-where {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 8px;
+  font-size: var(--t-ui);
+}
+
+.code-where b {
+  flex: 0 0 auto;
+  font-weight: 500;
+}
+
+.code-where span {
+  overflow: hidden;
+  color: var(--t2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobos .code-bar .p-btn.p-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 32px;
+  color: var(--t1);
+}
+
+.lobos .code-bar .p-btn.p-icon:hover:not(:disabled) {
+  background: var(--btn);
+}
+
+/* Lines to stop at, and the one it stands at. */
+.monaco-editor .margin-view-overlays {
+  cursor: pointer;
+}
+
+.monaco-editor .os-stop::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--err);
+  content: '';
+}
+
+.monaco-editor .os-arrow::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: -5px 0 0 -3px;
+  border: 5px solid transparent;
+  border-left: 8px solid var(--amber);
+  content: '';
+}
+
+.os-from {
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+
+/* ---- the panel under the code ---- */
+
+.lobos .p-vsc .p-ibh {
+  padding: 0 8px 0 10px;
+}
+
+.lobos .p-vsc .p-ibh > button:not(.p-btn) {
+  height: 40px;
+  padding: 0 10px;
+  color: var(--t2);
+  font-size: var(--t-ui);
+}
+
+.lobos .p-vsc .p-ibh > button.p-on {
+  color: var(--t1);
+}
+
+.lobos .p-vsc .p-iempty {
+  max-width: 640px;
+  padding: 16px 20px;
+  font-size: var(--t-ui);
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.lobos .p-vsc .p-iprob {
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 20px;
+}
+
+.lobos .p-vsc .p-ibb > .p-iterm {
+  padding: 12px 20px;
+  font-size: var(--t-sm);
+  line-height: 20px;
+}
+
+.lobos .p-vsc .p-ibb .p-ltab,
+.lobos .code-try .p-ltab {
+  width: 100%;
+  margin: 0;
+  font-size: var(--t-sm);
+}
+
+.lobos .p-vsc .p-ibb > .p-ltab {
+  width: calc(100% - 40px);
+  margin: 8px 20px;
+}
+
+.lobos .p-vsc .p-ltab td {
+  padding: 8px 12px 8px 0;
+}
+
+.lobos .p-vsc .p-ltab td:first-child {
+  width: 56px;
+}
+
+.lobos .p-vsc .p-ltab td:nth-child(2) {
+  width: 132px;
+}
+
+.lobos .p-vsc .p-ltab td:last-child {
+  width: 112px;
+  padding-right: 0;
+}
+
+.lobos .p-vsc .p-ltab code {
+  font-size: var(--t-sm);
+}
+
+.code-out {
+  container: out / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.code-out[hidden],
+.code-term[hidden] {
+  display: none;
+}
+
+.code-outh {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 12px 8px 20px;
+  font-size: var(--t-ui);
+}
+
+@container out (max-width: 520px) {
+  .code-outh > small {
+    display: none;
+  }
+}
+
+.code-outh > b {
+  font-weight: 500;
+}
+
+.lobos .code-outh .p-btn.p-sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--t-sm);
+}
+
+.lobos .code-outh .p-chipsel {
+  height: 30px;
+}
+
+.code-state {
+  flex: 0 0 auto;
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.code-state.no {
+  color: var(--err);
+}
+
+.code-which {
+  display: flex;
+  overflow: auto hidden;
+  gap: 2px;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.code-which button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--o-r-sm);
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.code-which button[aria-selected='true'] {
+  background: var(--sel);
+  color: var(--t1);
+}
+
+.code-term {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+  padding: 2px 8px 8px 20px;
+  font: var(--t-sm) / 20px var(--mono);
+}
+
+.code-try {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  min-height: 0;
+  padding: 4px 20px 20px;
+  font-size: var(--t-ui);
+}
+
+.code-try > :is(p, pre) {
+  margin: 0;
+}
+
+.code-try pre {
+  color: var(--t1);
+  font: var(--t-sm) / 20px var(--mono);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.code-try section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.code-try h3 {
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+.code-try dl {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--t-sm);
+}
+
+.code-try dt {
+  color: var(--t2);
+}
+
+.code-try dd {
+  margin: 0;
+}
+
+.code-asks,
+.code-give {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.code-asks {
+  padding: 16px;
+  border-radius: var(--o-r-group);
+  background: var(--win2);
+}
+
+.code-asks > :is(b, p) {
+  margin: 0;
+}
+
+.code-asks > b {
+  font-weight: 500;
+}
+
+.code-asks ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-asks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 19px;
+}
+
+.code-asks li > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--amber);
+}
+
+.code-asks .code-two {
+  max-width: 280px;
+}
+
+.code-give {
+  overflow: auto;
+  padding: 4px 20px 20px;
+}
+
+.code-give > * {
+  flex: 0 0 auto;
+}
+
+.code-give > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.code-give > div > b {
+  font-weight: 500;
+}
+
+.code-give label {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: var(--t-ui);
+}
+
+.lobos .code-give > .p-btn {
+  align-self: flex-start;
+  height: 34px;
+  margin-left: 122px;
+  padding: 0 18px;
+}
+
+/* ---- Chat ---- */
+
+.lobos .p-vsc .p-vch {
+  padding: 0 8px 0 16px;
+  font-size: var(--t-ui);
+}
+
+.lobos .p-vsc .p-vc-box {
+  gap: 8px;
+  margin: 10px 12px 8px;
+  padding: 10px;
+}
+
+.lobos .p-vsc .p-vc-box textarea {
+  font-size: var(--t-ui);
+  line-height: 20px;
+}
+
+.lobos .p-vsc :is(.p-ia-chip, .p-ia-add) {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--o-r-sm);
+  font-size: var(--t-sm);
+}
+
+.lobos .p-vsc .p-ia-add {
+  color: var(--t2);
+}
+
+.lobos .p-vsc .p-ia-add:hover {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.lobos .p-vsc .p-ia-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+
+.lobos .p-vsc .p-vc-row {
+  align-items: center;
+  gap: 6px;
+}
+
+.lobos .p-vsc .p-vc-foot {
+  padding: 0 16px 12px 12px;
+  font-size: var(--t-sm);
+}
+
+.lob-times {
+  font-variant-numeric: tabular-nums;
+}
+
+.lobos .p-th-t .lob-times {
+  color: var(--t3);
+}

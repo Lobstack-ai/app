@@ -1816,6 +1816,13 @@ export interface SpendSummary {
     tokensCached: number;
     tokensCacheWrite: number;
   }>;
+  /**
+   * Per model the person chose, which with Astacor isn't the one that
+   * answered: `by` says which did, the most used first.
+   */
+  chosen: Array<{ model: string; usd: number; requests: number; by: string[] }>;
+  /** What models cost each day, the first of the month to today by this computer's clock. A zero for a quiet day. */
+  days: Array<{ day: string; usd: number }>;
   /** Every model request this month, from the request ledger. */
   requests: number;
   /** How the month's figures are known, as request counts. Only an all-metered month is a bill. */

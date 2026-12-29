@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { stage } from '../parts.js';
 import { p } from '../p.js';
+import { AgentCursor } from '../custom/cursors.js';
 import { cursorPrefs } from '../prefs.js';
 import { whereItWorks } from '../whereItWorks.js';
 import { WIN_ID } from '../apps.js';
@@ -30,7 +31,8 @@ const SPOTS = [
 ] as const;
 
 export function Cursors(): JSX.Element | null {
-  const { show } = cursorPrefs.use();
+  const style = cursorPrefs.use();
+  const { show } = style;
   const state = useAppState();
   const actions = useActions();
   const [away, setAway] = useState(false);
@@ -93,16 +95,7 @@ export function Cursors(): JSX.Element | null {
           const top = document.elementFromPoint(all.left + x, all.top + y);
           if (top && !win!.contains(top)) return null;
           return (
-            <div key={bot.id} className={`${p('agc')} os-agc`} style={{ '--c': `var(--av-${i % 5}a)`, transform: `translate(${x}px, ${y}px)` } as CSSProperties}>
-              <svg width="22" height="22" viewBox="0 0 24 24">
-                <path d="M5 3l14 7.5-6.2 1.6L9.6 18z" fill="var(--c)" stroke="var(--win)" strokeWidth="1.2" strokeLinejoin="round" />
-              </svg>
-              <span className={p('agc-l')}>
-                <BotSigil id={bot.id} name={bot.name} size={14} />
-                <b>{bot.name}</b>
-                <span className={p('agc-d')}>{spot.text}</span>
-              </span>
-            </div>
+            <AgentCursor key={bot.id} bot={bot} tone={i} at={{ x, y }} shape={style.shape} size={style.size} trail={style.trail} name={style.name} doing={style.doing ? spot.text : null} />
           );
         })}
       </div>

@@ -158,9 +158,11 @@ export interface Looked {
   allows?: string[];
   stops?: string | null;
   stopped?: { msg: string; line?: number } | null;
+  /** With `debug`: every line it went through, the functions it was in there, and what each name held. */
+  trace?: { steps: Array<{ line: number; stack: string[]; vars: Array<[string, string]>; out: number; receipts: number }>; full: boolean };
 }
 /** Check a program, run its tests, or try it on files held in memory: nothing it does leaves here. */
-export function look(mode: 'check' | 'run' | 'test', source: string, on: { answers?: string; day?: string; time?: string; files?: readonly StateFile[] } = {}): Looked {
+export function look(mode: 'check' | 'run' | 'debug' | 'test', source: string, on: { answers?: string; day?: string; time?: string; files?: readonly StateFile[] } = {}): Looked {
   return call([mode, source, on.answers ?? '', on.day ?? '', on.time ?? '', '', ...(on.files ?? []).map(([p, t]) => `${p}\x02${t}`)].join('\x01')) as Looked;
 }
 

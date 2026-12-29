@@ -1,12 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { BOT_TEMPLATES, composeReport, type Id, type LocalDetectView } from '@harness/core';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { composeReport, type Id, type LocalDetectView } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { askedFor, type AppItem } from '../../../lib/appsCatalog.js';
-import { BotSigil } from '../../../components/Sigil.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { openSystemSettings } from '../../machine.js';
 import { modelOf, paysWith, planWords, startPlan, useModels } from '../../models.js';
+import { AstacMark } from '../../code/parts.js';
 import { BrandTile, hasBrand } from '../../Brand.js';
 import { G, p } from '../../p.js';
 import { Btn, Link, Pick } from '../../parts.js';
@@ -14,6 +14,11 @@ import type { Here } from './here.js';
 import { fits, gb, LANG_BRAND, LOCAL, SHELVES, type Language, type Listing, type Page } from './listings.js';
 import { ActButton, Card, Chips, Face, Head, Sec, type Act } from './parts.js';
 import { OwnSkill } from './SkillPart.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
+import { AgentCursors, Colors, Themes, Walls, WidgetCards, WidgetShelf, YourPointer } from '../../custom/Customize.js';
+import { Catalog, lookFor, ModelTabs } from './Catalog.js';
+import { Hero } from './Hero.js';
+import { ShelfStrip, useQuestGo } from './YourShelf.js';
 
 /** The Store's pages of things. */
 
@@ -44,7 +49,8 @@ const subsOf = (all: readonly Listing[]): string[] => [...new Set(all.map((l) =>
 
 /* ---- discover ---- */
 
-export function Discover({ go, ...x }: Shared & { go: (page: Page, id?: string) => void }): JSX.Element {
+export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string) => void }): JSX.Element {
+  const quest = useQuestGo(go);
   const state = useAppState();
   const { all } = x.here;
   const get = (...ids: string[]): Listing[] => ids.map((id) => all.find((l) => l.id === id)).filter((l) => l !== undefined);
@@ -60,50 +66,32 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, id?: string) 
   const needed = askedFor({ apps: all.flatMap((l): AppItem[] => (l.app ? [l.app] : [])), bots: state.bots, catalog: state.catalog });
   const wanted = apps.filter((l) => !l.have && needed.items.some((n) => n.key === l.app!.key));
   const popular = [...wanted, ...['app:github', 'app:slack', 'app:notion-hosted', 'app:linear-hosted', 'app:stripe-hosted', 'app:zapier'].flatMap((id) => apps.filter((l) => l.id === id)), ...apps].filter((l, i, list) => list.indexOf(l) === i);
-  const story = (i: number, title: string, line: string, run: () => void, marks: readonly Listing[]): JSX.Element => (
-    <button key={title} type="button" className={p('st-story', ['', 'st-story-1', 'st-story-2'][i])} style={{ backgroundImage: `url("/desktop/drift-${i === 1 ? 'light' : 'dark'}.webp")` }} onClick={run}>
+  const story = (title: string, line: string, back: string, run: () => void, marks: readonly Listing[]): JSX.Element => (
+    <button key={title} type="button" className={`${p('st-story')} os-story`} style={{ '--pic': `url("${back}")` } as CSSProperties} onClick={run}>
       <span className={p('st-sty')}>
-        <small>Story</small>
         <b>{title}</b>
         <span>{line}</span>
       </span>
       {faces(marks)}
     </button>
   );
-  const heroAt = BOT_TEMPLATES.find((t) => t.id === 'ledger')!;
   const models = all.filter((l) => l.model && LOCAL.some((m) => m.tag === l.model!.tag) && fits(x.here.sizes[l.model.tag], x.here.detect)?.ok !== false);
   useEffect(x.here.weigh, [x.here.weigh]);
   return (
     <>
-      <div className={p('st-hero')} onClick={(e) => !(e.target as Element).closest('button') && x.onOpen('agent:ledger')}>
-        <div className={p('st-hero-t')}>
-          <small>Agent · Made by Lobstack</small>
-          <div className={p('st-hero-h')}>Your books, kept while you work</div>
-          <p>{heroAt.blurb}</p>
-          <div className={p('row g8')}>
-            <Btn kind="white" onClick={() => x.onOpen('agent:ledger')}>
-              See What It Can Touch
-            </Btn>
-          </div>
-        </div>
-        <div className={p('st-hero-card')} aria-hidden="true">
-          <div className={p('row g8')}>
-            <BotSigil id="ledger" name="Ledger" size={28} avatar="stock:eyeshade" />
-            <b>Ledger</b>
-            <small className={p('muted')}>asks you</small>
-          </div>
-          <div className={p('st-hc-q')}>Pay this invoice?</div>
-          <div className={p('row g8')}>
-            <span className={p('btn gold sm')}>Approve</span>
-            <span className={p('btn subtle sm')}>Decline</span>
-          </div>
-        </div>
-      </div>
+      <Hero go={go} />
+      <ShelfStrip onOpen={() => go('shelf')} onGo={quest} />
+      <Sec title="New Agents" end={<All onClick={() => go('agents')} />}>
+        <Grid list={get('astac:front-desk', 'astac:cash-guard', 'astac:watchtower', 'astac:proposal-room', 'astac:release-captain', 'astac:smith')} {...x} />
+      </Sec>
+      <Sec title="Widgets for Your Desktop" end={<All onClick={() => go('looks', 'Widgets')} />}>
+        <WidgetCards ids={['ask', 'next', 'spend']} />
+      </Sec>
       <Sec title="Worth a Look">
         <div className={p('st-stories')}>
-          {story(0, 'Why agents here ask first', 'Paying, sending and deleting always wait for your yes', () => go('agents', 'agent:ledger'), get('agent:ledger', 'agent:help-desk', 'agent:pipeline'))}
-          {story(1, 'Good answers, no internet', 'Models that run on this computer for free', () => go('models'), all.filter((l) => l.model).slice(0, 5).filter((l, i, a) => a.findIndex((y) => y.maker === l.maker) === i))}
-          {story(2, 'Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', () => go('apps'), popular)}
+          {story('Why agents here ask first', 'Paying, sending and deleting always wait for your yes', '/desktop/drift-dark.webp', () => x.onOpen('agent:ledger'), get('agent:ledger', 'agent:help-desk', 'agent:pipeline'))}
+          {story('Good answers, no internet', 'Models that run on this computer for free', '/walls/deep-water-s.webp', () => go('models', 'On This Computer'), all.filter((l) => l.model).slice(0, 5).filter((l, i, a) => a.findIndex((y) => y.maker === l.maker) === i))}
+          {story('Your apps, agents beside them', 'Apps your agents can read and draft in. Sending asks you', '/walls/copper-city-s.webp', () => go('apps'), popular)}
         </div>
       </Sec>
       {wanted.length > 0 ? (
@@ -117,7 +105,7 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, id?: string) 
       <Sec title="Agents for Running a Business" end={<All onClick={() => go('agents')} />}>
         <Grid list={get('agent:collections', 'agent:help-desk', 'agent:people-ops', 'agent:pipeline', 'agent:launch-distributor', 'agent:standup').slice(0, 6)} {...x} />
       </Sec>
-      <Sec title="Models That Fit This Computer" end={<All onClick={() => go('models')} />}>
+      <Sec title="Models That Fit This Computer" end={<All onClick={() => go('models', 'On This Computer')} />}>
         <Grid list={models.slice(0, 4)} {...x} />
       </Sec>
       {all.some((l) => l.shelf === 'skills' && !l.have) ? (
@@ -241,6 +229,31 @@ export function Services({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
 /* ---- models ---- */
 
 export function Models({ all, sub, onSub, ...x }: { all: readonly Listing[] } & Sub & Shared): JSX.Element {
+  const v = useModels();
+  return (
+    <>
+      <Head title="Models">{SHELVES.models.line}</Head>
+      <ModelTabs on={sub} onPick={onSub} />
+      {sub === 'On This Computer' || sub === 'Your Plans' ? <MyModels all={all} sub={sub} {...x} /> : <Catalog onOpen={x.onOpen} onPlans={() => onSub('Your Plans')} />}
+      {sub === 'Your Plans' && v && v.sellers.length > 0 ? (
+        <Sec title="Companies You Added a Key For">
+          <div className={p('st-grid')}>
+            {v.sellers.map((s) => (
+              <button key={s.id} type="button" className={`${p('st-card')} os-mcard`} onClick={() => (lookFor({ seller: s.id }), onSub('Every Model'))}>
+                <CompanyLogo id={s.id} name={s.name} size={44} />
+                <span className={p('st-cb')}>
+                  <b className={p('clip')}>{s.name}</b>
+                  <small className={p(s.problem ? 'mk-warn clip' : 'muted clip')}>{s.problem ?? `${s.models} models agents can use`}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sec>
+      ) : null}
+    </>
+  );
+}
+function MyModels({ all, sub, ...x }: { all: readonly Listing[]; sub: string } & Shared): JSX.Element {
   const { here } = x;
   const actions = useActions();
   const v = useModels();
@@ -251,14 +264,12 @@ export function Models({ all, sub, onSub, ...x }: { all: readonly Listing[] } & 
     const f = fits(here.sizes[l.model!.tag], d);
     return l.have ? 0 : !f ? 2 : !f.ok ? 4 : f.tight ? 3 : 1;
   };
-  const local = all.filter((l) => (sub === 'All' || sub === 'Runs on This Computer' || l.sub === sub) && (by === 'All' || l.maker === by)).sort((a, b) => order(a) - order(b));
+  const local = all.filter((l) => by === 'All' || l.maker === by).sort((a, b) => order(a) - order(b));
   const gpu = d?.hardware.gpus[0];
-  const cloud = sub === 'All' || sub === 'Cloud';
+  const cloud = sub === 'Your Plans';
   return (
     <>
-      <Head title="Models">{SHELVES.models.line}</Head>
-      <Chips all={['All', 'Runs on This Computer', 'Small', 'Cloud']} on={sub} onPick={onSub} />
-      {sub === 'Cloud' ? null : (
+      {cloud ? null : (
         <div className={p('mq-bar')}>
           <span className={p('row g8')}>
             <small className={p('muted')}>This computer</small>
@@ -275,11 +286,11 @@ export function Models({ all, sub, onSub, ...x }: { all: readonly Listing[] } & 
           </small>
         </div>
       )}
-      {sub === 'Cloud' ? null : (
+      {cloud ? null : (
         <Sec title="Runs on This Computer">{local.length > 0 ? <Grid list={local} {...x} /> : <p className={p('muted')}>Nothing by that maker here yet</p>}</Sec>
       )}
-      {cloud && by === 'All' ? (
-        <Sec title="Cloud" end={<Link onClick={() => actions.store.openSettings('runtime')}>Manage Plans</Link>}>
+      {cloud ? (
+        <Sec title="Plans You Can Use" end={<Link onClick={() => actions.store.openSettings('runtime')}>Manage Plans</Link>}>
           {v ? (
             <div className={p('st-grid')}>
               {v.plans.map((pl) => {
@@ -318,7 +329,10 @@ export function Models({ all, sub, onSub, ...x }: { all: readonly Listing[] } & 
 /* ---- packages ---- */
 
 export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } & Sub & Shared): JSX.Element {
-  const langs = Object.keys(LANG_BRAND) as Language[];
+  const langs = ['Astac', ...(Object.keys(LANG_BRAND) as Language[])] as const;
+  /* An agent written in Astac is on the Agents shelf, and here too: it is a program you can open and change. */
+  const of = (l: string): Listing[] => all.filter((y) => (l === 'Astac' ? y.program : y.sub === l)).sort((a, b) => Number(!a.program?.library) - Number(!b.program?.library));
+  const logo = (l: string, size: number): JSX.Element => (l === 'Astac' ? <AstacMark size={size} /> : <BrandTile k={LANG_BRAND[l as Language]} size={size} />);
   return (
     <>
       <Head title="Packages">{SHELVES.lob.line}</Head>
@@ -326,7 +340,7 @@ export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
         <div className={p('st-chips')} style={{ margin: 0 }}>
           {(['All', ...langs] as const).map((l) => (
             <button key={l} type="button" className={p('st-chip mq-lc', sub === l && 'on')} aria-pressed={sub === l} onClick={() => onSub(l)}>
-              {l === 'All' ? null : <BrandTile k={LANG_BRAND[l]} size={16} />}
+              {l === 'All' ? null : logo(l, 16)}
               <span>{l === 'All' ? 'All Languages' : l}</span>
             </button>
           ))}
@@ -339,95 +353,18 @@ export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
             key={l}
             title={
               <span className={p('mq-lh')}>
-                <BrandTile k={LANG_BRAND[l]} size={22} />
+                {logo(l, 22)}
                 <b>{l}</b>
               </span>
             }
             end={<All onClick={() => onSub(l)} />}
           >
-            <Grid list={all.filter((y) => y.sub === l).slice(0, 3)} {...x} />
+            <Grid list={of(l).slice(0, l === 'Astac' ? 6 : 3)} {...x} />
           </Sec>
         ))
       ) : (
-        <Grid list={all.filter((l) => l.sub === sub)} {...x} />
+        <Grid list={of(sub)} {...x} />
       )}
-    </>
-  );
-}
-
-/* ---- windows apps ---- */
-
-type How = 'app' | 'web' | 'run' | 'part' | 'no';
-const HOW: Record<How, readonly [string, string]> = { app: ['Has Its Own Version', p('wn-s')], web: ['Opens on the Web', p('wn-s')], run: ['Should Run', p('wn-s')], part: ['Some Parts Won’t Work', p('wn-s mid')], no: ['Doesn’t Run', p('wn-s no')] };
-interface WinApp {
-  name: string;
-  what: string;
-  how: How;
-  says: string;
-  brand?: string;
-  web?: string;
-  app?: string;
-}
-const WIN: readonly WinApp[] = [
-  { name: 'Microsoft 365', what: 'Word, Excel, PowerPoint, Outlook', how: 'web', says: 'The web versions open your files and work offline a little. The full Windows versions don’t run', web: 'https://www.microsoft365.com' },
-  { name: 'Adobe Photoshop', what: 'Photo editing', how: 'web', says: 'Photoshop on the web does most everyday work. The Windows version doesn’t run', web: 'https://photoshop.adobe.com' },
-  { name: 'Slack', what: 'Work chat', how: 'app', says: 'The same app, for every computer', app: 'slack' },
-  { name: 'Zoom', what: 'Video calls', how: 'app', says: 'The same app, for every computer', brand: 'zoom', app: 'zoom' },
-  { name: 'Spotify', what: 'Music', how: 'app', says: 'The same app, for every computer', brand: 'spotify' },
-  { name: 'Steam', what: 'Games', how: 'app', says: 'Steam has its own version, and it runs many Windows games itself', brand: 'steam' },
-  { name: 'QuickBooks Desktop', what: 'Bookkeeping', how: 'no', says: 'Use QuickBooks Online. It can bring in your company file', brand: 'quickbooks', app: 'quickbooks' },
-  { name: 'AutoCAD', what: 'Drawing and drafting', how: 'web', says: 'AutoCAD on the web opens and edits drawings. The full version doesn’t run', web: 'https://web.autocad.com' },
-  { name: 'Notepad++', what: 'Text editing', how: 'run', says: 'A small Windows app with nothing unusual in it' },
-  { name: 'IrfanView', what: 'Picture viewing', how: 'run', says: 'A small Windows app with nothing unusual in it' },
-  { name: 'Paint.NET', what: 'Picture editing', how: 'part', says: 'Its newest versions need parts of Windows we can’t copy' },
-  { name: '7-Zip', what: 'Opening .zip and .7z files', how: 'app', says: 'It has its own version for every computer' },
-  { name: 'iTunes', what: 'Music and iPhone backups', how: 'part', says: 'Apple Music opens on the web. iPhone backups don’t work here', web: 'https://music.apple.com' },
-  { name: 'Valorant', what: 'A game', how: 'no', says: 'Its anti-cheat only trusts Windows. Other games with strict anti-cheat are the same' },
-  { name: 'Company VPN apps', what: 'Work network', how: 'part', says: 'Most company networks connect from Settings, Network. Ask your company for the setup file' },
-];
-export function WindowsApps({ onOpen, has }: { onOpen: (kind: string) => void; has: (kind: string) => boolean }): JSX.Element {
-  const [q, setQ] = useState('');
-  const [f, setF] = useState('All');
-  /* On Windows they all open: this is Windows. */
-  const windows = /windows/i.test(globalThis.navigator?.userAgent ?? '');
-  const how = (a: WinApp): How => (windows ? 'run' : a.how);
-  const shown = WIN.filter((a) => {
-    const h = how(a);
-    const group = h === 'part' ? 'Some Trouble' : h === 'no' ? 'Doesn’t Run' : 'Opens Here';
-    return (f === 'All' || f === group) && `${a.name} ${a.what}`.toLowerCase().includes(q.trim().toLowerCase());
-  });
-  return (
-    <>
-      <Head title="Windows Apps">{SHELVES.windows.line}</Head>
-      <label className={p('wn-q')}>
-        <G i="search" s={16} />
-        <input id="wn-q" value={q} placeholder="Type an app you use" aria-label="Find a Windows app" autoComplete="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
-      </label>
-      <Chips all={['All', 'Opens Here', 'Some Trouble', 'Doesn’t Run']} on={f} onPick={setF} />
-      {shown.length > 0 ? (
-        <div className={p('gl')}>
-          {shown.map((a) => {
-            const [says, tone] = windows ? (['Opens Here', p('wn-s')] as const) : HOW[a.how];
-            return (
-              <div key={a.name} className={p('gl-r')}>
-                {hasBrand(a.brand) ? <BrandTile k={a.brand} size={36} /> : <Face mark={{ k: 'letter', name: a.name, tone: a.name.length % 6 }} size={36} name={a.name} />}
-                <span className={p('two grow')}>
-                  <span>{a.name}</span>
-                  <small className={p('muted')}>{windows ? 'This computer runs Windows, so it opens as it always has' : a.says}</small>
-                </span>
-                <span className={tone}>{says}</span>
-                <span className={p('wn-b')}>{a.app && has(a.app) ? <Btn onClick={() => onOpen(a.app!)}>See It</Btn> : a.web ? <Btn onClick={() => void openUrl(a.web!)}>Open on the Web</Btn> : null}</span>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className={p('wn-e')}>
-          <b>{q.trim() ? `We haven’t looked at “${q.trim()}” yet` : 'Nothing here'}</b>
-          <p className={p('muted')}>{windows ? 'It opens on this computer if it opens on Windows' : 'Its maker’s own site says whether it has a version for this computer, or one for the web'}</p>
-        </div>
-      )}
-      <small className={p('muted wn-n')}>{windows ? 'LobstackOS runs beside your Windows apps, and changes none of them' : 'This list is our best guess from how each app is built. None of it has been tested on this computer'}</small>
     </>
   );
 }
@@ -463,18 +400,21 @@ export const OwnPage = ({ onMade }: { onMade: (id: Id) => void }): JSX.Element =
     <OwnSkill onMade={(s) => onMade(s.id)} />
   </>
 );
-export const Looks = ({ all, ...x }: { all: readonly Listing[] } & Shared): JSX.Element => {
+const PARTS = ['Themes', 'Wallpapers', 'Widgets', 'Colors', 'Agent Cursors', 'Your Pointer'] as const;
+export function Customize({ sub, onSub }: Sub): JSX.Element {
   const actions = useActions();
+  const on = sub === 'All' ? 'Themes' : sub;
   return (
     <>
-      <Head title="Looks">{SHELVES.looks.line}</Head>
-      <Grid list={all} {...x} />
+      <Head title="Customize">{SHELVES.looks.line}</Head>
+      <Chips all={PARTS} on={on} onPick={onSub} />
+      {on === 'Wallpapers' ? <Walls /> : on === 'Widgets' ? <WidgetShelf /> : on === 'Colors' ? <Colors /> : on === 'Agent Cursors' ? <AgentCursors /> : on === 'Your Pointer' ? <YourPointer /> : <Themes />}
       <small className={p('muted wn-n')}>
-        Light or dark, accent colors and your own picture are in <Link onClick={() => actions.store.openSettings('general')}>Settings</Link>
+        Light or dark, the dock and the lock screen are in <Link onClick={() => actions.store.openSettings('general')}>Settings</Link>
       </small>
     </>
   );
-};
+}
 export function Hardware({ detect }: { detect: LocalDetectView | null }): JSX.Element {
   const actions = useActions();
   const windows = detect?.hardware.platform === 'win32';
@@ -545,7 +485,7 @@ export function Installed({ all, act, onOpen, here, onRemove }: { all: readonly 
 
 /* ---- publishing ---- */
 
-const WHAT = ['Agents', 'Apps', 'Models', 'Packages', 'Knowledge', 'Looks', 'Hardware'] as const;
+const WHAT = ['Agents', 'Astac Programs', 'Apps', 'Robotics', 'Models', 'Packages', 'Knowledge', 'Wallpapers and Themes', 'Hardware'] as const;
 /** An application, read by a person at Lobstack. It goes the way a problem report does, with nothing about this computer but its version. */
 export function Publish(): JSX.Element {
   const actions = useActions();

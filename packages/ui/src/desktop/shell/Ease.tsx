@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { applyTheme, useActions, useAppState } from '../../state/app.js';
+import { applyTheme, useActions, useAppearance, useAppState } from '../../state/app.js';
 import { readTheme } from '../../skins/appearance.js';
 import { useNotifyPrefs } from '../../lib/notify.js';
 import { writeFor } from '../../lib/region.js';
+import { accentOf } from '../custom/colors.js';
 import { isNight } from '../night.js';
 import { p } from '../p.js';
 import { stage } from '../parts.js';
-import { autoTheme, deskPrefs, easePrefs, nightPrefs, regionPrefs, tellSounds, type Filter } from '../prefs.js';
+import { autoTheme, deskPrefs, easePrefs, nightPrefs, pointerPrefs, regionPrefs, tellSounds, type Filter } from '../prefs.js';
 import { oneSound, playSound } from '../sounds.js';
 import { tell, useTelling } from '../tell.js';
 import { noteBattery } from '../batteryLog.js';
@@ -40,7 +41,9 @@ export function Ease(): JSX.Element {
   const actions = useActions();
   const state = useAppState();
   const ease = easePrefs.use();
-  const { accent } = deskPrefs.use();
+  const { accent, hue } = deskPrefs.use();
+  const { effective } = useAppearance();
+  const { shape: pointer } = pointerPrefs.use();
   const night = nightPrefs.use();
   const auto = autoTheme.use();
   const { heard } = useTelling();
@@ -83,8 +86,19 @@ export function Ease(): JSX.Element {
     stage().style.filter = FILTERS[ease.filter];
   }, [ease]);
   useEffect(() => {
-    stage().dataset['accent'] = accent;
-  }, [accent]);
+    const on = stage();
+    on.dataset['accent'] = accent;
+    const vars = accentOf(hue, effective !== 'light');
+    for (const [name, v] of Object.entries(vars)) {
+      if (accent === 'hue') on.style.setProperty(name, v);
+      else on.style.removeProperty(name);
+    }
+  }, [accent, hue, effective]);
+  /* A larger pointer, from Accessibility, comes before a different one. */
+  useEffect(() => {
+    if (pointer === 'system' || ease.pointer > 0) delete stage().dataset['pointer'];
+    else stage().dataset['pointer'] = pointer;
+  }, [pointer, ease.pointer]);
 
   /* Who is asking, for the lock screen, when the person lets it say. */
   useEffect(() => {

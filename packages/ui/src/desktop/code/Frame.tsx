@@ -218,7 +218,7 @@ export function Welcome({ session: s, cmd, does }: { session: CodeSession; cmd: 
   const walks: Array<[string, string, string, () => void]> = [
     ['Write your first agent', 'Ten lines of Astac, checked as you type', 'M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z', does.onNew],
     ['Work with Claude Code, Codex or Copilot', 'Pick the agent and the model in Chat', 'M4 5h16v11H8l-4 4z', does.onChat],
-    ['Debug to the first ask', 'See what an agent did before it needs a yes', 'M8 5v14l11-7z', does.onDebug],
+    ['Step through an agent', 'Line by line, with every value, up to where it needs your yes', 'M8 5v14l11-7z', does.onDebug],
   ];
   return (
     <div className={p('vwel')}>

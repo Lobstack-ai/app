@@ -97,14 +97,14 @@ import type {
 } from './thisComputer.js';
 import type { LocalOffer, MovedFile, MoveFrom, MoveState, SetupState } from './setup.js';
 import type { TrashItem } from './trash.js';
-import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
+import type { ModelChoice, CatalogFilter, CatalogModel, CatalogOffer, CatalogPage, CatalogSort, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView, PaidService } from './money.js';
 import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
-  AstacChecked, AstacInstall, AstacTested, AstacTried,
-  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
+  AstacChecked, AstacInstall, PackageLook, AstacTested, AstacTried,
+  CodeBranch, CodeCommit, CodeDebugState, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeStepKind, CodeStop, CodeText, CodeVar, CodeWay,
 } from './workspaceCode.js';
 import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -216,11 +216,15 @@ import type {
  * 24: deleting an agent or a team with everything it holds (`data.holds`,
  * `data.delete`, `data.leftovers`, `workspace.holds`).
  *
+ * 25: every model there is, and a key for any company that sells them
+ * (`models.catalog`, `models.offers`, `models.sellerKey`), and the
+ * Store's Astac agents and packages (`store.astac`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1520,6 +1524,8 @@ export interface MethodParams {
   'store.rate': { listing: string; stars: number | null };
   /** Things agents can pay for by the call: a search of the x402 Bazaar. Owner only. */
   'store.services': { query?: string };
+  /** An Astac agent or package from the Store. Without `go` it only says what the agent could do. `settings`: what was typed in its blanks. */
+  'store.astac': { id: string; settings?: Record<string, string>; go?: boolean };
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
   /** Library skills whose words this version changed. */
@@ -1735,10 +1741,20 @@ export interface MethodParams {
   /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
   'code.astacCheck': { text: string };
   /** `answers`: y or n for each thing it asks, in order. */
-  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string> };
+  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string>; /** Also every line it went through, for Debug. */ trace?: boolean };
   'code.astacTest': { text: string };
   /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
   'code.astacInstall': { text: string; go?: boolean };
+
+  /* Running and debugging the project's own programs (server/src/codeRun.ts). Owner only: they run as the person, as in their terminal. */
+  'code.ways': CodePlace & { path?: string };
+  'code.run': CodePlace & { way: string; path?: string; debug?: boolean; stops?: CodeStop[]; cols?: number; rows?: number };
+  'code.stop': { runId: string };
+  'code.step': { runId: string; do: CodeStepKind };
+  'code.stops': { runId: string; stops: CodeStop[] };
+  'code.vars': { runId: string; frame: string; ref?: string };
+  /** Works something out where it is stopped. */
+  'code.say': { runId: string; frame: string; text: string };
 
   /** Packages in the registry of a language, by name. */
   'code.packages': { lang: CodeLang; q: string };
@@ -2008,6 +2024,12 @@ export interface MethodParams {
   'models.runOn': { value: string };
   /** OpenRouter's whole list, by name or maker. */
   'models.search': { q: string };
+  /** The whole catalog, a page at a time. */
+  'models.catalog': { q?: string; maker?: string; seller?: string; only?: CatalogFilter[]; sort?: CatalogSort; from?: number };
+  /** One model from it, with everyone who sells it. */
+  'models.offers': { id: string };
+  /** A key for a company in the catalog. Empty: forget it. */
+  'models.sellerKey': { seller: string; key: string };
   /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
   'plan.start': { plan: PlanId };
   'plan.cancel': { plan: PlanId };
@@ -2609,6 +2631,7 @@ export interface MethodResults {
   'store.rate': { stars: number | null };
   'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
   'store.services': { services: PaidService[] };
+  'store.astac': PackageLook;
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 
@@ -2743,6 +2766,13 @@ export interface MethodResults {
   'code.astacTry': AstacTried;
   'code.astacTest': AstacTested;
   'code.astacInstall': { install: AstacInstall; bot: Bot | null };
+  'code.ways': { ways: CodeWay[] };
+  'code.run': { run: TerminalInfo };
+  'code.stop': { ok: true };
+  'code.step': { ok: true };
+  'code.stops': { ok: true };
+  'code.vars': { vars: CodeVar[] };
+  'code.say': { value: string; ref: string | null; bad: boolean };
   'code.packages': { packages: CodePackage[]; exact: boolean };
 
   'routine.list': Routine[];
@@ -2805,6 +2835,9 @@ export interface MethodResults {
   'models.refresh': ModelsView;
   'models.runOn': ModelsView;
   'models.search': { models: ModelChoice[]; found: number };
+  'models.catalog': CatalogPage;
+  'models.offers': { model: CatalogModel; offers: CatalogOffer[] };
+  'models.sellerKey': ModelsView;
   'plan.start': PlanProgress;
   'plan.cancel': { ok: true };
   'plan.finish': ModelsView;
@@ -3440,6 +3473,8 @@ export interface EventPayloads {
   'terminal.exit': { terminalId: string; exitCode: number };
   'terminal.opened': { terminal: TerminalInfo };
   'terminal.closed': { terminalId: string };
+  /** A program being debugged in Lobstack Code stopped somewhere, went on, or ended. */
+  'code.debug': CodeDebugState;
   /** A bot's `shell` command: started, printing, finished. */
   'terminal.bot': BotShellEvent;
   'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };

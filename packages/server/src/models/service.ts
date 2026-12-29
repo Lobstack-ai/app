@@ -9,6 +9,9 @@
  */
 
 import {
+  type CatalogModel,
+  type CatalogOffer,
+  type CatalogPage,
   ErrorCodes,
   PLAN_IDS,
   ProtocolError,
@@ -46,7 +49,9 @@ import type { Store } from '@harness/store';
 import { log } from '../logger.js';
 import type { ByokVendor } from '../providers.js';
 import { redact } from '../vault.js';
-import type { EnginePool, PoolEngine } from './engines.js';
+import type { ModelsCatalog } from './catalog.js';
+import { addressOf } from './catalog.js';
+import { parseVia, sellerEngine, sellerOf, type EnginePool, type PoolEngine } from './engines.js';
 import { KEY_PLACES, type PlanKeys } from './keys.js';
 import { everyday, worthShowing, type ListedModel, type ModelsList } from './list.js';
 import { openRouterKey, openRouterLogin, openRouterModels, openRouterPrivate, type OpenRouterModel } from './openrouter.js';
@@ -91,6 +96,8 @@ const BACKENDS: Readonly<Record<string, { label: string; note: string }>> = {
 export interface ModelsServiceOptions {
   state: StateFile;
   list: ModelsList;
+  /** The whole catalog, for the Store and for searching. */
+  catalog: ModelsCatalog;
   keys: PlanKeys;
   pool: EnginePool;
   /** The daemon's own engine: which it is, and itself. */
@@ -153,6 +160,7 @@ export class ModelsService {
   private gatewayRest = 0;
   private copilotAsked = 0;
   private readonly keyRest = new Map<PlanId, number>();
+  private readonly sellerRest = new Map<string, number>();
   private held = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private backends: string[] | null = null;
@@ -332,6 +340,7 @@ export class ModelsService {
       copilot: { on: copilot, restUntil: this.record('githubcopilot')?.restUntil ?? 0, offers: lists.get('copilot') ?? null },
       credits: { on: credits, restUntil: c && c.spentUsd >= c.capUsd ? Date.parse(nextMonth(this.now)) : (this.record('openrouter')?.restUntil ?? 0), offers: credits ? ((await this.openRouter(false))?.map((m) => m.id) ?? null) : null },
       gateway: { on: gateway, restUntil: this.gatewayRest, offers: lists.get('gateway') ?? null },
+      sellers: hereOnly ? {} : Object.fromEntries(Object.entries(this.s.sellers).filter(([, r]) => !r.problem).map(([id]) => [id, { name: this.sellerName(id), restUntil: this.sellerRest.get(id) ?? 0 }])),
       local: await this.localModels(),
       defaults,
       labels: { plan: (p) => `Your ${PLAN_NAME[p]} plan`, key: (p) => `Your ${KEY_PLACES[p]!.company} key` },
@@ -418,7 +427,7 @@ export class ModelsService {
 
   /** Changes when the same way has to be opened afresh: another key, another address. */
   revision(way: Way): string {
-    const engine = /^via:([a-z]+):/.exec(way.engineModel)?.[1] as PoolEngine | undefined;
+    const engine = parseVia(way.engineModel)?.engine;
     return `${way.key}#${engine ? this.o.pool.revision(engine) : (way.agentModel ?? '')}`;
   }
 
@@ -438,7 +447,12 @@ export class ModelsService {
     }
     const at = until ? Date.parse(until) : NaN;
     const rest = Number.isFinite(at) && at > this.now ? at : this.now + REST_MS;
-    if (way.paid.way === 'gateway') this.gatewayRest = rest;
+    const seller = sellerOf(parseVia(way.engineModel)?.engine ?? '');
+    if (seller) {
+      this.sellerRest.set(seller, rest);
+      const r = this.s.sellers[seller];
+      if (stop.why === 'logged_out' && r) r.problem = `${this.sellerName(seller)} doesn’t accept your key. Add a new one`;
+    } else if (way.paid.way === 'gateway') this.gatewayRest = rest;
     else if (way.paid.way === 'key' && plan) {
       this.keyRest.set(plan, rest);
       const r = this.record(plan);
@@ -483,6 +497,7 @@ export class ModelsService {
     if (!p) return prettyModelName(stored);
     if (p.kind === 'auto') return ROUTER_NAME;
     if (p.kind === 'local') return p.name;
+    if (p.kind === 'sell') return this.sold(p.seller, p.model)?.name ?? prettyModelName(p.model.slice(p.model.lastIndexOf('/') + 1));
     if (p.kind === 'or') return this.or?.models.find((m) => m.id === p.id)?.name ?? this.o.list.maker('openrouter')?.models.find((m) => m.id === p.id)?.name ?? prettyModelName(p.id.slice(p.id.indexOf('/') + 1));
     if (p.model === OWN_CHOICE) return `${PROGRAM_NAME[makerPlan(p.maker) ?? 'claude'] ?? 'Its Program'}’s Choice`;
     return this.o.list.find(p.maker, p.model)?.name ?? prettyModelName(p.model);
@@ -513,7 +528,7 @@ export class ModelsService {
   /** A pick that is on no list any more, or was never on one: shown as what it is, with nothing made up. */
   private loneChoice(id: string, snap: PaySnapshot): ModelChoice {
     const p = parseModelChoice(id)!;
-    const maker = p.kind === 'pick' ? p.maker : p.kind === 'local' ? 'local' : p.kind === 'or' ? 'openrouter' : 'lobstack';
+    const maker = p.kind === 'pick' ? p.maker : p.kind === 'local' ? 'local' : p.kind === 'or' ? 'openrouter' : p.kind === 'sell' ? p.seller : 'lobstack';
     const own = p.kind === 'pick' && p.model === OWN_CHOICE;
     return { id, name: this.nameOf(id), maker, note: own ? 'The program picks the model itself' : p.kind === 'local' ? 'Never leaves this computer' : '', tag: null, inUsd: null, outUsd: null, ctx: null, pays: this.pays(id, snap) };
   }
@@ -576,6 +591,10 @@ export class ModelsService {
         models.push(this.loneChoice(`pick:${m.id}/${OWN_CHOICE}`, snap));
       }
     }
+    for (const id of Object.keys(this.s.sellers)) {
+      makers.splice(makers.length - 1, 0, { id, name: this.sellerName(id), plan: null });
+      for (const x of this.o.catalog.soldBy(id).slice(0, 6)) models.push(this.soldChoice(id, x, snap));
+    }
     for (const l of snap.local) {
       models.push({ id: `local:${l.name}`, name: l.name, maker: 'local', note: 'Never leaves this computer', tag: 'Free', inUsd: null, outUsd: null, ctx: null, pays: { way: 'local', plan: null, label: 'On this computer' } });
     }
@@ -593,7 +612,9 @@ export class ModelsService {
       const listed = p.kind === 'pick' ? this.o.list.find(p.maker, p.model) : undefined;
       const at = p.kind === 'or' ? (await this.openRouter(false))?.find((m) => m.id === p.id) : undefined;
       if (p.kind === 'pick' && !makers.some((m) => m.id === p.maker)) makers.push({ id: p.maker, name: prettyModelName(p.maker), plan: null });
-      models.push(listed && p.kind === 'pick' ? { ...this.choice(p.maker, listed, null, snap), id } : at ? this.orChoice(at, snap) : this.loneChoice(id, snap));
+      const own = p.kind === 'sell' ? this.sold(p.seller, p.model) : undefined;
+      if (p.kind === 'sell' && !makers.some((m) => m.id === p.seller)) makers.push({ id: p.seller, name: this.sellerName(p.seller), plan: null });
+      models.push(own && p.kind === 'sell' ? this.soldChoice(p.seller, own, snap) : listed && p.kind === 'pick' ? { ...this.choice(p.maker, listed, null, snap), id } : at ? this.orChoice(at, snap) : this.loneChoice(id, snap));
     }
 
     const since = new Date(this.now);
@@ -605,6 +626,8 @@ export class ModelsService {
       makers,
       models,
       plans,
+      sellers: Object.entries(this.s.sellers).map(([id, r]) => ({ id, name: this.sellerName(id), since: r.since, checked: r.checked, models: this.o.catalog.soldBy(id).length, problem: r.problem })),
+      catalog: { models: this.o.catalog.current.models.length, sellers: Object.keys(this.o.catalog.current.sellers).length },
       order: [...this.s.order],
       agents,
       gateway: { on: gatewayOn, monthUsd: gatewayOn ? store.usage.gatewaySince(monthStart) : null, limitUsd: null },
@@ -795,9 +818,80 @@ export class ModelsService {
     );
   }
 
-  /** OpenRouter's list by name or maker, free ones first when nothing is typed. */
+  /* ---- the whole catalog, and keys for the companies in it ---- */
+
+  private sellerName(id: string): string {
+    return this.o.catalog.seller(id)?.name ?? id;
+  }
+  private sold(seller: string, model: string): ReturnType<ModelsCatalog['soldBy']>[number] | undefined {
+    return this.o.catalog.soldBy(seller).find((m) => m.model === model);
+  }
+  private soldChoice(seller: string, m: ReturnType<ModelsCatalog['soldBy']>[number], snap: PaySnapshot): ModelChoice {
+    const id = modelChoiceId({ kind: 'sell', seller, model: m.model });
+    return { id, name: m.name, maker: seller, note: m.note, tag: m.inUsd === 0 && m.outUsd === 0 ? 'Free' : null, inUsd: m.inUsd, outUsd: m.outUsd, ctx: m.ctx, pays: this.pays(id, snap) };
+  }
+  private readonly keyed = (seller: string): boolean => Object.hasOwn(this.s.sellers, seller);
+
+  catalogPage(p: Parameters<ModelsCatalog['search']>[0]): CatalogPage {
+    return this.o.catalog.search(p, this.keyed);
+  }
+  offersOf(id: unknown): { model: CatalogModel; offers: CatalogOffer[] } {
+    return this.o.catalog.one(id, this.keyed) ?? bad('That model isn’t on the list any more.');
+  }
+
+  /**
+   * A key the person made at a company in the catalog. Asked about before it
+   * is kept, where the company's list needs one. Some hand their list to
+   * anybody, so a yes from them would prove nothing: that is said, not hidden.
+   */
+  async sellerKey(id: unknown, key: unknown): Promise<void> {
+    const seller = typeof id === 'string' ? id : '';
+    const at = addressOf(seller);
+    if (!at) return bad('Lobstack can’t use a key there.');
+    const name = this.sellerName(seller);
+    const engine = sellerEngine(seller);
+    const pasted = typeof key === 'string' ? key.trim() : '';
+    if (!pasted) {
+      await this.o.keys.writeSeller(seller, '');
+      await this.o.pool.drop(engine);
+      delete this.s.sellers[seller];
+      this.sellerRest.delete(seller);
+      return this.changed();
+    }
+    if (pasted.length > 1000 || /\s/.test(pasted)) return bad('That doesn’t look like a key. Copy it again, all of it.');
+    if (this.o.hereOnly()) return bad('Agents only use models on this computer right now. Turn that off in Settings › Privacy and Security to add a key.');
+    const open = await this.fetch(`${at}/models`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+    const before = await this.o.keys.readSeller(seller).catch(() => null);
+    await this.o.keys.writeSeller(seller, pasted);
+    await this.o.pool.drop(engine);
+    const auth = await (await this.o.pool.get(engine)).auth().catch((err: unknown) => ({ authenticated: false, detail: said(err) }));
+    if (!auth.authenticated && !/HTTP 404|not found/i.test(auth.detail)) {
+      /* What was there before comes back: a wrong paste never costs a working key. */
+      await this.o.keys.writeSeller(seller, before?.key ?? '');
+      await this.o.pool.drop(engine);
+      const why = redact(auth.detail).replace(/^The vendor rejected that key:\s*/, '');
+      return bad((/^Could not reach/.test(why) ? why : `${name} didn’t accept that key: ${why}`).slice(0, 400));
+    }
+    this.s.sellers[seller] = { since: new Date(this.now).toISOString(), checked: auth.authenticated && !open, problem: null };
+    this.sellerRest.delete(seller);
+    this.s.used = true;
+    this.changed();
+  }
+
+  /** What a typed name finds: everything at the companies the person has a key for, then OpenRouter's list, free ones first when nothing is typed. */
   async search(q: unknown): Promise<{ models: ModelChoice[]; found: number }> {
-    if (!this.s.credits) return { models: [], found: 0 };
+    const typed = (typeof q === 'string' ? q : '').trim().toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean);
+    const theirs = typed.length ? Object.keys(this.s.sellers).flatMap((id) => this.o.catalog.soldBy(id).filter((m) => typed.every((w) => `${m.name} ${m.model} ${this.sellerName(id)}`.toLowerCase().includes(w))).map((m) => ({ id, m }))) : [];
+    if (theirs.length || !this.s.credits) {
+      const snap = await this.snapshot();
+      const mine = theirs.slice(0, 40).map((x) => this.soldChoice(x.id, x.m, snap));
+      const more = this.s.credits ? await this.searchOpenRouter(q) : { models: [], found: 0 };
+      return { models: [...mine, ...more.models], found: theirs.length + more.found };
+    }
+    return this.searchOpenRouter(q);
+  }
+
+  private async searchOpenRouter(q: unknown): Promise<{ models: ModelChoice[]; found: number }> {
     const all = (await this.openRouter(true)) ?? [];
     const words = (typeof q === 'string' ? q : '').trim().toLowerCase().slice(0, 100).split(/\s+/).filter(Boolean);
     const free = (m: OpenRouterModel): boolean => m.inUsd === 0 && m.outUsd === 0;

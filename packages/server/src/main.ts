@@ -666,10 +666,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
   };
   /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
-  const storeRatings = new StoreRatings(async () => {
+  const storeSite = async (): Promise<{ origin: string; apiKey: string | null }> => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
     return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
-  });
+  };
+  const storeRatings = new StoreRatings(storeSite);
   const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
   /* Starting again is behind the PIN, as turning a computer on is. */
   if (lock.hasPin) lock.lock();

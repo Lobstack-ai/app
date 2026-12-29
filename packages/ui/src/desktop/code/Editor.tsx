@@ -20,6 +20,10 @@ const OPTIONS: Parameters<typeof M.editor.create>[1] = {
   smoothScrolling: false,
   padding: { top: 12 },
   lineDecorationsWidth: 6,
+  glyphMargin: true,
+  // Beside a line is where it is stopped at, not where it is picked.
+  selectOnLineNumbers: false,
+  lineNumbersMinChars: 4,
   renderLineHighlight: 'none',
   bracketPairColorization: { enabled: false },
   guides: { indentation: false, bracketPairs: false },
@@ -72,7 +76,7 @@ const mono = (el: HTMLElement): string => getComputedStyle(el).getPropertyValue(
 
 const shape = (l: Look): Parameters<Code['updateOptions']>[0] => ({ fontSize: l.fs, lineHeight: lineHeight(l), minimap: { enabled: l.mini, renderCharacters: false, showSlider: 'mouseover', size: 'proportional' } });
 
-export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCursor, onMenu, onGutter }: { session: CodeSession; doc: Doc; look: Look; /** The second half of a split. */ readOnly?: boolean; onReady?: (e: Code | null) => void; onCursor?: (at: { line: number; col: number; picked: number }) => void; onMenu?: (x: number, y: number) => void; /** A line's number was pressed. */ onGutter?: () => void }): JSX.Element {
+export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCursor, onMenu, onGutter }: { session: CodeSession; doc: Doc; look: Look; /** The second half of a split. */ readOnly?: boolean; onReady?: (e: Code | null) => void; onCursor?: (at: { line: number; col: number; picked: number }) => void; onMenu?: (x: number, y: number) => void; /** Beside a line was pressed. */ onGutter?: (line: number) => void }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState<Code | null>(null);
   const cursor = useRef(onCursor);
@@ -90,7 +94,10 @@ export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCu
       const m = e.getModel();
       if (s && m) cursor.current?.({ line: s.positionLineNumber, col: s.positionColumn, picked: s.isEmpty() ? 0 : m.getValueInRange(s).length });
     };
-    const subs = [e.onDidChangeCursorSelection(say), e.onDidChangeModel(say), e.onMouseDown((x) => x.target.type === M.editor.MouseTargetType.GUTTER_LINE_NUMBERS && gutter.current?.())];
+    const subs = [e.onDidChangeCursorSelection(say), e.onDidChangeModel(say), e.onMouseDown((x) => {
+        const { type, position } = x.target;
+        if (x.event.leftButton && position && (type === M.editor.MouseTargetType.GUTTER_LINE_NUMBERS || type === M.editor.MouseTargetType.GUTTER_GLYPH_MARGIN)) gutter.current?.(position.lineNumber);
+      })];
     setCode(e);
     onReady?.(e);
     return () => {
@@ -105,14 +112,33 @@ export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCu
     doc.model?.updateOptions({ tabSize: look.tab, indentSize: look.tab });
   }, [doc.model, look.tab]);
 
-  /* Where Debug is stopped. */
-  const paused = session.bench.paused?.path === doc.path ? session.bench.paused.line : null;
+  /* Where Debug stands, and in a function further out, the line that called the next one. */
+  const { programs } = session;
+  const spot = programs.spot;
+  const here = spot?.path === doc.path ? spot.line : null;
+  const top = spot?.top !== false;
   useEffect(() => {
-    if (!code || paused === null) return undefined;
-    const marks = code.createDecorationsCollection([{ range: new M.Range(paused, 1, paused, 1), options: { isWholeLine: true, className: 'os-here', lineNumberClassName: 'os-here-n' } }]);
-    code.revealLineInCenter(paused);
+    if (!code || here === null || !doc.model) return undefined;
+    const line = Math.min(here, doc.model.getLineCount());
+    const marks = code.createDecorationsCollection([{ range: new M.Range(line, 1, line, 1), options: { isWholeLine: true, className: top ? 'os-here' : 'os-from', lineNumberClassName: 'os-here-n', glyphMarginClassName: top ? 'os-arrow' : null } }]);
+    code.revealLineInCenterIfOutsideViewport(line);
     return () => marks.clear();
-  }, [code, paused, doc.model]);
+  }, [code, here, top, doc.model]);
+
+  /* The lines to stop at. They move with the words around them as those are edited. */
+  const lines = programs.linesIn(doc.path);
+  const key = [...lines].sort((a, b) => a - b).join();
+  const { path } = doc;
+  useEffect(() => {
+    const { model } = doc;
+    if (!code || !model || readOnly || !key) return undefined;
+    const marks = code.createDecorationsCollection(key.split(',').map((l) => ({ range: new M.Range(Number(l), 1, Number(l), 1), options: { glyphMarginClassName: 'os-stop', stickiness: M.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } })));
+    const sub = model.onDidChangeContent(() => programs.setLines(path, new Set(marks.getRanges().map((r) => r.startLineNumber))));
+    return () => {
+      sub.dispose();
+      marks.clear();
+    };
+  }, [code, doc.model, key, path, programs, readOnly]);
 
   /* One editor, a model for each file: each keeps its own undo, and where it was scrolled to. */
   const last = useRef<Doc | null>(null);

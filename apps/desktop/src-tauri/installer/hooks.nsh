@@ -127,10 +127,10 @@
 ; precisely what this exists to clean up, whether that name lasted three years
 ; or three hours.
 ;
-; Nothing here touches data. `dataDirName` is `agent-harness` under every name,
-; kept deliberately with a comment in product.config.json saying why, so the
-; workspace database, the vault and the credential-store entry are found by all
-; of them.
+; Nothing here touches data. The data folder is renamed by the app itself, the
+; first time it starts (src/data_folder.rs), and the credential-store entry keeps
+; its name for good (`credentialName` in product.config.json), so the workspace
+; database and the vault are found by all of them.
 ;
 !define LOBBOT_LEGACY_UNINST_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 

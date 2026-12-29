@@ -66,6 +66,8 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  # Hiding the old folder name, a link by then: src/data_folder.rs.
+  "Win32_Storage_FileSystem",
   "Win32_UI_WindowsAndMessaging",
   "Win32_Security",
   "Win32_System_JobObjects",

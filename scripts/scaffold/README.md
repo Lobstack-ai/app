@@ -43,7 +43,7 @@ sagebot\
 ```
 
 Your data — the workspace database, the encrypted connector vault, engine
-sessions, browser profiles and the log — is in `%APPDATA%\agent-harness\`, not
+sessions, browser profiles and the log — is in `%APPDATA%\LobstackOS\`, not
 here. Delete that folder to start over; nothing else on the machine is touched.
 
 ## If the app will not start
@@ -60,7 +60,7 @@ In order:
 
 ## When something goes wrong
 
-`%APPDATA%\agent-harness\logs\daemon.log`. Settings names the exact path, and
+`%APPDATA%\LobstackOS\logs\daemon.log`. Settings names the exact path, and
 there is a shortcut to it in Settings → Data.
 
 It records what happened — runs, failures, refused connections — and not what

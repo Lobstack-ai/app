@@ -174,11 +174,20 @@ export function accountSyncStore(store: Store): AccountSyncStoreHandle {
   return h;
 }
 
+/** Every column that holds a whole path. */
+const PATHS = [['repo', 'remote_url'], ['folder_grant', 'path'], ['skill', 'source_path'], ['space', 'folder']] as const;
+function rehome(db: Database.Database, { from, to }: { from: string; to: string }): void {
+  for (const [table, column] of PATHS) {
+    db.prepare(`UPDATE OR IGNORE ${table} SET ${column} = @to || substr(${column}, @n + 1) WHERE substr(${column}, 1, @n) = @from AND (length(${column}) = @n OR substr(${column}, @n + 1, 1) IN ('/', '\\'))`).run({ from, to, n: from.length });
+  }
+}
+
 export function openStore(opts: OpenStoreOptions): Store {
   const db = new Database(opts.file);
   applyPragmas(db);
   copyBefore(db, opts.file);
   const applied = migrate(db);
+  if (opts.moved) rehome(db, opts.moved);
 
   const workspaceId = ensureWorkspace(db, opts.workspaceName ?? 'Workspace');
 
@@ -335,6 +344,8 @@ export function openStore(opts: OpenStoreOptions): Store {
       totalUsd,
       byBot,
       byModel: ledger.byModel,
+      chosen: ledger.chosen,
+      days: ledger.days,
       requests: ledger.requests,
       basis: ledger.basis,
       incompleteRequests: ledger.incomplete,

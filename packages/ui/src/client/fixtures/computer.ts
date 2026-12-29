@@ -269,6 +269,8 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       mine.moves.unshift(done);
       return done;
     }
+    case 'store.astac':
+      return refuse('Sample mode installs nothing. This works on your own computer.');
     case 'store.ratings': {
       /* Only what you rate here. Ratings are never made up, samples included. */
       const ratings: Record<string, StarCounts> = {};

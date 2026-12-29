@@ -15,6 +15,7 @@ import {
 import { handOver, proposalsIn, sessionsIn, settleIn } from './codeAgent.js';
 import { checkAstac, installAstac, testAstac, tryAstac } from './codeAstac.js';
 import { cloneIn, githubIn, mergePrIn, newProject, openFolder, openPrIn, packagesIn, prIn, projectsIn, publishIn, type HubDeps } from './codeProjects.js';
+import { runIn, sayRun, stepRun, stopRun, stopsRun, varsRun, waysOf, type RunDeps } from './codeRun.js';
 import { installerFor } from './astacTools.js';
 import { changesDeps, type RpcDeps } from './rpc.js';
 
@@ -47,6 +48,15 @@ function hub(deps: RpcDeps): HubDeps {
     },
   };
 }
+/** With the terminal programs run in. */
+const runner = (deps: RpcDeps): RunDeps => {
+  if (!deps.terminal) throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon has no terminal.');
+  return { changes: changesDeps(deps), terminal: deps.terminal, dir: deps.config.dataDir, tell: (s) => deps.bus.emit('code.debug', s) };
+};
+const runs =
+  <P, R>(work: (deps: RunDeps, p: P) => Promise<R>): ((p: P, deps: RpcDeps) => Promise<R>) =>
+  (p, deps) =>
+    mine((_d, q: P) => work(runner(deps), q))(p, deps);
 const away =
   <P, R>(work: (deps: HubDeps, p: P) => Promise<R>): ((p: P, deps: RpcDeps) => Promise<R>) =>
   (p, deps) =>
@@ -127,5 +137,12 @@ export const codeHandlers: Handlers = {
   'code.astacTry': mine(tryAstac),
   'code.astacTest': mine((_deps, p) => testAstac(p)),
   'code.astacInstall': (p, deps) => mine((_d, q: typeof p) => installAstac(q, installerFor({ store: deps.store, bus: deps.bus, dir: deps.orchestrator.astacPrograms(), connectors: deps.connectors })))(p, deps),
+  'code.ways': mine(waysOf),
+  'code.run': runs(runIn),
+  'code.stop': runs(stopRun),
+  'code.step': mine((_deps, p) => stepRun(p)),
+  'code.stops': mine((_deps, p) => stopsRun(p)),
+  'code.vars': mine((_deps, p) => varsRun(p)),
+  'code.say': mine((_deps, p) => sayRun(p)),
   'code.packages': away(packagesIn),
 };

@@ -57,6 +57,7 @@ import { PowerScreens } from './desktop/shell/Power.js';
 import { Starting } from './desktop/shell/Starting.js';
 import './desktop/prototype.css';
 import './desktop/os.css';
+import './desktop/custom/custom.css';
 import { FirstSetup } from './desktop/setup/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
