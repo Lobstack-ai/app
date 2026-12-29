@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { weakPin, type LocalOffer, type MoveState } from '@harness/core';
-import { fitting, ModelGetter, MODEL_FILES, type ModelFile } from './llama/models.js';
+import { fitting, graphicsGb, ModelGetter, MODEL_FILES, type ModelFile } from './llama/models.js';
 import { LOCKED_ALLOWS, ScreenLock } from './lock.js';
 import { bookmarksIn, csvRows, passwordsIn } from './moveFiles.js';
 import { hereAddress, MoveIn, safePath } from './moveIn.js';
@@ -76,6 +76,38 @@ describe('who was here before', () => {
     };
     expect(await state(2)).toMatchObject({ done: true });
     expect(await state(0)).toMatchObject({ done: false });
+  });
+});
+
+describe('a model that needs a graphics card', () => {
+  const card = { id: 'big', name: 'Big', by: 'x', repo: 'a/b', rev: 'c', file: 'big.gguf', bytes: 1, sha256: '', needsGb: 30, graphicsGb: 22 } satisfies ModelFile;
+  const files = [card, ...MODEL_FILES];
+  it('is offered only where the card holds it, however much other memory there is', () => {
+    expect(fitting(64, files, 24)?.name).toBe('Big');
+    expect(fitting(64, files, 12)?.name).toBe('Nemotron 3.5 Lightning');
+    expect(fitting(128, files)?.name).toBe('Nemotron 3.5 Lightning');
+    expect(fitting(16, files, 24)?.name).toBe('Nemotron 3.5 Bolt');
+  });
+  it('counts the memory of an NVIDIA card that NVIDIA’s own build runs on, and nothing else', () => {
+    const gpu = (vendor: 'nvidia' | 'amd' | 'apple', memoryMb: number | null) => ({ vendor, name: 'x', memoryMb });
+    expect(graphicsGb({ backend: 'cuda', gpus: [gpu('amd', 32768), gpu('nvidia', 24564)] })).toBe(24);
+    expect(graphicsGb({ backend: 'cuda', gpus: [gpu('nvidia', 23034)] })).toBe(22);
+    expect(graphicsGb({ backend: 'vulkan', gpus: [gpu('nvidia', 24564)] })).toBe(0);
+    expect(graphicsGb({ backend: 'metal', gpus: [gpu('apple', null)] })).toBe(0);
+    expect(graphicsGb({ backend: 'cuda', gpus: [gpu('nvidia', null)] })).toBe(0);
+  });
+  it('asks about the card once, and not at all when no model needs one', async () => {
+    let asked = 0;
+    const graphics = async () => ((asked += 1), 24);
+    const make = (f: readonly ModelFile[]) => new ModelGetter({ dataDir: tmp(), files: f, memory: () => 64 * 1024 ** 3, room: async () => null, graphics, changed: () => undefined, ready: async () => undefined });
+    const g = make(files);
+    expect((await g.offer()).model?.name).toBe('Big');
+    await g.offer();
+    expect(asked).toBe(1);
+    await make(MODEL_FILES).offer();
+    expect(asked).toBe(1);
+    const broken = new ModelGetter({ dataDir: tmp(), files, memory: () => 64 * 1024 ** 3, room: async () => null, graphics: () => Promise.reject(new Error('no')), changed: () => undefined, ready: async () => undefined });
+    expect((await broken.offer()).model?.name).toBe('Nemotron 3.5 Lightning');
   });
 });
 
