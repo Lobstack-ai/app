@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { isSeveral, type HomeOverview, type RunSummary } from '@harness/core';
+import { isSeveral, jobNeedsPerson, type HomeOverview, type RunSummary } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById, type AppState } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { useReadinessFix } from '../../components/Readiness.js';
-import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
+import { useOpenJobs } from '../../lib/delegatedWaiting.js';
 import { checkNotes } from '../../components/canvas/checkNotes.js';
 import { formatCents } from '../../lib/format.js';
 import { scrollMotion } from '../../lib/presence.js';
@@ -43,11 +43,12 @@ const read = (): string => {
   }
 };
 
-/** What each agent finished, newest first, one job each. */
-export function finishedBy(recent: readonly RunSummary[], max = 3): Array<{ botId: string; job: string; more: number; threadId: string; runId: string }> {
+/** What each agent finished, newest first, one job each. `open` are the conversations whose job isn't over. */
+export function finishedBy(recent: readonly RunSummary[], open: ReadonlySet<string> = new Set(), max = 3): Array<{ botId: string; job: string; more: number; threadId: string; runId: string }> {
   const by = new Map<string, { botId: string; job: string; more: number; threadId: string; runId: string }>();
   for (const r of recent) {
-    if (r.run.status !== 'done') continue;
+    /* A plan somebody still has to approve is not a finished job. */
+    if (r.run.status !== 'done' || open.has(r.run.threadId)) continue;
     const had = by.get(r.run.botId);
     if (had) had.more += 1;
     else by.set(r.run.botId, { botId: r.run.botId, job: r.threadTitle.trim() || r.run.prompt.trim() || 'a job', more: 0, threadId: r.run.threadId, runId: r.run.id });
@@ -107,10 +108,11 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const onJobs = useMemo(() => new Set(laid.flatMap((j) => j.relay.steps.flatMap((s) => (s.status === 'working' && s.runId ? [s.runId] : [])))), [laid]);
   const all = useMemo(() => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [state.pendingApprovals]);
   const waiting = useMemo(() => all.filter((a) => !onJobs.has(a.runId)), [all, onJobs]);
-  const plans = useDelegatedWaiting();
+  const handed = useOpenJobs();
+  const plans = handed.filter((j) => jobNeedsPerson(j.status)).map((j) => j.id);
   const total = all.length + plans.length;
   const recent = overview?.recent ?? [];
-  const finished = finishedBy(recent);
+  const finished = finishedBy(recent, new Set(handed.map((j) => j.threadId)));
   const stuck = recent.filter((r) => r.run.status === 'failed').slice(0, 2);
   const newest = recent[0]?.run.id ?? '';
   const [seen, setSeen] = useState(read);
@@ -214,7 +216,8 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                   {finished.map((f) => (
                     <span key={f.botId}>
                       <b>{nameOf(f.botId)}</b> finished <Ref onClick={() => actions.setView({ kind: 'run', runId: f.runId })}>{f.job}</Ref>
-                      {f.more > 0 ? ` and ${f.more} more` : ''}.{' '}
+                      {f.more > 0 ? ` and ${f.more} more` : ''}
+                      {f.more === 0 && f.job.endsWith('…') ? ' ' : '. '}
                     </span>
                   ))}
                 </p>
@@ -339,7 +342,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                 </span>
                 <span className={p('state')} style={{ color: now.dot === 'waiting' || now.dot === 'stuck' ? 'var(--amber)' : 'var(--t3)' }}>
                   <i style={{ background: DOT[now.dot] }} />
-                  {STATE_WORD[now.dot]}
+                  {now.words === 'Waiting for you' ? now.words : STATE_WORD[now.dot]}
                 </span>
               </button>
             );

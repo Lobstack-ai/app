@@ -128,7 +128,7 @@ export function NewTab({ web, s, agentTabs, go }: { web: Web; s: WebState; agent
           ) : null}
         </div>
         <div className={p('nt2-foot')}>
-          <small className={p('nt2-cred')}>{look.wall ? `${WALLS[look.wp].name} · from Lobstack Looks` : ''}</small>
+          <small className={p('nt2-cred')}>{look.wall ? `${WALLS[look.wp].name} · from Customize` : ''}</small>
           <span className={p('grow')} />
           <button type="button" className={p('nt2-c')} aria-expanded={change} onClick={() => setChange((v) => !v)}>
             <G d="M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4" s={15} />

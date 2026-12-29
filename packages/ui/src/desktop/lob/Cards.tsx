@@ -14,6 +14,7 @@ import { G, p } from '../p.js';
 import { Btn, Link, Pop } from '../parts.js';
 import { answer } from './Approval.js';
 import { AppTile, ConnectApp } from './ConnectApp.js';
+import { ReadingHere } from './ReadingHere.js';
 import { Words } from './Words.js';
 
 /** What sits between messages: a question, an app to connect, work handed over, several agents taking turns. */
@@ -224,6 +225,7 @@ export function JobCard({ jobId, alone = false }: { jobId: Id; /** On Home, wher
         <span className={p('two grow')}>
           <b>{job.title}</b>
           <small className={p(asking || review ? 'amb' : 'muted')}>{say[job.status]}</small>
+          {job.status === 'planning' ? <ReadingHere botId={job.ownerBotId} since={job.createdAt} /> : null}
         </span>
         {away ? (
           <Btn kind="ghost" onClick={open}>

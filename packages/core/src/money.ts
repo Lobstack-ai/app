@@ -1,5 +1,5 @@
 import type { Id, IsoDate } from './domain.js';
-import type { PaymentNetwork } from './payments.js';
+import type { NetworkBalance, PaymentNetwork } from './payments.js';
 
 /**
  * The person's own wallet, and money they move themselves: in, out, and to
@@ -54,6 +54,8 @@ export interface MyMoneyView {
   address: `0x${string}` | null;
   network: PaymentNetwork;
   balances: { usd: string | null; fees: string | null; error?: string };
+  /** The same wallet on every network it can pay on, `network` first. */
+  on: NetworkBalance[];
   /** Every agent's payments are refused while this is on. */
   frozen: boolean;
   /** The newest first; plans that were never sent are left out. */

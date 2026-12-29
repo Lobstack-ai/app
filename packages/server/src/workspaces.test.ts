@@ -20,6 +20,7 @@ import { memoryVault } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { EventBus } from './bus.js';
 import { loadConfig } from './config.js';
+import { onScreen, pinned } from './pinned.js';
 import { WorkspaceRegistry, census, workspaceSlug } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 
@@ -125,6 +126,36 @@ async function rig(dir = tempDir()): Promise<Rig> {
 }
 
 /* ------------------------------------------------------------------ */
+
+/* Going to another workspace while something is still being answered used to write the answer there (#211). */
+describe('a call that takes a while', () => {
+  it('stays in the workspace it was made in', async () => {
+    const h = await rig();
+    const first = h.manager.active();
+    const second = h.manager.create('Desktop work');
+    const bot = first.store.bots.list()[0]!;
+    const thread = first.store.threads.create({ channelId: first.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: '' });
+    const sending = h.call<{ message: { id: string } }>('message.send', { threadId: thread.id, body: 'good morning' });
+    const went = await h.call<{ bootstrap: { workspace: { id: string } } }>('workspace.switch', { workspaceId: second.id });
+    const { message } = await sending;
+    expect(first.store.messages.get(message.id)?.bodyMd).toBe('good morning');
+    expect(h.manager.get(second.id)!.store.messages.get(message.id)).toBeUndefined();
+    /* And the one that did the switching answers with where you are now. */
+    expect(went.bootstrap.workspace.id).toBe(h.manager.active().store.workspace.get().id);
+  });
+
+  it('holds everything the workspace owns, and lets go of it for what every window hears', async () => {
+    const h = await rig();
+    const first = h.manager.active();
+    const here = pinned(h.deps);
+    h.manager.switchTo(h.manager.create('Desktop work').id);
+    expect(here.store).toBe(first.store);
+    expect(here.workspaceDir).toBe(first.dir);
+    expect(here.connectors).toBe(first.connectors);
+    expect(onScreen(here).bus).toBe(h.manager.active().bus);
+    expect(onScreen(h.deps)).toBe(h.deps);
+  });
+});
 
 describe('a new workspace', () => {
   it('the computer kill switch halts every workspace, not just the one on screen', async () => {

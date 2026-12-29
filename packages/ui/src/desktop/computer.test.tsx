@@ -1,3 +1,4 @@
+import { BASE_SEPOLIA, MONAD_TESTNET } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import type { ComputerState } from '@harness/core';
 import { after } from './machine.js';
@@ -30,7 +31,8 @@ describe('money, in words', () => {
     expect(placeName({ who: 'me' }, nameOf)).toBe('your wallet');
     expect(placeName({ who: 'agent', botId: 'b1' }, nameOf)).toBe('Ledger');
     expect(placeName({ who: 'address', address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e' }, nameOf)).toBe('0x1D96…1d3e');
-    expect(moneyText({ kind: 'usd', amount: '12.5' })).toBe('$12.50');
-    expect(moneyText({ kind: 'fees', amount: '0.5' })).toBe('0.5 MON');
+    expect(moneyText({ kind: 'usd', amount: '12.5', network: MONAD_TESTNET.id })).toBe('$12.50');
+    expect(moneyText({ kind: 'fees', amount: '0.5', network: MONAD_TESTNET.id })).toBe('0.5 MON');
+    expect(moneyText({ kind: 'fees', amount: '0.5', network: BASE_SEPOLIA.id })).toBe('0.5 ETH');
   });
 });

@@ -70,7 +70,7 @@ export interface RuntimeRow {
 
 /** The account runtimes' lines and marks. */
 const ACCOUNTS: Record<AccountRuntime, Pick<RuntimeRow, 'line' | 'mark'>> = {
-  lobstack: { line: 'Your Lobstack account — free credit to start', mark: { kind: 'lobstack' } },
+  lobstack: { line: 'Your Lobstack account, on a paid plan', mark: { kind: 'lobstack' } },
   copilot: { line: 'Uses your GitHub Copilot plan', mark: { kind: 'brand', slug: 'githubcopilot' } },
   byok: { line: 'OpenAI, Anthropic, xAI, Gemini or any compatible host', mark: { kind: 'key' } },
 };
@@ -140,6 +140,10 @@ const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkS
   'mistral-vibe': { line: 'Uses your Mistral account', brand: 'mistralai' },
   junie: { line: 'Uses your JetBrains account', brand: 'jetbrains' },
 };
+
+/** An agent program's name by its id: `hermes` is Hermes. */
+export const agentName = (id: string): string => AGENTS[id]?.name ?? NAMES[id] ?? id;
+const NAMES: Record<string, string> = { opencode: 'OpenCode', cursor: 'Cursor', cline: 'Cline', junie: 'Junie', kimi: 'Kimi Code', 'qwen-code': 'Qwen Code', 'codebuddy-code': 'CodeBuddy Code', 'claude-code': 'Claude Code', codex: 'Codex', 'grok-build': 'Grok Build', 'mistral-vibe': 'Mistral Vibe', amp: 'Amp', devin: 'Devin', kiro: 'Kiro', auggie: 'Auggie', qoder: 'Qoder', autohand: 'Autohand Code', stakpak: 'Stakpak' };
 
 /** Two letters for a tile: "Qwen Code" → "QC", "pi" → "PI". */
 export function initials(name: string): string {

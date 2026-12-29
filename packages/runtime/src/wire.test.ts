@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalToolSpec } from '@harness/core';
-import { deniedText, irreversibleWord, localToolOutput } from './wire.js';
+import { deniedText, describeError, irreversibleWord, localToolOutput } from './wire.js';
 
 const tool = (over: Partial<LocalToolSpec>): LocalToolSpec => ({
   name: 'delete_table',
@@ -63,5 +63,12 @@ describe('recall_memory: notes saved from outside content come back as saved not
   it('a recall with nothing unverified is labelled as before', () => {
     const plain = { ok: true, found: [{ id: 'm1', text: 'Deploys go out on Tuesdays' }] };
     expect(localToolOutput('recall_memory', plain)).toBe(`<tool_output source="harness/recall_memory" trust="app">\n${JSON.stringify(plain)}\n</tool_output>`);
+  });
+});
+
+describe('describeError', () => {
+  it('says a model stopped partway, instead of Node’s one word for it', () => {
+    expect(describeError(new TypeError('terminated'))).toBe('The model stopped partway through its answer. Try again.');
+    expect(describeError(new Error('HTTP 500'))).toBe('HTTP 500');
   });
 });

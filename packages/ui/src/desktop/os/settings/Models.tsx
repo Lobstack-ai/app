@@ -23,7 +23,7 @@ const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined,
 const money = (n: number): string => `$${n.toFixed(n % 1 === 0 && n >= 1 ? 0 : 2)}`;
 
 /** Programs that are a plan's own way in, so they are that plan's row. */
-const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'mistral-vibe']);
+const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'grok-build', 'mistral-vibe']);
 
 export function ModelsPage(): JSX.Element {
   const v = useModels();
@@ -318,8 +318,10 @@ function Programs(): JSX.Element | null {
     </>
   );
 }
-function Program({ row }: { row: RuntimeRow }): JSX.Element {
+export function Program({ row }: { row: RuntimeRow }): JSX.Element {
   const actions = useActions();
+  const state = useAppState();
+  const [making, setMaking] = useState(false);
   const [busy, setBusy] = useState<RuntimeSetupAction | null>(null);
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -332,6 +334,21 @@ function Program({ row }: { row: RuntimeRow }): JSX.Element {
     setSaid(r.message);
   };
   const missing = row.status === 'not_installed';
+  /* Ready is no use until an agent runs on it, so this is where one is made. */
+  const mine = state.bots.find((b) => !b.archived && b.runtime === row.id);
+  const make = async (): Promise<void> => {
+    setMaking(false);
+    const bot = await actions.createBot({ name: row.name, role: `Works through ${row.name}`, systemPrompt: '' }, { open: false });
+    if (!bot) return;
+    try {
+      await actions.transport.request('bot.update', { botId: bot.id, patch: { runtime: row.id } });
+      await actions.openBot(bot.id);
+    } catch (err) {
+      /* Without its program it would be an ordinary agent wearing the program's name. */
+      await actions.ask('bot.archive', { botId: bot.id });
+      setSaid(err instanceof Error ? err.message : String(err));
+    }
+  };
   const brand = row.mark.kind === 'brand' && hasBrand(row.mark.slug) ? row.mark.slug : null;
   return (
     <div className={p('sc-row static')}>
@@ -358,6 +375,16 @@ function Program({ row }: { row: RuntimeRow }): JSX.Element {
           {words.button === 'Log in' ? 'Log In' : 'Set Up'}
         </Btn>
       )}
+      {missing || row.status === 'needs_sign_in' || row.status === 'error' ? null : mine ? (
+        <Btn onClick={() => void actions.openBot(mine.id)}>Open {mine.name}</Btn>
+      ) : (
+        <Btn onClick={() => setMaking(true)}>Make an Agent</Btn>
+      )}
+      {making ? (
+        <Sure title={`Make an agent on ${row.name}?`} yes="Make It" onClose={() => setMaking(false)} onYes={() => void make()}>
+          {row.preview && words.about ? words.about : `It works through ${row.name}, on your own account there. What changes something still asks you here`}
+        </Sure>
+      ) : null}
       {asking ? (
         <Sure title={`Install ${row.name}?`} yes="Install" onClose={() => setAsking(false)} onYes={() => void act('install')}>
           About {row.installSizeMb} MB from {words.from}. {words.account}

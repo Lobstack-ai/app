@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { explorerTx, type ChainPayment, type PaymentNetwork } from '@harness/core';
+import { explorerTx, networkOf, networkWord, type ChainPayment } from '@harness/core';
 import { BotSigil } from '../../../components/Sigil.js';
 import { formatCents, formatRelative } from '../../../lib/format.js';
 import { openUrl } from '../../../lib/openUrl.js';
@@ -15,7 +15,7 @@ export const saidYes = (x: Pick<ChainPayment, 'status' | 'plan'>): 'you' | 'rule
 const short = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
 /** One payment, in a sentence: what happened to it, and why. */
-export function paidSays(x: Paid, who: string, net: PaymentNetwork): string {
+export function paidSays(x: Paid, who: string): string {
   const why = x.verification ?? x.plan.verdict.why;
   switch (x.status) {
     case 'planned':
@@ -25,7 +25,7 @@ export function paidSays(x: Paid, who: string, net: PaymentNetwork): string {
     case 'sent':
       return `It left ${who}’s wallet and counts toward today’s budget. ${x.host ?? 'The network'} hasn’t confirmed it yet`;
     case 'verified':
-      return `Paid from ${who}’s wallet, on ${net.name}${x.unattended ? '. It was a scheduled job' : ''}`;
+      return `Paid from ${who}’s wallet, on ${networkWord(networkOf(x.network))}${x.unattended ? '. It was a scheduled job' : ''}`;
     case 'mismatch':
       return `What the network shows isn’t what was asked for${why ? `. ${why}` : ''}`;
     case 'failed':
@@ -35,7 +35,7 @@ export function paidSays(x: Paid, who: string, net: PaymentNetwork): string {
   }
 }
 
-export function PaidRow({ x, who, net, mine = false }: { x: Paid; who: string; net: PaymentNetwork; /** On the agent's own page, its name is above already. */ mine?: boolean }): JSX.Element {
+export function PaidRow({ x, who, mine = false }: { x: Paid; who: string; /** On the agent's own page, its name is above already. */ mine?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const yes = saidYes(x);
   return (
@@ -57,8 +57,8 @@ export function PaidRow({ x, who, net, mine = false }: { x: Paid; who: string; n
       </button>
       {open ? (
         <div className={p('wl-d')}>
-          <span>{paidSays(x, who, net)}</span>
-          {x.txHash ? <Btn onClick={() => void openUrl(explorerTx(net, x.txHash!))}>See It on the Chain</Btn> : null}
+          <span>{paidSays(x, who)}</span>
+          {x.txHash ? <Btn onClick={() => void openUrl(explorerTx(networkOf(x.network), x.txHash!))}>See It on the Chain</Btn> : null}
         </div>
       ) : null}
     </div>

@@ -6,6 +6,7 @@ import { liveSteps } from '../../lib/stepsFold.js';
 import { calendarAt } from '../agenda.js';
 import { filesAt } from '../filesAt.js';
 import { G, p } from '../p.js';
+import { ReadingHere } from './ReadingHere.js';
 import { clockOf, took, whatRead, type ReadThing } from './whatRead.js';
 
 /** What an agent does while it works: a live clock, each step as it happens, and the things it read. */
@@ -115,6 +116,7 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
           </button>
         ) : null}
       </div>
+      {live && list.length === 0 && run.botId ? <ReadingHere botId={run.botId} since={run.startedAt} /> : null}
       <div className={p('th-f')}>
         <ol className={p('th-l')} aria-live={live ? 'polite' : undefined}>
           {reasons.length > 0 ? <Reason steps={reasons} /> : null}

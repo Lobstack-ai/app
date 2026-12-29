@@ -320,6 +320,8 @@ export interface AppState {
   thread: Thread | null;
   threadLoading: boolean;
   messageIds: Id[];
+  /** How many messages of the open thread come before `messageIds`, and aren't read yet. */
+  earlier: number;
   runs: Run[];
   threadApprovals: Approval[];
   /**
@@ -450,6 +452,7 @@ const EMPTY: AppState = {
   threadLoading: false,
   focusMessageId: null,
   messageIds: [],
+  earlier: 0,
   runs: [],
   threadApprovals: [],
   liveRuns: {},
@@ -668,6 +671,7 @@ export class Store {
       thread: null,
       threadLoading: false,
       messageIds: [],
+      earlier: 0,
       runs: [],
       threadApprovals: [],
       liveRuns: {},
@@ -817,11 +821,45 @@ export class Store {
       thread: view.thread,
       threadLoading: false,
       messageIds: messages.map((m) => m.id),
+      earlier: view.earlier ?? 0,
       runs: [...runs],
       threadApprovals: [...approvals],
       liveRuns: withRuns(this.#state.liveRuns, runs),
       runDetails,
       view: { kind: 'thread', threadId: view.thread.id },
+    });
+  }
+
+  /** The part of the open thread before what is here (`thread.earlier`). Nothing already here is replaced: it may have moved on since. */
+  addEarlier(view: ThreadView): void {
+    const was = this.#state;
+    if (was.thread?.id !== view.thread.id) return;
+    const here = new Set(was.messageIds);
+    const messages = view.messages.filter((m) => !here.has(m.id));
+    for (const m of messages) this.#messages.set(m.id, m);
+    const under = <T extends { messageId: Id | null }>(held: Map<Id, T[]>, rows: readonly T[]): void => {
+      for (const m of messages) {
+        const its = rows.filter((r) => r.messageId === m.id);
+        if (its.length > 0) held.set(m.id, its);
+      }
+    };
+    under(this.#attachments, view.attachments);
+    under(this.#artifacts, view.artifacts);
+    const runs = view.runs.filter((r) => !was.runs.some((x) => x.id === r.id));
+    const runDetails = { ...was.runDetails };
+    for (const run of runs) {
+      runDetails[run.id] = {
+        run,
+        steps: view.steps.filter((x) => x.runId === run.id).sort((a, b) => a.ordinal - b.ordinal),
+        toolCalls: view.toolCalls.filter((x) => x.runId === run.id),
+      };
+    }
+    this.set({
+      messageIds: [...messages.map((m) => m.id), ...was.messageIds],
+      earlier: view.earlier ?? 0,
+      runs: [...runs, ...was.runs],
+      runDetails,
+      threadApprovals: [...view.approvals.filter((a) => !was.threadApprovals.some((x) => x.id === a.id)), ...was.threadApprovals],
     });
   }
 

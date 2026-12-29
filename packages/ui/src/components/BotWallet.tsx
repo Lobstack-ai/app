@@ -3,6 +3,7 @@ import {
   cleanSpendingRules,
   explorerAddress,
   explorerTx,
+  networkOf,
   fromAtomic,
   normalisePayee,
   type BotWalletView,
@@ -248,7 +249,7 @@ export function WalletPanel({
       ) : (
         <ul className="bw__pays" aria-label="Recent payments">
           {view.payments.slice(0, 8).map((p) => (
-            <PaymentRow key={p.id} payment={p} view={view} />
+            <PaymentRow key={p.id} payment={p} />
           ))}
         </ul>
       )}
@@ -256,10 +257,10 @@ export function WalletPanel({
   );
 }
 
-function PaymentRow({ payment: p, view }: { payment: ChainPayment; view: BotWalletView }): JSX.Element {
+function PaymentRow({ payment: p }: { payment: ChainPayment }): JSX.Element {
   let amount: string;
   try {
-    amount = fromAtomic(BigInt(p.amount), view.network.usdc.decimals);
+    amount = fromAtomic(BigInt(p.amount), networkOf(p.network).usdc.decimals);
   } catch {
     amount = String(p.amountUsd);
   }
@@ -274,7 +275,7 @@ function PaymentRow({ payment: p, view }: { payment: ChainPayment; view: BotWall
       <span className="bw__when">{formatRelative(p.createdAt)}</span>
       {why ? <span className="bw__why">{why}</span> : null}
       {p.txHash ? (
-        <a className="linkish bw__tx" href={explorerTx(view.network, p.txHash)} target="_blank" rel="noreferrer noopener">
+        <a className="linkish bw__tx" href={explorerTx(networkOf(p.network), p.txHash)} target="_blank" rel="noreferrer noopener">
           Transaction {shortAddress(p.txHash)}
           <ArrowOut size={11} />
         </a>

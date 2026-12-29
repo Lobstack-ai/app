@@ -7,6 +7,7 @@
  * without adding concurrency.
  */
 
+import type { PageAsk, ThreadPage } from './threadPage.js';
 import type { ComputerHolds,
   DataHolds, DataLeftovers } from '@harness/core';
 import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
@@ -1443,6 +1444,8 @@ export interface Store {
   /** Run history per routine and trigger, for the canvas. See repos/automationRuns.ts. */
   readonly automationRuns: AutomationRunRepo;
   readonly artifacts: ArtifactRepo;
+  /** A conversation, a piece at a time (threadPage.ts). */
+  threadPage(threadId: Id, ask: PageAsk): ThreadPage;
   readonly tables: TableRepo;
   /** Memory items for this workspace's bots, knowledge and threads. See repos/memory.ts. */
   readonly memory: MemoryRepo;

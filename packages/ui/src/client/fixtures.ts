@@ -132,6 +132,7 @@ import {
   type Improvement,
   type EvidenceLink,
   type ComputerAction,
+  BASE_SEPOLIA,
   MONAD_TESTNET,
   cleanSpendingRules,
   spentSoFar,
@@ -3793,6 +3794,8 @@ export class FixtureTransport implements Transport {
           return threads.filter((t) => t.channelId === p['channelId']);
         case 'thread.get':
           return this.#threadView(String(p['threadId']));
+        case 'thread.earlier':
+          return { ...this.#threadView(String(p['threadId'])), messages: [], runs: [], steps: [], toolCalls: [], approvals: [], artifacts: [], attachments: [], earlier: 0 };
         case 'thread.create': {
           const thread = this.#createThread(String(p['channelId']), String(p['botId']));
           demoSpaceThread(thread.id, thread.botId, p['spaceId'] as string | undefined);
@@ -7392,6 +7395,12 @@ function walletView(botId: string): BotWalletView {
     enabled: workspace.labsPayments === true,
     wallet,
     network: MONAD_TESTNET,
+    on: wallet
+      ? [
+          { network: MONAD_TESTNET, ...(botId === 'bot_ledger' ? { native: '0.4812', usdc: '4.9' } : { native: '0', usdc: '0' }) },
+          { network: BASE_SEPOLIA, native: '0', usdc: botId === 'bot_ledger' ? '2.5' : '0' },
+        ]
+      : [],
     balances: wallet
       ? botId === 'bot_ledger'
         ? { native: '0.4812', usdc: '4.9' }

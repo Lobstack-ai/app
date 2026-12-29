@@ -618,6 +618,8 @@ export interface ThreadView {
    * the image on it has not.
    */
   attachments: Attachment[];
+  /** How many messages come before these. A daemon from before 0.13 sends all of them, and not this. */
+  earlier?: number;
 }
 
 /** One bot that a message actually got moving, and the bubble it will fill. */
@@ -765,7 +767,10 @@ export interface MethodParams {
   'channel.setDigest': { channelId: Id; on: boolean; timezone?: string };
 
   'thread.list': { channelId: Id };
-  'thread.get': { threadId: Id };
+  /** The newest part of a conversation. `reach`: go back at least as far as this message. */
+  'thread.get': { threadId: Id; reach?: Id };
+  /** The part before this message. */
+  'thread.earlier': { threadId: Id; before: Id };
   /** `spaceId`: the workspace it is started in, which it stays with (space.ts). */
   'thread.create': { channelId: Id; botId: Id; title?: string; spaceId?: Id };
   'thread.archive': { threadId: Id };
@@ -1501,7 +1506,8 @@ export interface MethodParams {
   /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
   'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
-  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
+  /** `network`: which one it moves on. Absent: the wallet's own. */
+  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string; network?: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
   'money.send': { id: Id; pin?: string };
   /** People and services the person said yes to paying (core money.ts ApprovedPayee). */
@@ -2266,6 +2272,7 @@ export interface MethodResults {
 
   'thread.list': Thread[];
   'thread.get': ThreadView;
+  'thread.earlier': ThreadView;
   'thread.create': Thread;
   'thread.archive': { ok: true };
   'thread.dismissSkillHint': Thread;

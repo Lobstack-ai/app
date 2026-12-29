@@ -17,6 +17,7 @@ import { G, p } from '../p.js';
 import { Btn, Grow, Pop, type MenuRow } from '../parts.js';
 import { Compose, PickFiles, type ComposeHandle } from './Compose.js';
 import { Conversations } from './Conversations.js';
+import { useEarlier } from '../../lib/earlier.js';
 import { Hello, HelloTeam, Intro } from './Intro.js';
 import { rowsFor, Turn } from './Message.js';
 import { FormSheet } from './Over.js';
@@ -44,7 +45,7 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
   const chat = useRef<HTMLDivElement>(null);
   const box = useRef<ComposeHandle>(null);
   const follow = useRef<BottomFollow | null>(null);
-  const seen = useRef<{ thread: Id | null; count: number }>({ thread: null, count: 0 });
+  const seen = useRef<{ thread: Id | null; last: Id | undefined }>({ thread: null, last: undefined });
   const threadId = thread?.id ?? null;
   const name = team ? displayChannelName(team.name) : (bot?.name ?? 'Agent');
 
@@ -89,8 +90,8 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
   useEffect(() => {
     const ids = state.messageIds;
     const was = seen.current;
-    seen.current = { thread: threadId, count: ids.length };
-    if (was.thread !== threadId || ids.length <= was.count || state.focusMessageId) return;
+    seen.current = { thread: threadId, last: ids.at(-1) };
+    if (was.thread !== threadId || ids.length === 0 || ids.at(-1) === was.last || state.focusMessageId) return;
     if (actions.store.getMessage(ids.at(-1)!)?.authorKind === 'human' || actions.store.getMessage(ids.at(-2) ?? '')?.authorKind === 'human') follow.current?.pin();
     else follow.current?.arrived();
   }, [state.messageIds, threadId, state.focusMessageId, actions]);
@@ -114,6 +115,10 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
     return by;
   }, [state.threadApprovals]);
   const ids = state.messageIds.filter((id) => !actions.store.getMessage(id)?.partOf);
+  const older = useEarlier(chat, state.messageIds[0], () => {
+    follow.current?.release();
+    return actions.loadEarlier();
+  });
 
   const copy = useCallback(
     (text: string, said = 'Copied') =>
@@ -127,17 +132,23 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
     getSelection()?.addRange(r);
   };
   const whole = (): string =>
-    ids
+    actions.store
+      .getSnapshot()
+      .messageIds.filter((id) => !actions.store.getMessage(id)?.partOf)
       .map((id) => actions.store.getMessage(id))
       .flatMap((m) => (m && m.authorKind !== 'system' && m.bodyMd.trim() ? [`${m.authorKind === 'human' ? 'You' : (botById(state, m.authorId)?.name ?? 'Agent')}: ${m.bodyMd.trim()}`] : []))
       .join('\n\n');
+  const copyWhole = async (): Promise<void> => {
+    while (actions.store.getSnapshot().earlier > 0) if (!(await actions.loadEarlier())) return actions.store.toast('warn', 'The older part couldn’t be read, so nothing was copied. Try again');
+    copy(whole(), 'The whole chat is copied');
+  };
   const at = menu?.id ? actions.store.getMessage(menu.id) : undefined;
   const more = at ? rowsFor(state, actions, at) : [];
   const menuRows: MenuRow[] = menu
     ? [
         { label: 'Copy', note: 'Ctrl C', disabled: !menu.text, run: () => copy(menu.text) },
         { label: 'Copy This Message', disabled: !at?.bodyMd.trim(), run: () => copy(at?.bodyMd.trim() ?? '') },
-        { label: 'Copy the Whole Chat', run: () => copy(whole(), 'The whole chat is copied') },
+        { label: 'Copy the Whole Chat', run: () => void copyWhole() },
         { label: 'Select All', note: 'Ctrl A', run: selectAll },
         null,
         {
@@ -225,7 +236,11 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
         }}
       >
         {state.threadLoading && ids.length === 0 ? <Reading /> : null}
-        {intro && bot ? <Intro record={intro} bot={bot} /> : empty ? team ? <HelloTeam name={name} members={members} purpose={team.purpose?.trim() || null} /> : bot ? <Hello bot={bot} /> : null : null}
+        {state.earlier > 0 ? (
+          <Btn kind="ghost" className="lob-older" aria-busy={older.busy} disabled={older.busy} onClick={older.show}>
+            {older.busy ? 'Reading…' : 'Show Earlier Messages'}
+          </Btn>
+        ) : intro && bot ? <Intro record={intro} bot={bot} /> : empty ? team ? <HelloTeam name={name} members={members} purpose={team.purpose?.trim() || null} /> : bot ? <Hello bot={bot} /> : null : null}
         {ids.map((id) => {
           const run = runs.get(id);
           return <Turn key={id} id={id} run={run} detail={run ? state.runDetails[run.id] : undefined} approvals={(run && asks.get(run.id)) || NONE} />;

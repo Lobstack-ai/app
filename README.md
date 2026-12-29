@@ -149,7 +149,7 @@ off, or make a new one, and it stops at once. How it's kept safe is in
 </div>
 
 Files, Browser, Mail, Calendar, Lobstack Code, Terminal, Wallet, Work, Store and Settings are built in.
-Your own mail, calendar and browser stay yours: agents can't see them. The money in Wallet is test
+Agents can't open your mail or calendar until you let one, and never your browser. The money in Wallet is test
 money for now.
 
 <br>
@@ -165,11 +165,11 @@ money for now.
 
 Each agent has a preset, plus its own rules on top:
 
-| In the app | What waits |
+| It asks about | What waits |
 | --- | --- |
-| **Ask before it changes anything** *(default)* | Anything that writes, runs, sends or spends. Reads go through. |
-| Ask about everything | Every call, reads included. |
-| Never ask | Nothing — for a narrow agent on a schedule. Money and publishing still ask. |
+| **Changes** *(default)* | Anything that writes, runs, sends or spends. Reads go through. |
+| Everything | Every call, reads included. |
+| Only What Must Ask | Only what always asks: deleting, sending as you, paying someone new, and anything that can't be undone. |
 
 - **Read-only is never guessed from a tool's name.** It comes from the flag the tool itself declares.
 - **Approving a command approves that command.** Allowing `git status` is not allowing `git push`.
@@ -237,14 +237,14 @@ Then try the approval model in four messages to the **Research** agent:
 <br>
 
 - **Start from the job.** A new workspace asks *What do you want help with?* and gives you a ready agent with a first task waiting.
-- **Work in your repos.** Read and change files and run commands; a **Changes** chip shows the diff with **Commit**, **Push** and **Open pull request**.
+- **Work in your repos.** Read and change files and run commands; **Lobstack Code** shows each change, runs and debugs your program, and commits, pushes and opens pull requests.
 - **Web access built in.** Search, read pages and drive the browser already on your machine. Reading never asks; clicking and typing do.
 - **Teams.** Name two agents in one message and they take turns, handing each other their results.
-- **Schedules and events.** Turn a finished thread into a schedule, or start one from a webhook, a folder, a table or a page that changes.
-- **Memory you can see.** Settings › Memory lists everything your agents remember. After work, an agent suggests what to remember; nothing changes until you press **Keep**.
+- **Automations.** Turn a finished conversation into one that runs at a time, or when something happens: a webhook, a file in a folder, a new row, a page that changes.
+- **Memory you can see.** Settings › Privacy and Security › What Agents Remember lists everything your agents remember. After work, an agent suggests what to remember; nothing changes until you press **Keep**.
 - **Spend you can trust.** Every run is marked *metered*, *estimated* or *unpriced* — never a fake $0.00. Under every reply: which model answered and why.
 - **Approve from your phone.** Pair a phone once and waiting approvals reach it.
-- **Your devices.** Settings › Devices lists the computers on your account, to rename or log out.
+- **Your devices.** Settings › Bluetooth and Devices › Devices lists the computers on your account, to rename or log out.
 - **Push to talk.** Transcription runs on your machine; audio doesn't leave it.
 - **Always on.** Run the same daemon in a container with `docker compose up -d`, and schedules fire with your laptop closed.
 
@@ -267,7 +267,7 @@ references, never a secret), Telegram and Discord bots, and more.
 
 **On this computer:** a folder you choose, Figma desktop, Azure. **Any MCP server** as a custom tool.
 
-Connectors that move money or publish ask a person for every change, even on *Never ask*.
+Connectors that move money or publish ask a person for every change, on every setting.
 The full list, and what's coming next, is in [the guide](docs/GUIDE.md#connectors).
 
 </details>

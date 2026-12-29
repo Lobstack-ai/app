@@ -170,6 +170,11 @@
   white-space: pre-wrap;
 }
 
+.p-btn.lob-older {
+  align-self: center;
+  flex: none;
+  margin: 0 auto;
+}
 .lob-new {
   position: relative;
   z-index: 2;

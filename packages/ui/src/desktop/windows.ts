@@ -51,6 +51,8 @@ export interface Win {
   /** Where it goes back to when it is neither snapped nor filling the screen. */
   rect: Rect;
   snap: Snap | null;
+  /** The screen it was put on, so a smaller one can still show all of it. */
+  on?: Area;
   min: boolean;
   space: string;
   /** Higher is nearer. */
@@ -134,9 +136,22 @@ export function fitRect(r: Rect, area: Area): Rect {
   return { w, h, x: clamp(r.x, KEEP - w, area.w - KEEP), y: clamp(r.y, 0, area.h - DOCK_ROOM - 40) };
 }
 
+/**
+ * A window that was all on the screen stays all on it when the screen gets
+ * smaller. Its own place is kept, so it goes back when the screen does. One
+ * the person hung over an edge is left hanging.
+ */
+function drawnIn(r: Rect, on: Area, area: Area): Rect | null {
+  const smaller = area.w < on.w || area.h < on.h;
+  if (!smaller || r.x < 0 || r.y < 0 || r.x + r.w > on.w || r.y + r.h > on.h) return null;
+  const w = Math.min(r.w, area.w - GAP * 2);
+  const h = Math.min(r.h, area.h - DOCK_ROOM - GAP);
+  return { w, h, x: clamp(r.x, GAP, area.w - w - GAP), y: clamp(r.y, GAP, area.h - DOCK_ROOM - h) };
+}
+
 /** Where a window is drawn: its snapped place, or its own rect. */
-export function frameOf(win: Pick<Win, 'rect' | 'snap'>, area: Area): Rect {
-  if (!win.snap) return fitRect(win.rect, area);
+export function frameOf(win: Pick<Win, 'rect' | 'snap' | 'on'>, area: Area): Rect {
+  if (!win.snap) return (win.on && drawnIn(win.rect, win.on, area)) ?? fitRect(win.rect, area);
   const [x, y, w, h] = ZONES[win.snap];
   const W = area.w - GAP * 2;
   const H = area.h - DOCK_ROOM - GAP;
@@ -175,7 +190,7 @@ export function openApp(desk: Desk, app: AppId, area: Area): Desk {
     return patch(desk, app, { min: false, z: topZ(desk) + 1 });
   }
   const rect = fitRect(firstPlace(app, area), area);
-  return { ...desk, wins: [...desk.wins, { app, rect, snap: null, min: false, space: desk.active, z: topZ(desk) + 1 }] };
+  return { ...desk, wins: [...desk.wins, { app, rect, on: area, snap: null, min: false, space: desk.active, z: topZ(desk) + 1 }] };
 }
 
 export const closeApp = (desk: Desk, app: AppId): Desk => ({ ...desk, wins: desk.wins.filter((w) => w.app !== app || w.space !== desk.active) });
@@ -200,7 +215,7 @@ export function pressDock(desk: Desk, app: AppId, area: Area): Desk {
 
 /** Put a window at a new place. Moving a snapped window lets it go. */
 export const placeApp = (desk: Desk, app: AppId, rect: Rect, area: Area): Desk =>
-  patch(desk, app, { rect: fitRect(rect, area), snap: null });
+  patch(desk, app, { rect: fitRect(rect, area), on: area, snap: null });
 
 export const snapApp = (desk: Desk, app: AppId, snap: Snap | null): Desk => patch(desk, app, { snap, min: false });
 
@@ -340,6 +355,7 @@ export function readDesk(raw: string | null): Desk {
         num(w.rect?.y) &&
         num(w.rect?.w) &&
         num(w.rect?.h) &&
+        (w.on === undefined || (num(w.on?.w) && num(w.on?.h))) &&
         (w.snap === null || SNAPS.includes(w.snap)) &&
         typeof w.min === 'boolean';
       if (ok) seen.add(key);

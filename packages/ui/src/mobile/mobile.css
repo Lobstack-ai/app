@@ -262,6 +262,10 @@
   overflow-wrap: anywhere;
 }
 
+.mob .m-pill.mob-older {
+  align-self: center;
+  margin: 0 auto;
+}
 .mob .mob-newer {
   position: absolute;
   left: 0;

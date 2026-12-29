@@ -20,6 +20,7 @@ import {
   type SpendSummary,
 } from '@harness/core';
 import { applyPragmas, ensureMemoryColumns, copyBefore, migrate, MEMORY_DDL } from './schema.js';
+import { makeThreadPage } from './threadPage.js';
 import { makeApprovalRepo } from './repos/approvals.js';
 import { makeArtifactRepo } from './repos/artifacts.js';
 import { makeTableRepo } from './repos/tables.js';
@@ -151,13 +152,24 @@ function countCalls<T extends object>(repoName: string, repo: T): T {
  * Items only (scope `user`), never part of a shared workspace's sync, and kept
  * on this computer.
  */
-export function openUserMemory(file: string): MemoryRepo & { close(): void } {
+/** A database, made ready. One that can't be is closed again: left open, Windows keeps the file locked, and nobody can repair or replace it. */
+function opened<T>(file: string, ready: (db: Database.Database) => T): T {
   const db = new Database(file);
-  applyPragmas(db);
-  db.exec(MEMORY_DDL);
-  ensureMemoryColumns(db);
-  const repo = countCalls('userMemory', makeMemoryRepo(db));
-  return Object.assign(repo, { close: () => db.close() });
+  try {
+    return ready(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+}
+
+export function openUserMemory(file: string): MemoryRepo & { close(): void } {
+  return opened(file, (db) => {
+    applyPragmas(db);
+    db.exec(MEMORY_DDL);
+    ensureMemoryColumns(db);
+    return Object.assign(countCalls('userMemory', makeMemoryRepo(db)), { close: () => void db.close() });
+  });
 }
 
 /** Account sync's handles, kept off `Store` so only code that asks by name (the engine) reaches them. */
@@ -183,12 +195,16 @@ function rehome(db: Database.Database, { from, to }: { from: string; to: string 
 }
 
 export function openStore(opts: OpenStoreOptions): Store {
-  const db = new Database(opts.file);
-  applyPragmas(db);
-  copyBefore(db, opts.file);
-  const applied = migrate(db);
-  if (opts.moved) rehome(db, opts.moved);
-
+  return opened(opts.file, (db) => {
+    applyPragmas(db);
+    copyBefore(db, opts.file);
+    const applied = migrate(db);
+    if (opts.moved) rehome(db, opts.moved);
+    return storeOver(db, opts, applied);
+  });
+}
+/** Everything a store does, over a database that is ready. `applied`: the migrations that ran just now. */
+function storeOver(db: Database.Database, opts: OpenStoreOptions, applied: readonly number[]): Store {
   const workspaceId = ensureWorkspace(db, opts.workspaceName ?? 'Workspace');
 
   const workspace = makeWorkspaceRepo(db, workspaceId);
@@ -401,6 +417,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     workflowRuns,
     automationRuns,
     artifacts,
+    threadPage: makeThreadPage(db),
     tables,
     memory,
     history,

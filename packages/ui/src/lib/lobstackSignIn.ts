@@ -27,12 +27,11 @@ export type SignInPhase =
 export const IDLE: SignInPhase = { kind: 'idle' };
 
 /**
- * The one line under the button (pricing v2). Only what the contract
- * guarantees: a new account's credit can be withheld past a daily cap, so this
- * is the plan's rule, not a promise to this account. "Free forever" is the
- * person's own key or Copilot, which never touch the Gateway.
+ * The one line under the button. New accounts no longer start with credit
+ * (2026-12-28), so it says what is free: the person's own plan, key or
+ * computer. Lobstack's own models need a paid plan.
  */
-export const WELCOME_LINE = '$5 to start. Then free forever with your own key or GitHub Copilot.';
+export const WELCOME_LINE = 'LobstackOS is free. Use a plan you already have, your own key, or a model on this computer. Lobstack’s own models come with a paid plan.';
 
 export function waitingFor(started: SignInStarted): SignInPhase {
   return { kind: 'waiting', claimId: started.claimId, url: started.url, code: started.code, expiresAt: started.expiresAt };

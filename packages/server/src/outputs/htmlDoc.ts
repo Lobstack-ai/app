@@ -1,4 +1,4 @@
-import { chartSvg, parseInline, parseMarkdown, safeHref, type MdAlign, type MdBlock, type MdSpan } from '@harness/core';
+import { chartSvg, parseInline, parseMarkdown, readable, safeHref, type MdAlign, type MdBlock, type MdSpan } from '@harness/core';
 import { fontFaceCss } from './fonts.js';
 import { escapeHtml, type ImageLookup } from './design.js';
 
@@ -60,7 +60,7 @@ function alignAttr(a: MdAlign): string {
 
 function image(alt: string, src: string, images?: ImageLookup): string {
   if (/^attachment:/i.test(src) && images) {
-    const img = images(decodeURIComponent(src.replace(/^attachment:/i, '')));
+    const img = images(readable(src.replace(/^attachment:/i, '')));
     if (img && /^image\//.test(img.mediaType)) {
       return `<figure class="img"><img src="data:${img.mediaType};base64,${img.data.toString('base64')}" alt="${escapeHtml(alt)}">${alt ? `<figcaption>${escapeHtml(alt)}</figcaption>` : ''}</figure>`;
     }

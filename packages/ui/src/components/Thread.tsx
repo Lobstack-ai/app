@@ -11,6 +11,7 @@ import { RunCard } from './RunCard.js';
 import { ChannelTeamBar } from './ChannelTeam.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro, BotStarters } from './Readiness.js';
+import { useEarlier } from '../lib/earlier.js';
 import { ChatIntro } from './ChatIntro.js';
 import { useIntro } from '../lib/chatIntro.js';
 import { Bookmark, Bot, Branch, Folder, Spark } from './Icon.js';
@@ -231,19 +232,24 @@ export function ThreadView(): JSX.Element {
    */
   const follow = useRef<BottomFollow | null>(null);
   const [unseen, setUnseen] = useState(false);
-  const seen = useRef<{ thread: string | null; count: number }>({ thread: null, count: 0 });
+  const seen = useRef<{ thread: string | null; last: string | undefined }>({ thread: null, last: undefined });
   useEffect(() => {
     const ids = state.messageIds;
     const was = seen.current;
-    seen.current = { thread: thread?.id ?? null, count: ids.length };
+    seen.current = { thread: thread?.id ?? null, last: ids.at(-1) };
     const f = follow.current;
-    if (!f || was.thread !== (thread?.id ?? null) || ids.length <= was.count) return;
+    if (!f || was.thread !== (thread?.id ?? null) || ids.length === 0 || ids.at(-1) === was.last) return;
     // A message asked for by a search or a link wins over "newest at the bottom".
     if (state.focusMessageId) return;
     const newest = actions.store.getMessage(ids[ids.length - 1]!);
     if (newest?.authorKind === 'human') f.pin();
     else f.arrived();
   }, [state.messageIds, thread?.id, state.focusMessageId, actions]);
+
+  const older = useEarlier(scroller, state.messageIds[0], () => {
+    follow.current?.release();
+    return actions.loadEarlier();
+  });
 
   /* Bring the asked-for message into view once it is on the page, mark it for
      a moment so the eye finds it, then let go of the request. */
@@ -526,7 +532,11 @@ export function ThreadView(): JSX.Element {
         <div className="thread-list" ref={list}>
           {/* The intro is drawn here and stored nowhere the model reads: it is
               not one of `state.messageIds`, and never a message row. */}
-          {intro && bot ? <ChatIntro record={intro} bot={bot} /> : fresh ? <BotIntro bot={bot} /> : null}
+          {state.earlier > 0 ? (
+            <button type="button" className="linkish thread-older" aria-busy={older.busy} disabled={older.busy} onClick={older.show}>
+              {older.busy ? 'Reading…' : 'Show Earlier Messages'}
+            </button>
+          ) : intro && bot ? <ChatIntro record={intro} bot={bot} /> : fresh ? <BotIntro bot={bot} /> : null}
           {state.messageIds.map((id) => {
             /* A teammate's part of an answer is shown folded under that answer (TeamParts), not in the flow. */
             if (actions.store.getMessage(id)?.partOf) return null;

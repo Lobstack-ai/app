@@ -1,3 +1,4 @@
+import { useEarlier } from '../lib/earlier.js';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { parseHistoryLink, type Approval, type Bot, type Id, type Run } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useMessage, type Actions } from '../state/app.js';
@@ -84,6 +85,10 @@ export function ChatView({ threadId }: { threadId: Id }): JSX.Element {
       follow.current = null;
     };
   }, [actions, thread?.id, threadId]);
+  const older = useEarlier(scroller, ids[0], () => {
+    follow.current?.release();
+    return actions.loadEarlier();
+  });
   const newest = ids.at(-1);
   useEffect(() => {
     if (newest && actions.store.getMessage(newest)?.authorKind === 'human') follow.current?.pin();
@@ -117,7 +122,11 @@ export function ChatView({ threadId }: { threadId: Id }): JSX.Element {
       <div className={m('msgs')} ref={scroller} aria-live="polite" aria-busy={!thread}>
         <div className="mob-msgs" ref={list}>
           {!thread ? <div className={m('day')}>Opening…</div> : null}
-          {bot && thread ? extras.intro?.(bot, thread.id) : null}
+          {thread && state.earlier > 0 ? (
+            <button type="button" className={`${m('pill')} mob-older`} aria-busy={older.busy} disabled={older.busy} onClick={older.show}>
+              {older.busy ? 'Reading…' : 'Show Earlier Messages'}
+            </button>
+          ) : bot && thread ? extras.intro?.(bot, thread.id) : null}
           {ids.map((id, i) => (
             <Fragment key={id}>
               <Day id={id} before={i > 0 ? ids[i - 1] : undefined} />

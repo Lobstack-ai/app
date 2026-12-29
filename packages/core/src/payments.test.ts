@@ -39,9 +39,9 @@ describe('amounts', () => {
 });
 
 describe('networks', () => {
-  it('is Monad testnet only until mainnet is switched on', () => {
+  it('is test money only, on Monad and Base, until mainnet is switched on', () => {
     expect(PAYMENTS_MAINNET).toBe(false);
-    expect(PAYMENT_NETWORKS.map((n) => n.id)).toEqual(['eip155:10143']);
+    expect(PAYMENT_NETWORKS.map((n) => n.id)).toEqual(['eip155:10143', 'eip155:84532']);
   });
 });
 

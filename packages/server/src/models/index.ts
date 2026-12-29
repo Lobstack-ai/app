@@ -46,6 +46,8 @@ export interface ModelsDeps {
   agentEnv: NodeJS.ProcessEnv;
   setup: (runtime: string) => Promise<{ ok: boolean; message: string }>;
   hereOnly: () => boolean;
+  /** A model that is downloading to this computer now. */
+  coming?: () => Promise<{ name: string; percent: number } | null>;
   emit: { changed: () => void; step: (p: PlanProgress) => void };
 }
 
@@ -141,6 +143,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
       backends: () => d.localModels.backends(),
       runOn: (backend) => d.localModels.runOn(backend as LlamaBackend | null),
       ollama: async () => (await detectOllama()).models,
+      ...(d.coming ? { coming: d.coming } : {}),
     },
     emit: d.emit,
   });

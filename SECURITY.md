@@ -11,7 +11,7 @@ What to include:
 
 - what an attacker can do, and what they need first (a token, a file on disk,
   a page the person visits, a message to an agent);
-- the steps to reproduce it, and the version (Settings › About, or
+- the steps to reproduce it, and the version (Settings › LobstackOS Update, or
   `tauri.conf.json`);
 - your operating system, and whether it's the desktop app, `pnpm dev` or the
   container.

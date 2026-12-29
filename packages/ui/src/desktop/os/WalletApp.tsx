@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { explorerTx, type ApprovedPayee, type BotWalletView, type MoneyMove, type MyMoneyView } from '@harness/core';
+import { dollarsIn, explorerTx, networkOf, networkWord, type ApprovedPayee, type BotWalletView, type MoneyMove, type MyMoneyView, type NetworkBalance } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { formatCents, formatRelative } from '../../lib/format.js';
@@ -23,10 +23,13 @@ const WALLET = 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 
 
 const PEOPLE = 'M9 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20a6 6 0 0 1 12 0M16 8l2 2 4-4';
 
-/** Money in a balance string from the chain; nothing when it could not be read. */
-export const usdOf = (v: BotWalletView): number | null => {
-  const n = v.balances.usdc === null ? Number.NaN : Number(v.balances.usdc.replace(/,/g, ''));
-  return v.balances.error || !Number.isFinite(n) ? null : n;
+/** The dollars in an agent's wallet, wherever they are; nothing when none of it could be read. */
+export const usdOf = (v: BotWalletView): number | null => dollarsIn(v.on);
+
+/** Where the money is, when it is in more than one place. */
+const spread = (all: readonly NetworkBalance[]): string => {
+  const some = all.filter((b) => Number(b.usdc ?? 0) > 0);
+  return some.length < 2 ? '' : `${some.map((b) => `${formatCents(Number(b.usdc))} on ${networkWord(b.network)}`).join(', ')}. `;
 };
 
 export function WalletApp({ front }: { front: boolean }): JSX.Element {
@@ -99,10 +102,11 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
     agents: withMoney.map((w) => ({ botId: w.botId, name: nameOf(w.botId), address: w.wallet!.address })),
   };
   const own = mine?.address ? mine : null;
-  const inMine = own && own.balances.usd !== null ? Number(own.balances.usd) : null;
+  const inMine = own ? dollarsIn(own.on) : null;
+  const unreadMine = own?.on.find((b) => b.error);
 
-  const net = mine?.network ?? withMoney[0]?.network;
   const moved = (m: MoneyMove): JSX.Element => {
+    const net = networkOf(m.network);
     const open = openMove === m.id;
     return (
       <div key={m.id} className={p('wl-a', open && 'open')}>
@@ -125,14 +129,14 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
         </button>
         {open ? (
           <div className={p('wl-d')}>
-            <span>{m.note ?? (m.status === 'done' ? `${m.to.who === 'me' ? 'Arrived in your wallet' : 'It arrived'}${net ? `, on ${net.name}` : ''}` : 'It has left. The network hasn’t confirmed it yet')}</span>
-            {m.txHash && net ? <Btn onClick={() => void openUrl(explorerTx(net, m.txHash!))}>See It on the Chain</Btn> : null}
+            <span>{m.note ?? (m.status === 'done' ? `${m.to.who === 'me' ? 'Arrived in your wallet' : 'It arrived'}, on ${networkWord(net)}` : 'It has left. The network hasn’t confirmed it yet')}</span>
+            {m.txHash ? <Btn onClick={() => void openUrl(explorerTx(net, m.txHash!))}>See It on the Chain</Btn> : null}
           </div>
         ) : null}
       </div>
     );
   };
-  const row = (x: Paid): JSX.Element => <PaidRow key={x.id} x={x} who={nameOf(x.botId)} net={withMoney.find((w) => w.botId === x.botId)!.network} />;
+  const row = (x: Paid): JSX.Element => <PaidRow key={x.id} x={x} who={nameOf(x.botId)} />;
 
   /* What agents paid and what you moved, together. */
   const recent = [...payments.map((x) => ({ at: x.createdAt, botId: x.botId as string | null, show: row(x) })), ...(mine?.moves ?? []).map((m) => ({ at: m.createdAt, botId: null, show: moved(m) }))].sort((a, b) => b.at.localeCompare(a.at));
@@ -197,7 +201,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   if (one) {
     return pane(
       `${one.name}’s Wallet`,
-      <AgentWallet key={one.id} bot={one} onMove={own ? () => setSheet('move') : null} />,
+      <AgentWallet key={one.id} bot={one} onMove={own ? () => void load().then(() => setSheet('move')) : null} />,
     );
   }
   if (wallets === null) return pane('Wallet', <p className={p('muted')}>Reading your wallets…</p>);
@@ -344,7 +348,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
           <span className={p('muted')}>{own ? 'In your wallet' : 'In your agents’ wallets'}</span>
           <b className={p('wl-big num')}>{own ? (inMine === null ? '—' : formatCents(inMine)) : formatCents(total)}</b>
           <small className={p('muted')}>
-            {own ? (own.balances.error ?? `${own.network.testnet ? 'Test money, on a test network. ' : ''}Only you can move it. Lobstack can’t`) : `${unread ? 'One or more balances can’t be read right now. ' : ''}${test ? 'Test money, on a test network. ' : ''}Lobstack can’t move it`}
+            {own ? `${unreadMine ? `${networkWord(unreadMine.network)} can’t be reached right now. ` : ''}${spread(own.on)}${own.network.testnet ? 'Test money. ' : ''}Only you can move it. Lobstack can’t` : `${unread ? 'One or more balances can’t be read right now. ' : ''}${test ? 'Test money. ' : ''}Lobstack can’t move it`}
           </small>
         </div>
         <div className={p('row g8')}>

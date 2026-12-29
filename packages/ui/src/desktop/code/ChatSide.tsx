@@ -1,3 +1,4 @@
+import { useEarlier } from '../../lib/earlier.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Approval, AstacChecked, Bot, CodeProposal, CodeSessionRow, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -62,6 +63,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const [text, setText] = useState('');
   const [added, setAdded] = useState<Attached[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [earlier, setEarlier] = useState(0);
   const { want, setWant } = coder;
   const box = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -82,6 +84,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const fresh = useCallback(() => {
     setThread(null);
     setMessages([]);
+    setEarlier(0);
     setProposals([]);
     setSettled([]);
     setListing(false);
@@ -97,6 +100,8 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   }, [s, fresh, list]);
 
   const at = thread?.id;
+  const here = useRef(at);
+  here.current = at;
   const readProposals = useCallback(
     async (id: string, put = false): Promise<void> => {
       const { proposals: now } = await s.ask('code.proposals', { threadId: id }).catch(() => ({ proposals: [] as CodeProposal[] }));
@@ -112,6 +117,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       fresh();
       setThread(v.thread);
       setMessages(v.messages);
+      setEarlier(v.earlier ?? 0);
       setRuns(v.runs);
       setSteps(v.steps);
       setCalls(v.toolCalls);
@@ -124,6 +130,23 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       s.say(err);
     }
   };
+
+  const older = useEarlier(body, messages[0]?.id, async () => {
+    const before = messages[0]?.id;
+    if (!at || !before) return;
+    try {
+      const v = await actions.transport.request('thread.earlier', { threadId: at, before });
+      /* Another session was opened while this was read. */
+      if (here.current !== at) return;
+      setMessages((was) => [...v.messages.filter((m) => !was.some((x) => x.id === m.id)), ...was]);
+      setRuns((was) => [...v.runs.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
+      setSteps((was) => [...v.steps.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
+      setCalls((was) => [...v.toolCalls.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
+      setEarlier(v.earlier ?? 0);
+    } catch (err) {
+      s.say(err);
+    }
+  });
 
   /* The conversation as it goes. */
   useEffect(() => {
@@ -157,10 +180,14 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   }, [actions, at, s, list, readProposals]);
   const waiting = at ? state.pendingApprovals.filter((a) => a.threadId === at) : [];
   const waitingN = waiting.length;
+  const lastSeen = useRef<string | undefined>(undefined);
   /* The newest answer is always in view, unless the person has gone up to read. */
   useEffect(() => {
     const el = body.current;
-    if (el && (el.scrollHeight - el.scrollTop - el.clientHeight < 160 || messages.at(-1)?.authorKind === 'human')) el.scrollTop = el.scrollHeight;
+    const last = messages.at(-1);
+    const mine = last?.authorKind === 'human' && last.id !== lastSeen.current;
+    lastSeen.current = last?.id;
+    if (el && (mine || el.scrollHeight - el.scrollTop - el.clientHeight < 160)) el.scrollTop = el.scrollHeight;
   }, [messages, busy, steps.length, waitingN, proposals.length, settled.length]);
 
   const send = async (words: string): Promise<void> => {
@@ -264,7 +291,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   return (
     <div className={p('vchat')}>
       <div className={p('vch')}>
-        <b className={p('grow clip')}>{has ? theirWords(messages[0]!.bodyMd) : 'Chat'}</b>
+        <b className={p('grow clip')}>{has ? (earlier > 0 && thread?.title.trim()) || theirWords(messages[0]!.bodyMd) : 'Chat'}</b>
         <Btn kind="ghost icon" title="New Chat" aria-label="New Chat" onClick={() => (fresh(), box.current?.focus())}>
           <G i="plus" s={18} />
         </Btn>
@@ -288,6 +315,11 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
               if (/^https?:/i.test(link.href)) void openUrl(link.href);
             }}
           >
+            {earlier > 0 ? (
+              <Btn kind="ghost" className="code-older" aria-busy={older.busy} disabled={older.busy} onClick={older.show}>
+                {older.busy ? 'Reading…' : 'Show Earlier Messages'}
+              </Btn>
+            ) : null}
             {messages.map((m, i) => {
               if (m.authorKind === 'human') return <div key={m.id} className={p('vc-me')}>{theirWords(m.bodyMd)}</div>;
               if (m.authorKind !== 'bot') return m.bodyMd ? <small key={m.id} className={p('muted')}>{m.bodyMd}</small> : null;

@@ -109,7 +109,7 @@ describe('the first agent introduces itself', () => {
     expect(html).not.toContain('is fine');
     expect(html).not.toContain('Call it something else');
     expect(html).toContain('I typed a first task for you in the message box below');
-    expect(html).toContain('click my name at the top');
+    expect(html).toContain('press Manage at the top');
     expect(html).toContain('Getting started');
     // In place of the "Meet {name}" card, not as well as it.
     expect(html).not.toContain('What it can do');
