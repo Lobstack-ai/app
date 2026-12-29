@@ -69,12 +69,6 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
           ? `It holds test money only for now. Get some from ${(net.faucets ?? []).length > 1 ? 'these pages' : 'this page'}: paste this address there, and pick ${net.name}`
           : `Send USDC on ${net.name} to this address. Anything else sent here is lost`}
       </p>
-      <div className="os-qr">
-        <svg viewBox={`0 0 ${code.size + 8} ${code.size + 8}`} role="img" aria-label="Your wallet’s address as a QR code">
-          <rect width="100%" height="100%" fill="#fff" />
-          <path d={qrPath(code)} fill="#000" />
-        </svg>
-      </div>
       <button
         type="button"
         className={p('wl-addr mono')}
@@ -87,6 +81,7 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
       </button>
       {net.testnet ? (
         <>
+          <small className={p('wl-warn')}>Never send real money here. It would be lost</small>
           <div className={p('row g8')} style={{ flexWrap: 'wrap' }}>
             {(net.faucets ?? []).map((f) => (
               <Btn key={f.url} onClick={() => void openUrl(f.url)}>
@@ -94,9 +89,14 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
               </Btn>
             ))}
           </div>
-          <small className={p('wl-warn')}>Never send real money here. It would be lost</small>
         </>
       ) : null}
+      <div className="os-qr">
+        <svg viewBox={`0 0 ${code.size + 8} ${code.size + 8}`} role="img" aria-label="Your wallet’s address as a QR code">
+          <rect width="100%" height="100%" fill="#fff" />
+          <path d={qrPath(code)} fill="#000" />
+        </svg>
+      </div>
       <small className={p('muted')}>The key to this wallet is only on this computer. If the computer is lost and you have no backup of LobstackOS, so is what’s in it</small>
         </>
       )}

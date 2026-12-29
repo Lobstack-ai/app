@@ -477,6 +477,8 @@ export function safeFileName(sessionId: string): string {
 /* ------------------------------------------------------------------ */
 
 export function describeError(err: unknown): string {
+  /* What Node says when the other end goes away in the middle of an answer, a local model's program included. */
+  if (err instanceof TypeError && err.message === 'terminated') return 'The model stopped partway through its answer. Try again.';
   if (err instanceof Error) return err.message;
   return typeof err === 'string' ? err : JSON.stringify(err);
 }

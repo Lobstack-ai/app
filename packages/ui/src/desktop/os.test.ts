@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Bot, FileEntry, LedgerRun, RunSummary } from '@harness/core';
-import type { View } from '../state/store.js';
+import type { AppState, View } from '../state/store.js';
 import { APP_IDS } from './windows.js';
 import { DESK_APPS, FIRST_PLACES, movePlace, ownerOf, PLACED } from './apps.js';
-import { jobsNow } from './agentsNow.js';
+import { doing, jobsNow } from './agentsNow.js';
 import { agentFor } from './ask.js';
 import { finishedBy } from './os/HomePage.js';
 import { byDay } from './os/ReceiptsPage.js';
@@ -54,6 +54,18 @@ describe('one home for each job', () => {
     expect(wantsDesktop(1440, '')).toBe(true);
     expect(wantsDesktop(899, '')).toBe(false);
     expect(wantsDesktop(1440, '?layout=page')).toBe(false);
+  });
+});
+
+describe('what an agent is doing', () => {
+  const bot = { id: 'a', name: 'Pipeline' } as unknown as Bot;
+  const says = (state: string, pendingApprovals = 0): string => doing({ presence: { a: { botId: 'a', state, pendingApprovals, activeRuns: 0, spendMtdUsd: 0, budgetPaused: false } }, bots: [bot] } as unknown as AppState, bot).words;
+
+  it('says an approval is needed only when there is one to give', () => {
+    expect(says('needs_you', 1)).toBe('Needs your approval');
+    expect(says('stuck')).toBe('Stopped by a problem');
+    expect(says('needs_you')).toBe('Waiting for you');
+    expect(says('idle')).toBe('Ready');
   });
 });
 

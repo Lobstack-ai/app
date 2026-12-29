@@ -342,7 +342,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                 </span>
                 <span className={p('state')} style={{ color: now.dot === 'waiting' || now.dot === 'stuck' ? 'var(--amber)' : 'var(--t3)' }}>
                   <i style={{ background: DOT[now.dot] }} />
-                  {STATE_WORD[now.dot]}
+                  {now.words === 'Waiting for you' ? now.words : STATE_WORD[now.dot]}
                 </span>
               </button>
             );
