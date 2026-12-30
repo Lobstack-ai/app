@@ -89,6 +89,12 @@ export class TriggerHub {
     for (const a of this.attached.values()) a.engine.stop();
   }
 
+  /** Every engine's minute check, now: the computer has just woken (cloud.ts). */
+  lookNow(): void {
+    for (const a of this.attached.values()) void a.engine.tick().catch((err: unknown) => log().warn('triggers', 'the check after waking failed', { err }));
+    this.poller.poke();
+  }
+
   async inboxClient(): Promise<InboxClient | null> {
     const site = await this.opts.site();
     if (!site?.apiKey) return null;

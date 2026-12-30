@@ -448,6 +448,33 @@
   background: var(--bg);
 }
 
+/* A cloud computer that is asleep, paused or signed out. */
+.os-resting {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--t1);
+  text-align: center;
+}
+
+.os-resting > div {
+  max-width: 400px;
+}
+
+.os-resting h1 {
+  margin: 24px 0 8px;
+  font-size: var(--t-xl);
+  line-height: 1.3;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.os-resting p {
+  margin: 0 0 24px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 .os-bare {
   display: grid;
   place-items: center;

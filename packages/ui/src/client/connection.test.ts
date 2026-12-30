@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientFrame } from '@harness/core';
-import { Connection, resolveDaemonToken, resolveDaemonUrl, resolveDaemonHttpUrl, socketAuth } from './connection.js';
-import type { ConnectionStatus } from './transport.js';
+import { askDoor, Connection, resolveDaemonToken, resolveDaemonUrl, resolveDaemonHttpUrl, socketAuth } from './connection.js';
+import type { ConnectionStatus, Rest } from './transport.js';
 
 /** A WebSocket that does nothing until the test tells it to. */
 class FakeSocket {
@@ -9,7 +9,7 @@ class FakeSocket {
   readyState = 0;
   sent: string[] = [];
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((ev?: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
 
@@ -34,9 +34,9 @@ class FakeSocket {
     this.onopen?.();
   }
 
-  drop(): void {
+  drop(code = 1006): void {
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.({ code });
   }
 
   deliver(frame: unknown): void {
@@ -383,5 +383,70 @@ describe('resolveDaemonHttpUrl', () => {
   it('does not carry the token into a content URL', () => {
     const url = resolveDaemonHttpUrl('?daemon=ws://remote:9000&token=secret', 'tauri://localhost');
     expect(url).not.toContain('secret');
+  });
+});
+
+describe('a cloud computer that let go', () => {
+  const door = (askDoor: () => Promise<Rest | null> = async () => null) => {
+    FakeSocket.instances = [];
+    const timers: Array<() => void> = [];
+    const conn = new Connection({
+      url: 'wss://quiet-otter.lobstack.cloud',
+      token: null,
+      socketFactory: (u, p) => new FakeSocket(u, p) as unknown as WebSocket,
+      setTimer: (fn) => timers.push(fn),
+      clearTimer: (n) => void timers.splice(n - 1, 1, () => undefined),
+      reachable: async () => true,
+      askDoor,
+    });
+    return { conn, timers };
+  };
+
+  it.each([[4408, 'asleep'], [4402, 'capped'], [4401, 'signed_out']] as const)('%i is %s, and nothing is tried again', async (code, status) => {
+    const { conn, timers } = door();
+    FakeSocket.instances[0]!.open();
+    const waiting = conn.request('system.bootstrap', {} as never);
+    FakeSocket.instances[0]!.drop(code);
+    expect(conn.status()).toBe(status);
+    expect(timers).toHaveLength(0);
+    await expect(waiting).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(conn.request('system.bootstrap', {} as never)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('finds out from the door when the line broke before it could be told', async () => {
+    const { conn, timers } = door(async () => 'asleep');
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.drop();
+    expect(conn.status()).toBe('reconnecting');
+    timers.at(-1)!();
+    FakeSocket.instances[1]!.drop();
+    await vi.waitFor(() => expect(conn.status()).toBe('asleep'));
+    for (const t of timers.slice(1)) t();
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it('an ordinary break is still an ordinary break', async () => {
+    const { conn } = door();
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.drop(1001);
+    expect(conn.status()).toBe('reconnecting');
+  });
+
+  it('asks only the page’s own address, and only believes the front door', async () => {
+    const here = vi.fn(async () => new Response(null, { status: 401 }));
+    vi.stubGlobal('location', { origin: 'https://quiet-otter.lobstack.cloud' });
+    try {
+      expect(await askDoor('ws://127.0.0.1:8787', here)).toBeNull();
+      expect(await askDoor('wss://elsewhere.example', here)).toBeNull();
+      expect(here).not.toHaveBeenCalled();
+      expect(await askDoor('wss://quiet-otter.lobstack.cloud', here)).toBeNull();
+      const said = (status: number, headers: Record<string, string>) => askDoor('wss://quiet-otter.lobstack.cloud', async () => new Response(null, { status, headers }));
+      expect(await said(409, { 'x-lobstack-asleep': '1' })).toBe('asleep');
+      expect(await said(402, { 'x-lobstack-door': '1' })).toBe('capped');
+      expect(await said(401, { 'x-lobstack-door': '1' })).toBe('signed_out');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

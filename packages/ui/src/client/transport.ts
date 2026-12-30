@@ -6,7 +6,14 @@ import type {
   MethodResults,
 } from '@harness/core';
 
-export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'failed';
+/**
+ * The last three are a cloud computer's front door saying why it let go
+ * (lobstack-cloud door.ts). None comes back by itself: a tab nobody is
+ * looking at must not wake a computer that costs money to run.
+ */
+export type Rest = 'asleep' | 'capped' | 'signed_out';
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'failed' | Rest;
+export const isResting = (s: ConnectionStatus): s is Rest => s === 'asleep' || s === 'capped' || s === 'signed_out';
 
 export type Unsubscribe = () => void;
 

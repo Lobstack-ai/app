@@ -36,7 +36,8 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { BootFailure } from './components/BootFailure.js';
-import type { ConnectionStatus } from './client/transport.js';
+import { isResting, type ConnectionStatus } from './client/transport.js';
+import { Resting } from './desktop/shell/Resting.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
@@ -300,8 +301,9 @@ function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
  * answers it nothing until the lock is open (server lock.ts).
  */
 export function App(): JSX.Element {
-  const { locked, ready } = useAppState();
+  const { locked, ready, status } = useAppState();
   const actions = useActions();
+  const resting = isResting(status) ? status : null;
   useEffect(
     () =>
       actions.listen('lock.changed', ({ locked: now }) => {
@@ -312,7 +314,7 @@ export function App(): JSX.Element {
   );
   return (
     <>
-      <div className="os-behind" {...(locked ? { inert: '', 'aria-hidden': true } : {})}>
+      <div className="os-behind" {...(locked || resting ? { inert: '', 'aria-hidden': true } : {})}>
         <Unlocked />
       </div>
       {locked ? (
@@ -325,6 +327,7 @@ export function App(): JSX.Element {
         <FadeStart ready={ready} />
       )}
       <PowerScreens />
+      {resting ? <Resting why={resting} /> : null}
     </>
   );
 }

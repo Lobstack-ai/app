@@ -16,6 +16,7 @@ import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
+import { CloudWake, cloudSettings, holdAwake, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
 import { AgentPause } from './pause.js';
 import { Rates } from './rates.js';
 import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
@@ -122,6 +123,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * spawn site remembered `cleanEnv()`. See launchSecrets.ts.
    */
   const launch = await readLaunchSecrets();
+  const cloud = cloudSettings();
   const config = loadConfig(argv, { token: launch.token });
 
   /*
@@ -1212,6 +1214,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   void localModels.resume();
   void modelGetter.resume();
   account.start();
+  /* A cloud computer sleeps when nobody is connected: held awake for work, and its alarm set (cloud.ts). */
+  let cloudWake: CloudWake | null = null;
+  if (cloud) {
+    const offset = watchOffset(cloud.alarmKey);
+    cloudWake = new CloudWake({
+      /* Paused, a run under way only waits. */
+      working: () => (agentPause.on ? 0 : workingIn(workspaces.opened())),
+      next: () => (agentPause.on ? null : nextIn(workspaces.opened(), Date.now(), offset)),
+      woke: () => {
+        for (const w of workspaces.opened()) void w.scheduler.tick().catch((err: unknown) => log().error('cloud', 'schedules could not be checked', { err }));
+        triggerHub.lookNow();
+      },
+      hold: (ms) => holdAwake(ms),
+      tell: tellAlarm(cloud),
+    });
+    cloudWake.start();
+  }
   const auth = await runtime.auth().catch(() => null);
   printBanner(
     config,
@@ -1263,6 +1282,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     telegramApprovals.stop();
     sync.stop();
     energy?.stop();
+    cloudWake?.stop();
     backups.stop();
     account.stop();
     mail.stop();
