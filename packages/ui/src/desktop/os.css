@@ -449,19 +449,24 @@
 }
 
 /* A cloud computer that is asleep, paused or signed out. */
-.os-resting {
+.os-resting > .p-stage {
   display: grid;
   place-items: center;
+  height: 100%;
   padding: 24px;
-  color: var(--t1);
+}
+
+.os-rest {
+  max-width: 400px;
   text-align: center;
 }
 
-.os-resting > div {
-  max-width: 400px;
+.os-rest svg {
+  display: block;
+  margin: 0 auto;
 }
 
-.os-resting h1 {
+.os-rest h1 {
   margin: 24px 0 8px;
   font-size: var(--t-xl);
   line-height: 1.3;
@@ -469,7 +474,7 @@
   text-wrap: balance;
 }
 
-.os-resting p {
+.os-rest p {
   margin: 0 0 24px;
   line-height: 1.5;
   text-wrap: pretty;
