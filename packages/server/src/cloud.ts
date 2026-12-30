@@ -50,15 +50,22 @@ export const GIVE_UP_MS = 30 * 60_000;
 /** A clock that moved this much more than the timer did was asleep. */
 const JUMP_MS = 10_000;
 
+export interface Alarm {
+  next: string | null;
+  inboxes: string[];
+}
+
 export interface CloudWakeOptions {
   /** Agents at work now, not counting the ones waiting for a yes. */
   working: () => number;
   /** The next time anything is due, in ms, or null. */
   next: () => number | null;
+  /** The webhook inboxes agents listen to: an event for one wakes the computer. */
+  inboxes: () => string[];
   /** The computer slept: do what is due. */
   woke: () => void;
   hold: (ms: number) => Promise<void>;
-  tell: (next: string | null) => Promise<void>;
+  tell: (alarm: Alarm) => Promise<void>;
   now?: () => number;
 }
 
@@ -68,8 +75,8 @@ export class CloudWake {
   #timer: NodeJS.Timeout | null = null;
   #lastLook = 0;
   #heldAt = 0;
-  /** What lobstack.ai has been told. Undefined until it has been told anything this run. */
-  #told: number | null | undefined = undefined;
+  /** What lobstack.ai has been told. Null until it has been told anything this run. */
+  #told: string | null = null;
   #untoldSince: number | null = null;
   #tryAt = 0;
   #tries = 0;
@@ -110,13 +117,14 @@ export class CloudWake {
     this.#lastLook = now;
 
     const next = this.#o.next();
-    const untold = this.#told === undefined || this.#told !== next;
+    const alarm: Alarm = { next: next === null ? null : new Date(next).toISOString(), inboxes: this.#o.inboxes().sort() };
+    const untold = this.#told !== JSON.stringify(alarm);
     if (!untold) this.#untoldSince = null;
     else this.#untoldSince ??= now;
     const waitForAlarm = untold && now - this.#untoldSince! < GIVE_UP_MS;
 
     if (this.#o.working() > 0 || (next !== null && next - now < SOON_MS) || waitForAlarm) await this.#hold(now);
-    if (untold && now >= this.#tryAt) await this.#tell(next, now);
+    if (untold && now >= this.#tryAt) await this.#tell(alarm, now);
   }
 
   async #hold(now: number): Promise<void> {
@@ -133,12 +141,12 @@ export class CloudWake {
     }
   }
 
-  async #tell(next: number | null, now: number): Promise<void> {
+  async #tell(alarm: Alarm, now: number): Promise<void> {
     if (this.#telling) return;
     this.#telling = true;
     try {
-      await this.#o.tell(next === null ? null : new Date(next).toISOString());
-      this.#told = next;
+      await this.#o.tell(alarm);
+      this.#told = JSON.stringify(alarm);
       this.#tries = 0;
       this.#tryAt = 0;
     } catch (err) {
@@ -158,12 +166,12 @@ export function holdAwake(ms: number, command = '/.sprite/bin/sprite-env'): Prom
   });
 }
 
-export function tellAlarm(s: CloudSettings, http: typeof fetch = fetch): (next: string | null) => Promise<void> {
-  return async (next) => {
+export function tellAlarm(s: CloudSettings, http: typeof fetch = fetch): (alarm: Alarm) => Promise<void> {
+  return async (alarm) => {
     const res = await http(s.alarmUrl, {
       method: 'POST',
       headers: { authorization: `Bearer ${s.alarmKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ next }),
+      body: JSON.stringify(alarm),
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
@@ -182,7 +190,7 @@ export interface CloudWorkspace {
   store: {
     runs: { active(): Array<{ status: string }> };
     routines: { scheduled(): Array<{ nextRunAt: string | null; scheduleCron: string | null }> };
-    triggers: { list(): Array<{ enabled: boolean; source: string; nextCheckAt: string | null }> };
+    triggers: { list(): Array<{ enabled: boolean; source: string; nextCheckAt: string | null; inboxId?: string | null }> };
   };
   orchestrator: { inFlight: number };
 }
@@ -196,6 +204,13 @@ export function workingIn(workspaces: Iterable<CloudWorkspace>): number {
     n += Math.max(0, Math.max(active.length, orchestrator.inFlight) - waiting);
   }
   return n;
+}
+
+/** At most fifty, which is all a person can have (lobstack.ai trigger inboxes). */
+export function inboxesIn(workspaces: Iterable<CloudWorkspace>): string[] {
+  const out = new Set<string>();
+  for (const { store } of workspaces) for (const t of store.triggers.list()) if (t.enabled && t.inboxId) out.add(t.inboxId);
+  return [...out].slice(0, 50);
 }
 
 /**

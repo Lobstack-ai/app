@@ -28,7 +28,7 @@ const SAYS: Record<Rest, { title: string; lead: string; button: string }> = {
     button: 'Open My Account',
   },
 };
-export const ACCOUNT_URL = 'https://www.lobstack.ai/dashboard/computer';
+export const ACCOUNT_URL = 'https://www.lobstack.ai/dashboard/computers';
 
 export function Resting({ why, go = (to) => (to ? globalThis.location.assign(to) : globalThis.location.reload()) }: { why: Rest; go?: (to: string | null) => void }): JSX.Element {
   const says = SAYS[why];
