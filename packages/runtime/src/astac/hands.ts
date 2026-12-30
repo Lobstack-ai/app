@@ -17,7 +17,7 @@ import { answer, fingerprint } from './apps.js';
 import { inside, type AstacSettings } from './folder.js';
 import { pastRuns } from './pastRuns.js';
 import { forAgent, rehearse, split } from './rehearse.js';
-import type { Act, Entry } from './language.js';
+import type { Act, Entry, RuleSaid } from './language.js';
 
 /** The most one read hands a program. The language has its own limits past this. */
 const MAX_READ = 2_000_000;
@@ -40,6 +40,12 @@ export interface HandsDeps {
   dir: string;
   /** Told when something was only described, because this run is a dry one. */
   onDryRun: () => void;
+  /** What the workspace's rules say about something, now. */
+  rules: (act: Act) => RuleSaid;
+  /** A rule wants the person asked before this, which wouldn't ask by itself. */
+  mayI: (act: Act, rule: string) => Promise<boolean>;
+  /** Everything the program has been told so far. */
+  journal: () => readonly Entry[];
   /** The program, by name, for what a card says. */
   name: string;
 }
@@ -86,6 +92,22 @@ export function fileTools(root: () => string): LocalToolSpec[] {
   ];
 }
 
+/** How a missing file is told. Read back to know that it was missing. */
+const NO_FILE = 'There’s no file called';
+
+/** What a program wanted, with whatever the person changed on the card. */
+function asSent(act: Act, was: Record<string, unknown>, now: unknown): Act {
+  if (!now || typeof now !== 'object' || JSON.stringify(now) === JSON.stringify(was)) return act;
+  const n = now as Record<string, unknown>;
+  if (act.with) return { ...act, with: n };
+  const list = (v: unknown): string => (Array.isArray(v) ? v.map(text).join(', ') : text(v));
+  if (act.do === 'mail.send') return { ...act, args: [[n.to, n.cc, n.bcc].map(list).filter(Boolean).join(', '), text(n.subject), text(n.text ?? n.body ?? n.message ?? n.content)] };
+  if (act.do.startsWith('files.')) return { ...act, args: [text(n.path), ...(act.args.length > 1 ? [text(n.content)] : [])] };
+  if (act.do === 'code.run') return { ...act, args: [text(n.command)] };
+  if (act.do === 'web.send') return { ...act, args: [text(n.address), text(n.text)] };
+  return act;
+}
+
 /** A tool said no, or it failed: an answer the program can carry on from. */
 class Miss extends Error {}
 class Denied extends Error {}
@@ -93,17 +115,40 @@ class Denied extends Error {}
 export class Hands {
   private seq = 0;
   private doing: (Act & { permanent?: boolean }) | null = null;
+  /** The rule the last thing was up against. */
+  private rule: string | null = null;
+  /** That rule only wants the person asked. */
+  private asks = false;
+  /** What went into each file it wrote. */
+  private readonly wrote = new Map<string, string | null>();
+  /** The last thing wasn't done, because a file had changed since the program read it. */
+  changed = false;
+  /** It looked for a file or a folder of its own that isn't there. */
+  missing = false;
 
   constructor(private readonly d: HandsDeps) {}
 
   /** Do one thing, and what to write in the journal about it. Never throws. */
   async do(act: Act, permanent = false): Promise<Entry> {
     this.doing = { ...act, permanent };
+    this.changed = false;
+    this.rule = null;
+    this.asks = false;
     try {
+      const r = this.d.rules(act);
+      if (r.say === 'refuse') return { ...act, ok: false, error: r.why, rule: r.rule };
+      // What is permanent brings a card of its own. This makes sure of it.
+      this.asks = r.say === 'ask' && permanent;
+      if (r.say === 'ask' && !permanent) {
+        if (!(await this.d.mayI(act, r.rule))) return { ...act, ok: false, error: 'You said no.' };
+        // The yes can have come hours later.
+        const late = this.d.rules(act);
+        if (late.say === 'refuse') return { ...act, ok: false, error: late.why, rule: late.rule };
+      }
       return { ...act, ok: true, value: (await this.act(act)) ?? null };
     } catch (err) {
       if (err instanceof Denied) return { ...act, denied: true };
-      return { ...act, ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { ...act, ok: false, error: err instanceof Error ? err.message : String(err), ...(this.rule ? { rule: this.rule } : {}) };
     }
   }
 
@@ -116,14 +161,16 @@ export class Hands {
       case 'files.list':
         return this.own('list_files', { path: a(0) }, () => {
           const dir = inside(this.d.root, a(0));
-          return existsSync(dir) ? readdirSync(dir).filter((n) => !n.startsWith('.')).sort() : [];
+          // As in its tests: a folder that isn't there is not an empty one.
+          if (!existsSync(dir)) throw this.none('folder', a(0));
+          return readdirSync(dir).filter((n) => !n.startsWith('.')).sort();
         });
       case 'files.exists':
         return existsSync(inside(this.d.root, a(0)));
       case 'files.read':
         return this.own('read_file', { path: a(0) }, () => {
           const file = inside(this.d.root, a(0));
-          if (!existsSync(file)) throw new Miss(`There’s no file called "${a(0)}".`);
+          if (!existsSync(file)) throw this.none('file', a(0));
           if (statSync(file).size > MAX_READ) throw new Miss(`"${a(0)}" is too big to read.`);
           return readFileSync(file, 'utf8');
         });
@@ -132,7 +179,7 @@ export class Hands {
       case 'files.write':
         return this.gated('replace_file', { path: a(0), content: a(1) });
       case 'files.delete':
-        if (!existsSync(inside(this.d.root, a(0)))) throw new Miss(`There’s no file called "${a(0)}".`);
+        if (!existsSync(inside(this.d.root, a(0)))) throw this.none('file', a(0));
         return this.gated('delete_file', { path: a(0) });
       case 'web.read':
         return this.readPage(a(0));
@@ -166,7 +213,71 @@ export class Hands {
   /** A tool of the app's, through the gate. */
   private async gated(name: string, args: Record<string, unknown>): Promise<unknown> {
     const { permanent: _, ...act } = this.doing!;
-    return this.read(await this.d.gate.run(name, args, () => this.d.starting(act)));
+    return this.read(await this.d.gate.run(name, args, (now) => this.ruled(act, args, now) ?? this.stale(act, now) ?? this.d.starting(act), this.asks && name !== 'plan_payment' ? { mustAsk: true } : {}));
+  }
+
+  /**
+   * The rules once more, with the yes in hand: it can come hours later, a rule
+   * can have been set meanwhile, and the person can change the words on a card.
+   */
+  private ruled(act: Act, was: Record<string, unknown>, now: unknown): string | undefined {
+    const r = this.d.rules(asSent(act, was, now));
+    if (r.say !== 'refuse') return undefined;
+    this.rule = r.rule;
+    return r.why;
+  }
+
+  private none(kind: 'file' | 'folder', name: string): Miss {
+    this.missing = true;
+    return new Miss(`${kind === 'file' ? NO_FILE : 'There’s no folder called'} "${name}".`);
+  }
+
+  /**
+   * A yes can come days after the question, and another run may have written to
+   * the same file meanwhile. What the program worked out from the old words
+   * would wipe out the new ones, so it is not used.
+   */
+  private stale(act: Act, now: unknown): string | undefined {
+    if (!['files.write', 'files.delete', 'files.save'].includes(act.do)) return undefined;
+    const file = inside(this.d.root, text(act.args[0]));
+    const is = existsSync(file) ? readFileSync(file, 'utf8') : null;
+    if (act.do === 'files.save' && is !== null) return `"${text(act.args[0])}" already exists, and save never replaces a file.`;
+    const seen = this.lastSeen(file);
+    // Nothing there now is nothing to lose.
+    if (seen === undefined || is === null || is === seen) {
+      this.wrote.set(file, act.do === 'files.delete' ? null : text(field(now, 'content') ?? act.args[1]));
+      return undefined;
+    }
+    this.changed = true;
+    return `"${text(act.args[0])}" changed while this was waiting for an answer, so it was left alone. Run it again to use what’s in it now.`;
+  }
+
+  /**
+   * What a file held when the program last read or wrote it: null for not there,
+   * undefined when it never looked, or ran something since that may have changed it.
+   */
+  private lastSeen(file: string): string | null | undefined {
+    const journal = this.d.journal();
+    for (let i = journal.length - 1; i >= 0; i -= 1) {
+      const e = journal[i]!;
+      if (!('do' in e) || !('ok' in e)) continue;
+      if (e.do === 'code.run' || e.do === 'code.push') return undefined;
+      if (!['files.read', 'files.exists', 'files.write', 'files.save', 'files.delete'].includes(e.do)) continue;
+      if (inside(this.d.root, text(e.args[0])) !== file) continue;
+      if (!e.ok) {
+        if (e.do === 'files.read' && e.error.startsWith(NO_FILE)) return null;
+        continue;
+      }
+      if (e.do === 'files.exists') {
+        if (e.value === false) return null;
+        continue;
+      }
+      if (e.do === 'files.read') return text(e.value);
+      // The person can change the words on a card, so what went in the file comes first.
+      const wrote = this.wrote.get(file);
+      return wrote !== undefined ? wrote : e.do === 'files.delete' ? null : text(e.args[1]);
+    }
+    return undefined;
   }
 
   /** An action of a connected app, if it is still the one a person said yes to at install. */
@@ -178,7 +289,7 @@ export class Hands {
     if (!tool) throw new Miss(`${app} isn’t reachable. Check it in Apps, and that ${this.d.name} still has it.`);
     if (fingerprint(tool) !== pin.print) throw new Miss(`${app} has changed how ${action} works since ${this.d.name} was installed, so it wasn’t used. Install ${this.d.name} again to go on.`);
     const { permanent, ...act } = this.doing!;
-    const r = await this.d.gate.run(tool.wireName, args, () => this.d.starting(act), { mustAsk: permanent === true });
+    const r = await this.d.gate.run(tool.wireName, args, (now) => this.ruled(act, args, now) ?? this.d.starting(act), { mustAsk: permanent === true });
     const raw = this.read(r);
     if (raw === null) return null; // a dry run
     const said = answer(raw);
@@ -232,7 +343,13 @@ export class Hands {
   private async rehearsal(program: string, who: string): Promise<unknown> {
     const { practice } = split(pastRuns(this.d.dir, who));
     if (!practice.length) throw new Miss(`No runs of ${who} are kept to try it on.`);
-    const r = forAgent(await rehearse(program, practice, { model: this.d.model }));
+    const r = forAgent(await rehearse(program, practice, {
+        /* A question it would ask for the first time is a real one, so the rules hold it. Refused or not, nobody is asked here: the run counts as one that can't be told. */
+        model: async (q, about) => {
+          if (this.d.rules({ do: 'model.answer', args: [q, about] }).say !== 'fine') throw new Miss('A rule doesn’t allow this question.');
+          return this.d.model(q, about);
+        },
+      }));
     return this.own('try_on_past_runs', { agent: who, runs: practice.length }, () => r);
   }
 

@@ -330,6 +330,8 @@ export interface PermissionAsk {
   irreversible?: boolean;
   /** True when the runtime says a session-wide "always allow" is meaningful. */
   canRememberForSession: boolean;
+  /** A person decides this one, whatever else would let it through: a program marked it permanent, or a workspace rule says to ask. */
+  mustAsk?: true;
   /** MCP server name when applicable. */
   server: string | null;
   /**

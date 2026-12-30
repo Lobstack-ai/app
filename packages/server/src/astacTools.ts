@@ -169,6 +169,8 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     if (r.agent.cron) lines.push(`It runs by itself: ${r.agent.runs} (${personTimeZone()}).`);
     for (const a of r.used) lines.push(`${a.name} is your connection “${a.connector.label}”.`);
     if (r.agent.uses.includes('mail') && s.mailFrom) lines.push(`Its email goes out from ${s.mailFrom}.`);
+    const rules = astac.rulesOver(ctx.dir, r.agent);
+    if (rules.length) lines.push(`Your rules over what it does: ${rules.map((n) => `“${n}”`).join(', ')}.`);
     for (const [name, address] of Object.entries(s.payees ?? {})) lines.push(`"${name}" is the wallet ${address}.`);
     const past = await onPastRuns(asked, r);
     return astacCardText(lines, past, asked.program);
@@ -303,11 +305,15 @@ function installAgent(ctx: AstacToolContext, asked: Asked, r: Considered): Recor
   /* What it needs from the apps in the workspace, and nothing it doesn't use. */
   const used = new Set(r.used.map((a) => a.connector.id));
   const apps = store.connectors.list().filter((c) => used.has(c.id) || (agent.uses.includes('mail') && c.kind === 'resend') || (agent.uses.includes('web') && c.kind === 'browser'));
-  if (agent.uses.includes('mail') && !apps.some((c) => c.kind === 'resend')) notes.push('It uses email, and no email app is connected yet. Connect Resend in Apps, then give it to this agent.');
+  if (agent.uses.includes('mail') && agent.on?.kind !== 'mail' && !apps.some((c) => c.kind === 'resend')) notes.push('It uses email, and no email app is connected yet. Connect Resend in Apps, then give it to this agent.');
   if (agent.uses.includes('mail') && agent.asksFirst.some((a) => /email/i.test(a)) && !settings.mailFrom) notes.push('It sends email, and has no address to send from yet.');
   if (agent.uses.includes('calendar')) notes.push('It uses a calendar, which Lobstack can’t reach yet, so that part will fail.');
   if (agent.uses.includes('code')) notes.push('It runs code, so it needs a repository: choose one in its settings.');
   if (agent.uses.includes('pay')) notes.push('It pays, so it needs a wallet: make one in its settings, with the rules it has to stay inside.');
+
+  /* There from the start, so the person can open it and put something in. */
+  const files = agent.uses.includes('files') ? astac.filesDir(dir, agent.name) : null;
+  if (files) mkdirSync(files, { recursive: true, mode: 0o700 });
 
   const role = agent.can.length ? `Can ${agent.can.join(', ')}.` : '';
   let bot: Bot;
@@ -345,7 +351,7 @@ function installAgent(ctx: AstacToolContext, asked: Asked, r: Considered): Recor
     installed: agent.name,
     ...((cron && !agent.needs.length) || starts ? { runs: agent.runs } : {}),
     ...(agent.needs.length ? { start_it_with: agent.needs.map((n) => `${n}: …`).join('\n') } : { start_it_with: `any message to ${agent.name}` }),
-    ...(agent.uses.includes('files') ? { files: astac.filesDir(dir, agent.name) } : {}),
+    ...(files ? { files } : {}),
     ...(notes.length ? { tell_the_person: notes } : {}),
   };
 }

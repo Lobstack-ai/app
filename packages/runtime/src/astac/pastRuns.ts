@@ -99,7 +99,7 @@ export function listPast(dir: string, name: string): Array<{ at: string; threadI
   return filesOf(dir, name).flatMap((f) => {
     try {
       const r = JSON.parse(readFileSync(join(folder(dir, name), f), 'utf8')) as PastRun;
-      return [{ at: r.at, threadId: FILE.exec(f)![2]!, end: r.end ?? null, declined: r.journal.filter((e) => 'denied' in e || ('ask' in e && !e.yes)).length }];
+      return [{ at: r.at, threadId: FILE.exec(f)![2]!, end: r.end ?? null, declined: r.journal.filter((e) => 'denied' in e || ('ask' in e && !e.yes && !e.rule)).length }];
     } catch {
       return [];
     }

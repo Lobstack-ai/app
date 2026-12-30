@@ -49,11 +49,13 @@ import type {
 } from '@harness/core';
 import { ASTAC_INSTALL, astacProgram, type AstacPlace } from '@harness/core';
 import { ToolGate } from '../acpTools.js';
-import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf } from './folder.js';
+import { actionName } from './apps.js';
+import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf, type AstacSettings } from './folder.js';
 import { fileTools, Hands } from './hands.js';
-import { install, problemText, type Entry, type StateFile, type Step } from './language.js';
+import { install, problemText, type Act, type Entry, type RuleSaid, type StateFile, type Step } from './language.js';
 import { Program, type ProgramOpts } from './program.js';
 import { keepRun } from './pastRuns.js';
+import { judge, mustRead } from './rules.js';
 import { RunFile, type RunStart } from './runFile.js';
 
 /** The tool an install goes through (server astacTools.ts). */
@@ -102,6 +104,12 @@ export function createAstacRuntime(opts: AstacEngineOpts): AgentRuntime {
 
 class Stopped extends Error {}
 
+/** Looking at its own files changes nothing and tells nobody, so a program told yes can do that much before the person is asked. */
+const LOOKS = new Set(['files.read', 'files.list', 'files.exists']);
+/** How many of them, and how many times a question is put again because a file changed under it. */
+const MOST_LOOKS = 50;
+const MOST_AGAIN = 3;
+
 type Told = Extract<Step, { ok: true }>;
 
 class AstacSession implements RuntimeSession {
@@ -111,6 +119,12 @@ class AstacSession implements RuntimeSession {
   private gate: ToolGate | null = null;
   /** What to put at the head of the next card: the program's own question. */
   private question: string | null = null;
+  /** The questions nobody was asked, by the rule that was against them. */
+  private readonly stoppedBy = new Map<string, string[]>();
+  /** What this workspace's rules say about something. */
+  private rules: (act: Act) => RuleSaid = () => ({ say: 'fine' });
+  /** What the person should know about an agent this run installed. */
+  private after: string[] = [];
   private stopped = false;
   private closed = false;
   private stopModel: (() => void) | null = null;
@@ -142,13 +156,15 @@ class AstacSession implements RuntimeSession {
     if (runId) this.served.add(runId);
     this.stopped = false;
     const said: string[] = [];
+    this.after = [];
+    this.stoppedBy.clear();
     try {
       await this.run(prompt, said);
     } catch (err) {
       if (!(err instanceof Stopped)) said.push(err instanceof Error ? err.message : String(err));
     }
     if (this.stopped || this.closed) return;
-    this.emit({ type: 'message', text: said.filter((s) => s.trim()).join('\n\n') || 'Done.' });
+    this.emit({ type: 'message', text: [...said, ...this.after, ...[...this.stoppedBy].map(([rule, asks]) => stoppedText(rule, asks))].filter((s) => s.trim()).join('\n\n') || 'Done.' });
     this.emit({ type: 'idle' });
   }
 
@@ -156,6 +172,12 @@ class AstacSession implements RuntimeSession {
     const name = astacProgram(this.spec.model);
     const place = this.spec.astac;
     if (!name || !place) throw new Error('This agent has no Astac program to run.');
+    mustRead(place.dir);
+    /* Now, not when the run started: a yes can come after hours. */
+    this.rules = (act) => {
+      const [day, time] = dayAndTime(this.opts.now?.() ?? new Date(), place.timeZone());
+      return judge(place.dir, realName(act, settingsOf(place.dir, name).apps), { who: name, day, time });
+    };
     const file = RunFile.for(place.dir, this.spec.botId, this.spec.threadId);
 
     /* The same message again, and that run never ended: carry it on. Anything else starts afresh. */
@@ -176,6 +198,7 @@ class AstacSession implements RuntimeSession {
     /* How much of what it was told is on disk. The rest is a yes that hasn't been given yet. */
     let written = program.journal.length;
     const unwritten = (): Entry[] => {
+      written = Math.min(written, program.journal.length);
       const more = program.journal.slice(written);
       written = program.journal.length;
       return more;
@@ -195,6 +218,9 @@ class AstacSession implements RuntimeSession {
         simulated = true;
       },
       starting: (act) => file.starting(unwritten(), act),
+      journal: () => program.journal,
+      rules: (act) => this.rules(act),
+      mayI: (act, rule) => this.mayI(act, rule),
       name,
     });
     const tell = async (e: Entry): Promise<Told> => {
@@ -214,9 +240,10 @@ class AstacSession implements RuntimeSession {
     let allowed: readonly StateFile[] = files as StateFile[];
     const askInstall = async (after: Told, why: string): Promise<boolean> => {
       for (const p of newPrograms(allowed, after.files)) {
-        const r = await gate.run(INSTALL_TOOL, { program: p.source, why });
+        const r = await gate.run(INSTALL_TOOL, { program: p.source, why: p.why || why });
         this.check();
         if (!r.ok || r.simulated) return false;
+        this.after.push(aboutInstalled(p.name, r.raw));
       }
       allowed = after.files;
       return true;
@@ -235,6 +262,7 @@ class AstacSession implements RuntimeSession {
         }
         if (at.state === 'stopped') {
           said.push(`It stopped: ${at.problem.msg}${at.problem.line ? ` (line ${at.problem.line})` : ''}`);
+          if (hands.missing) said.push(`Its files are in ${root}`);
           break;
         }
         await this.spec.hold?.();
@@ -302,21 +330,39 @@ class AstacSession implements RuntimeSession {
     done: (e: Entry) => Promise<Told>,
     hands: Hands,
     askInstall: (after: Told, why: string) => Promise<boolean>,
+    again = 0,
   ): Promise<Told> {
     const here = program.journal.length;
-    const no = (): Promise<Told> => {
+    const no = (rule?: string): Promise<Told> => {
       program.back(here);
-      return tell({ ask: at.ask, yes: false });
+      if (rule) this.stoppedBy.set(rule, [...(this.stoppedBy.get(rule) ?? []), at.ask.replace(/\s+/g, ' ').trim()]);
+      return tell({ ask: at.ask, yes: false, ...(rule ? { rule } : {}) });
     };
+    /* A rule against any of it is a no to the question. Nobody is asked about what can't happen. */
+    for (const a of at.acts) {
+      const r = this.rules(a.act);
+      if (r.say === 'refuse') return no(r.rule);
+    }
     /* Hearing yes, a program touches nothing by itself: it says what it wants next. So it can be told yes to see what that is, and told no instead if the person says so. */
-    const then = await tell({ ask: at.ask, yes: true });
+    let then = await tell({ ask: at.ask, yes: true });
+    /* "Add this line?" often begins by reading the file it goes in. Looking that far makes it one card with the exact change, not a vague one and then the change. */
+    for (let n = 0; n < MOST_LOOKS && then.state === 'do' && !then.permanent && LOOKS.has(then.want.do); n += 1) then = await tell(await hands.do(then.want));
 
     if (then.state === 'do' && then.permanent) {
+      const r = this.rules(then.want);
+      if (r.say === 'refuse') return no(r.rule);
       const more = at.all && at.acts.length > 1 ? ` (1 of ${at.acts.length})` : '';
       this.question = `${at.ask}${more}`;
       const did = await hands.do(then.want, true);
       this.question = null;
       this.check();
+      /* The file isn't what it was when the card went up. Nothing was done, so look again, and ask about what it would do now. */
+      if (hands.changed && again < MOST_AGAIN && program.journal.slice(here).some((e) => 'do' in e)) {
+        program.back(here);
+        return this.answerAsk(at, program, tell, done, hands, askInstall, again + 1);
+      }
+      /* The clock moved while the card was up, or a rule was set. */
+      if ('rule' in did && did.rule) return no(did.rule);
       return 'denied' in did ? no() : done(did);
     }
 
@@ -350,6 +396,23 @@ class AstacSession implements RuntimeSession {
     if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no();
     // Still standing after the yes, unless it was taken past the next question to look for an install.
     return program.journal.length > here ? then : tell({ ask: at.ask, yes: true });
+  }
+
+  /** Something that wouldn't ask by itself, and a rule says it has to. */
+  private async mayI(act: Act, rule: string): Promise<boolean> {
+    const d = await this.ask({
+      requestId: `apr_${randomBytes(8).toString('hex')}`,
+      kind: 'setup',
+      intention: `${WANTS[act.do] ?? act.do} ${String(act.args[0] ?? '').replace(/\s+/g, ' ').slice(0, 200)}`.trim(),
+      target: act.do,
+      detail: [`Your rule “${rule}” asks you first.`, ...(act.with ? [JSON.stringify(act.with, null, 2)] : act.args.map(String))].join('\n\n').replace(/^([\s\S]{20000})[\s\S]+$/, (all, some: string) => `${some}\n\n… and ${(all.length - 20_000).toLocaleString('en-US')} more letters that aren’t shown here.`),
+      readOnly: false,
+      canRememberForSession: false,
+      server: null,
+      args: null,
+    });
+    this.check();
+    return d?.decision === 'approve_once' || d?.decision === 'approve_for_session';
   }
 
   private check(): void {
@@ -437,6 +500,40 @@ class AstacSession implements RuntimeSession {
     this.gate = null;
     this.onClosed(this);
   }
+}
+
+/** An app's action by the name of the real one behind it, however the program spelled it. */
+function realName(act: Act, apps: AstacSettings['apps']): Act {
+  const [app = '', action = ''] = act.do.split('.');
+  const pin = apps?.[app]?.[action];
+  return pin ? { ...act, do: `${app.toLowerCase()}.${actionName(app, pin.tool)}` } : act;
+}
+
+/** What a program wants, at the head of a question a rule put there. */
+const WANTS: Record<string, string> = {
+  'files.list': 'Look in the folder',
+  'files.read': 'Read',
+  'files.exists': 'See whether there is a file called',
+  'files.save': 'Save a new file,',
+  'mail.inbox': 'Read your email',
+  'web.read': 'Open',
+  'code.run': 'Run',
+  'model.answer': 'Ask the model:',
+  'notify.tell': 'Tell you:',
+};
+
+const MOST_STOPPED = 5;
+function stoppedText(rule: string, asks: readonly string[]): string {
+  const more = asks.length - MOST_STOPPED;
+  return [`Your rule “${rule}” stopped ${asks.length === 1 ? 'this' : 'these'}, so you weren’t asked:`, ...asks.slice(0, MOST_STOPPED).map((a) => `- ${a.slice(0, 200)}`), ...(more > 0 ? [`- and ${more} more`] : [])].join('\n');
+}
+
+/** What came of an install, for the person who said yes: where its files go, and what it still needs. */
+function aboutInstalled(name: string, raw: unknown): string {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { files?: unknown; tell_the_person?: unknown };
+  const notes = Array.isArray(r.tell_the_person) ? r.tell_the_person.filter((n): n is string => typeof n === 'string') : [];
+  if (typeof r.files === 'string' && !notes.some((n) => n.includes(r.files as string))) notes.unshift(`Its files are in ${r.files}`);
+  return notes.length ? `About ${name}:\n${notes.map((n) => `- ${n}`).join('\n')}` : '';
 }
 
 /** The day and time where the person is: "2026-12-26", "09:41". */
