@@ -7,6 +7,7 @@ import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { engineLabel } from '../lib/provider.js';
+import { modelOf, useModels } from '../desktop/models.js';
 import './views.css';
 
 /**
@@ -20,6 +21,13 @@ import './views.css';
  */
 export function needsSignIn(auth: AuthStatus | null | undefined): boolean {
   return auth != null && auth.method !== 'local' && !auth.authenticated;
+}
+
+/** Nothing here can run an agent: no Lobstack login, and no plan, key or model of the person's own either. Only once that is known. */
+export function useNoAccount(): boolean {
+  const { auth } = useAppState();
+  const v = useModels();
+  return needsSignIn(auth) && v !== null && modelOf(v, v.default).pays === null;
 }
 
 /**

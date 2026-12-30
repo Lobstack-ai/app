@@ -44,8 +44,8 @@ const press = (page, words, inside = 'body') =>
   })()`);
 const pressed = (page, words, inside) => until(`a button that says ${words}`, 20_000, () => press(page, words, inside));
 
-/* Keeps a copy of all it plays, and gives that to whatever asks for the microphone. */
-const LISTEN_IN = `(() => {
+/* Keeps a copy of all it plays. `stand`: and gives that to whatever asks for the microphone. */
+const listenIn = (stand) => `(() => {
   if (window.__heard) return true;
   const heard = (window.__heard = { parts: [], rate: 0, late: 0, ends: 0 });
   const start = AudioBufferSourceNode.prototype.start;
@@ -58,6 +58,7 @@ const LISTEN_IN = `(() => {
     }
     return start.call(this, at, ...rest);
   };
+  if (!${stand}) return true;
   /* On what every one of them is made from: Safari's kind may hand out a fresh one, without this. */
   MediaDevices.prototype.getUserMedia = async () => {
     const ctx = new AudioContext();
@@ -79,8 +80,9 @@ const LISTEN_IN = `(() => {
 })()`;
 const SAID = /jobs finished overnight/i;
 
-export async function speakAndHear({ page, say, shot = async () => undefined }) {
-  await page(LISTEN_IN);
+/** Has it read something. Gives back the sound, as a WAV file somebody can be made to say again. */
+export async function speak({ page, say, shot = async () => undefined, stand = false }) {
+  await page(listenIn(stand));
   await press(page, 'Set It Up Later');
   await pressed(page, 'Settings');
   await pressed(page, 'Personalization', '#win-settings');
@@ -105,11 +107,31 @@ export async function speakAndHear({ page, say, shot = async () => undefined }) 
   if (!(heard.seconds > 3 && heard.loud > 0.01)) throw new Error(`What it said is not speech: ${JSON.stringify(heard)}`);
   say(`it began to speak within ${(first / 1000).toFixed(1)} seconds, and spoke for ${heard.seconds.toFixed(1)}, with ${heard.late} gap(s)`);
   await press(page, 'Close Settings');
+  const { rate, pcm } = await page(`(() => { const h = window.__heard; const all = h.parts.flatMap((p) => [...p]); const b = new Uint8Array(new Int16Array(all.map((x) => Math.round(Math.max(-1, Math.min(1, x)) * 32767))).buffer); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return { rate: h.rate, pcm: btoa(s) }; })()`);
+  return { seconds: heard.seconds, wav: wavOf(Buffer.from(pcm, 'base64'), rate) };
+}
+function wavOf(pcm, rate) {
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'latin1');
+  head.writeUInt32LE(36 + pcm.length, 4);
+  head.write('WAVEfmt ', 8, 'latin1');
+  for (const [v, at] of [[16, 16], [rate, 24], [rate * 2, 28]]) head.writeUInt32LE(v, at);
+  for (const [v, at] of [[1, 20], [1, 22], [2, 32], [16, 34]]) head.writeUInt16LE(v, at);
+  head.write('data', 36, 'latin1');
+  head.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([head, pcm]);
+}
 
+/**
+ * Listens with Lobstack Code's microphone. `seconds`: a real one is on, saying
+ * the sentence over and over. Without it, the stand-in speaks once.
+ */
+export async function hear({ page, say, shot = async () => undefined, seconds = 0 }) {
+  await press(page, 'Set It Up Later');
   /* Lobstack Code's microphone: what it heard goes in the box, and needs no model. */
   await page(`(() => { const it = [...document.querySelectorAll('button')].filter((e) => e.getClientRects().length && e.innerText?.trim() === 'Lobstack Code').at(-1); it?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return Boolean(it); })()`);
   await until('Lobstack Code to open', 30_000, () => page(`Boolean(document.querySelector('[class*=vchat] button'))`));
-  began = Date.now();
+  let began = Date.now();
   await pressed(page, 'Voice', '[class*=vchat]');
   const box = () => page(`[...document.querySelectorAll('[class*=vchat] textarea')].map((t) => t.value).join(' ')`);
   await until('it to listen', 420_000, async () => {
@@ -118,9 +140,12 @@ export async function speakAndHear({ page, say, shot = async () => undefined }) 
     return page(`Boolean(document.querySelector('[class*=vchat] [aria-label="Stop listening"]'))`);
   });
   say(`it was listening after ${Math.round((Date.now() - began) / 1000)} seconds, the first time`);
-  await until('the microphone to be opened', 20_000, () => page('Boolean(window.__speak)'));
-  await page('(window.__speak(), true)');
-  await until('the words to be played to it', 60_000, () => page('Boolean(window.__said)'));
+  if (seconds) await wait(seconds * 1.6 * 1000);
+  else {
+    await until('the microphone to be opened', 20_000, () => page('Boolean(window.__speak)'));
+    await page('(window.__speak(), true)');
+    await until('the words to be played to it', 60_000, () => page('Boolean(window.__said)'));
+  }
   await wait(500);
   began = Date.now();
   await pressed(page, 'Stop listening', '[class*=vchat]');
@@ -182,7 +207,8 @@ async function alone() {
     await until('the desktop to draw', 60_000, () => tab.evaluate(`Boolean(document.querySelector('.lobos')) && document.body.innerText.trim().length > 40`));
     await wait(3_000);
     const out = arg('out');
-    await speakAndHear({ page: (x) => tab.evaluate(x), say: (t) => console.log(`  ${t}`), shot: async (name) => void (out && (await tab.screenshot({ path: join(out, `${name}.png`) }))) }).catch(async (err) => {
+    const how = { page: (x) => tab.evaluate(x), say: (t) => console.log(`  ${t}`), shot: async (name) => void (out && (await tab.screenshot({ path: join(out, `${name}.png`) }))), stand: true };
+    await speak(how).then(() => hear(how)).catch(async (err) => {
       if (out) await tab.screenshot({ path: join(out, 'voice-at-the-end.png') }).catch(() => undefined);
       throw err;
     });

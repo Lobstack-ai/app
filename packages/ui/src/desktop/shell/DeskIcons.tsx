@@ -11,13 +11,13 @@ import { openFile } from '../openFile.js';
 import { useHere } from '../spaces.js';
 import type { ItemKey } from '../placed.js';
 import { putInTrash, useTrash } from '../trash.js';
-import { AppIcon, p } from '../p.js';
+import { AppIcon, G, p } from '../p.js';
 import { deskCells, deskPrefs } from '../prefs.js';
 import { dropPaths } from '../lob/dropPaths.js';
 import { askFolder } from '../os/files/Pick.js';
 import { askWindow, factsNow } from '../windowAsk.js';
 import { dragged, endDrag, holdsDrag } from '../fileDrag.js';
-import { nameOf } from '../os/files/look.js';
+import { nameOf, opensLobstack, shortcutOf } from '../os/files/look.js';
 import { addFiles, copyFile, moveFile } from '../os/files/work.js';
 import { useCarry } from './carry.js';
 import { command } from './command.js';
@@ -108,7 +108,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
       <AppIcon src={src} size={48} />
     </span>
   );
-  const files = desktop?.entries ?? [];
+  const files = (desktop?.entries ?? []).filter((e) => !opensLobstack(e.name));
   const icons: Icon[] = [
     ...(look.computer ? [{ id: 'computer', name: called || (state.inCloud ? 'Cloud Computer' : 'This Computer'), kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
     ...(home && look.home ? [{ id: 'home', name: 'Home', kind: 'fixed' as const, look: pictured('/desktop/home.webp'), open: () => filesAt.folder(home) }] : []),
@@ -117,7 +117,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
       const it = item(key);
       return it ? [{ id: iconId(key), name: it.name, kind: 'app', item: key, look: <span className={p('di-app')}>{it.icon(48)}</span>, open: it.open }] : [];
     }),
-    ...files.map((e): Icon => ({ id: e.path, name: e.name, kind: e.kind, entry: e, look: <FileLook entry={e} />, open: () => openFile(e, { list: files }) })),
+    ...files.map((e): Icon => ({ id: e.path, name: (e.kind === 'file' && shortcutOf(e.name)?.name) || e.name, kind: e.kind, entry: e, look: <FileLook entry={e} />, open: () => openFile(e, { list: files }) })),
   ];
   const spots = placesFor(icons.map((x) => x.id), look.inOrder ? {} : cells, grid.rows, grid.cols);
   const at = (i: number): { left: number; top: number } => spotOf(grid, spots[i]!);
@@ -196,7 +196,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
     const name = value.trim();
     if (!icon.entry || !name || name === icon.name) return;
     try {
-      const { path } = await actions.transport.request('files.rename', { path: icon.entry.path, name });
+      const { path } = await actions.transport.request('files.rename', { path: icon.entry.path, name: name + (icon.name === icon.entry.name ? '' : (shortcutOf(icon.entry.name)?.end ?? '')) });
       const { [icon.id]: spot, ...rest } = deskCells.get().cells;
       if (spot) deskCells.set({ cells: { ...rest, [path]: spot } });
       await load();
@@ -501,7 +501,7 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
     );
   return (
     <span className={p('di-doc')}>
-      <i>{(/\.([a-z0-9]{1,4})$/i.exec(entry.name)?.[1] ?? 'file').toUpperCase()}</i>
+      <i>{shortcutOf(entry.name) ? <G i="apps" s={20} /> : (/\.([a-z0-9]{1,4})$/i.exec(entry.name)?.[1] ?? 'file').toUpperCase()}</i>
     </span>
   );
 }

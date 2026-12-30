@@ -72,6 +72,8 @@ const remembered = new Map<string, ModelChoice>();
 export const remember = (models: readonly ModelChoice[]): void => models.forEach((m) => remembered.set(m.id, m));
 
 export const modelFor = (v: ModelsView, botId: string): string => v.agents[botId] ?? v.default;
+/** What pays for this agent's model, or null when nothing connected can run it. */
+export const paidBy = (v: ModelsView | null, botId: string): string | null => (v ? (modelOf(v, modelFor(v, botId)).pays?.label ?? null) : null);
 export const makerOf = (v: ModelsView, id: string): ModelMaker => v.makers.find((m) => m.id === id) ?? { id, name: id, plan: null };
 
 /** How it would be paid for, as the design says it under a model. */

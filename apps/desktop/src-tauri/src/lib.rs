@@ -695,6 +695,21 @@ async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("could not open it: {e}"))
 }
 
+/// The microphone and the camera, for Lobstack's own window and no other.
+///
+/// It opens them only when somebody presses the button for it, so that press is
+/// the yes, and the system's own question (a Mac asks one) still comes after.
+/// Without this, a Linux window is refused before anybody is asked, and Windows
+/// asks on behalf of "tauri.localhost", where one wrong click can't be undone.
+/// A company's page in a window of ours gets what its system does by itself.
+fn may_use(window: &str, kind: tauri::webview::PermissionKind) -> tauri::webview::PermissionResponse {
+    use tauri::webview::{PermissionKind, PermissionResponse};
+    match (window, kind) {
+        ("main", PermissionKind::Microphone | PermissionKind::Camera) => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    }
+}
+
 /// The window label of Lobstack's own browser. One window, reused.
 const WEB_WINDOW: &str = "web";
 
@@ -2008,6 +2023,7 @@ pub fn run() {
         // is the window's call (lib/notify.ts): only while you are elsewhere.
         .plugin(tauri_plugin_notification::init())
         .plugin(kill_switch())
+        .on_permission_request(|webview, kind| may_use(webview.label(), kind))
         .manage(DaemonProcess(Mutex::new(None)))
         .manage(DaemonToken(Mutex::new(None)))
         .manage(login_page::Place::default())
@@ -2307,6 +2323,17 @@ mod tests {
             Some(KEY_B.to_string())
         });
         assert_eq!(keys[1], VaultKeyLine { key: KEY_C.into(), from: "file" });
+    }
+
+    #[test]
+    fn only_our_own_window_may_listen() {
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        for kind in [PermissionKind::Microphone, PermissionKind::Camera] {
+            assert!(matches!(may_use("main", kind), PermissionResponse::Allow));
+            assert!(matches!(may_use(WEB_WINDOW, kind), PermissionResponse::Default));
+            assert!(matches!(may_use("login", kind), PermissionResponse::Default));
+        }
+        assert!(matches!(may_use("main", PermissionKind::Geolocation), PermissionResponse::Default));
     }
 
     #[test]

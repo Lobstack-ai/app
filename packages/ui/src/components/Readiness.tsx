@@ -13,11 +13,13 @@ import { starterPrompts } from '../lib/starters.js';
 import { BotSigil } from './Sigil.js';
 import { LobstackMark } from './LobstackMark.js';
 import './readiness.css';
+import { paidBy, useModels } from '../desktop/models.js';
 import { roleLine } from '../lib/format.js';
 
 /** The readiness of one bot, recomputed from the store on every change. */
 export function useBotReadiness(bot: Bot | undefined): ReadinessItem[] {
   const state = useAppState();
+  const thinksWith = useModels();
   return useMemo(
     () =>
       bot
@@ -28,11 +30,12 @@ export function useBotReadiness(bot: Bot | undefined): ReadinessItem[] {
             repos: knownRepos(state),
             connectors: state.connectors,
             presence: presenceFor(state, bot.id),
+            paidBy: paidBy(thinksWith, bot.id),
           })
         : [],
     // `presence` is read through the helper; the record is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bot, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence],
+    [bot, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence, thinksWith],
   );
 }
 

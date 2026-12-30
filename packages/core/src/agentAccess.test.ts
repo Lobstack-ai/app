@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchApprovalRule, ruleSubject, sanitizeApprovalRules } from './approvalRules.js';
-import { accessNote, accessRefusal, cleanAccess, DEFAULT_ACCESS, NO_ACCESS, toolAllowed, type AccessAsk } from './agentAccess.js';
+import { accessNote, accessRefusal, accessRefusedLine, cleanAccess, DEFAULT_ACCESS, NO_ACCESS, toolAllowed, type AccessAsk } from './agentAccess.js';
 
 const ask = (a: Partial<AccessAsk>): AccessAsk => ({ kind: 'mcp', server: null, target: '', ...a });
 
@@ -51,5 +51,11 @@ describe('an app it may only read', () => {
     expect(matchApprovalRule(rule, call('create_draft', false))?.decision).toBe('deny');
     expect(matchApprovalRule(rule, call('search', true))).toBeNull();
     expect(ruleSubject(rule[0]!, () => 'Gmail')).toBe('Changing anything on Gmail');
+  });
+  it('tells the person whose setting stopped it, and nothing meant for the agent', () => {
+    const save = ask({ kind: 'files', target: 'save:/home/me/a.md' });
+    expect(accessRefusedLine('Ledger', { ...DEFAULT_ACCESS, files: 'read' }, save, false)).toBe('Ledger may only look at files on this computer, so it changed nothing');
+    expect(accessRefusedLine('Ledger', NO_ACCESS, save, false)).toBe('Ledger has no access to files on this computer, so it did nothing there');
+    expect(accessRefusedLine('Ledger', DEFAULT_ACCESS, save, false)).toBeNull();
   });
 });

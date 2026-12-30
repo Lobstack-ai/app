@@ -6877,7 +6877,7 @@ function providerAuth(): Bootstrap['auth'] {
       method: 'none',
       detail:
         providerState.configured === 'lobstack'
-          ? 'Not signed in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.'
+          ? 'Not logged in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.'
           : 'No vendor API key on this machine.',
     };
   }

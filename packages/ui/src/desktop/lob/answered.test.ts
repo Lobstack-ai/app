@@ -10,6 +10,9 @@ describe('what was already answered', () => {
   it('is one sentence, however many there were', () => {
     expect(answered([a('granted')], did)).toBe('You said yes: Read the README');
     expect(answered([a('denied')], did)).toBe('You said no: Read the README');
+    /* Nobody asked the person: it never says they answered. */
+    expect(answered([a('denied', 'policy')], did)).toBe('Your settings don’t allow this: Read the README');
+    expect(answered([a('granted'), a('denied', 'policy')], did)).toBe('You said yes once and your settings stopped one');
     expect(answered(Array.from({ length: 11 }, () => a('granted')), did)).toBe('You said yes 11 times');
     expect(answered([a('granted'), a('granted'), a('denied')], did)).toBe('You said yes twice and no once');
     expect(answered([a('denied'), a('denied')], did)).toBe('You said no twice');

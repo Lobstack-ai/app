@@ -108,6 +108,15 @@ export function accessRefusal(access: Readonly<AgentAccess> | null | undefined, 
     : `The person has not given this agent access to ${PLACE_NAME[place]}. Do not try another way. If it is needed, say so and ask them to change it on this agent's page.`;
 }
 
+/** The same, for the person: whose setting it is, not what the agent should do about it. Null when their setting isn't what refused it. */
+export function accessRefusedLine(name: string, access: Readonly<AgentAccess> | null | undefined, ask: AccessAsk, inRepo: boolean): string | null {
+  if (!access) return null;
+  const at = accessPlaceOf(ask, inRepo);
+  if (!at || !short(access[at[0]], at[1])) return null;
+  const [place] = at;
+  return access[place] === 'read' ? `${name} may only look at ${PLACE_NAME[place]}, so it changed nothing` : `${name} has no access to ${PLACE_NAME[place]}, so it did nothing there`;
+}
+
 /** One line for the agent's instructions, so it says what it can't reach instead of trying. */
 export function accessNote(access: Readonly<AgentAccess> | null | undefined): string {
   if (!access) return '';

@@ -11,6 +11,7 @@ import {
   waitingCount,
   type AppState,
 } from '../state/store.js';
+import { paidBy, useModels } from '../desktop/models.js';
 import { displayChannelName } from '../lib/channel.js';
 import { crewNow } from '../lib/crew.js';
 import {
@@ -248,6 +249,7 @@ function AgentRow({
 }): JSX.Element {
   const state = useAppState();
   const unreadBots = useUnread(state.activeWorkspaceId);
+  const thinksWith = useModels();
   const p = presenceFor(state, bot.id);
   const notReady =
     p.state === 'idle' &&
@@ -259,6 +261,7 @@ function AgentRow({
         repos: knownRepos(state),
         connectors: state.connectors,
         presence: p,
+        paidBy: paidBy(thinksWith, bot.id),
       }),
     ) === 'block';
   const waiting = waitingCount(state, bot.id);

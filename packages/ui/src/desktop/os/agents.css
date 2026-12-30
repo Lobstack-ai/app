@@ -235,6 +235,22 @@
 .lobos .os-ps-a {
   padding: 0 24px 12px;
 }
+
+.lobos .os-ps-a textarea {
+  field-sizing: content;
+  min-height: 64px;
+  max-height: 200px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  font-size: var(--t-ui);
+  line-height: 20px;
+  resize: none;
+}
 .lobos .os-ps-n {
   display: grid;
   grid-template-columns: 1fr 1fr;

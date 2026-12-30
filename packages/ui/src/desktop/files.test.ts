@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kindOfFile, typed, tilde, whenChanged } from './os/files/look.js';
+import { kindOfFile, opensLobstack, shortcutOf, typed, tilde, whenChanged } from './os/files/look.js';
 import { AGENTS, agentPlace, chainOf, driveOf, labelOf, RECENTS, TOP, TRASH, upFrom, type World } from './os/files/places.js';
 import { textOf } from './os/files/read.js';
 import { openFile, sameFile, showIn, shownOf, VIEWERS, viewerIs, viewersOpen } from './openFile.js';
@@ -65,6 +65,16 @@ describe('what a file is', () => {
     expect(whenChanged(new Date(2026, 11, 25, 23).toISOString(), now)).toBe('Yesterday');
     expect(whenChanged(new Date(2026, 11, 21, 9).toISOString(), now)).toBe('Monday');
     expect(whenChanged(null, now)).toBe('');
+  });
+});
+
+describe('a shortcut on the desktop', () => {
+  it('goes by the name of what it opens, and Lobstack’s own is left out', () => {
+    expect(shortcutOf('Google Chrome.lnk')).toEqual({ name: 'Google Chrome', end: '.lnk' });
+    expect(shortcutOf('notes.txt')).toBeNull();
+    expect(shortcutOf('.lnk')).toBeNull();
+    expect(['Lobstack.lnk', 'Lobstack.desktop'].every(opensLobstack)).toBe(true);
+    expect(opensLobstack('Lobstack plan.docx')).toBe(false);
   });
 });
 

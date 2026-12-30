@@ -22,7 +22,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { speakAndHear } from './speak-and-hear.mjs';
+import { hear, speak } from './speak-and-hear.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = join(ROOT, 'apps/desktop/src-tauri/target/release/bundle');
@@ -279,12 +279,12 @@ function where() {
   return { dir, exe: join(dir, exe) };
 }
 /* WebView2 reads this from the registry too, and there it holds for a program run as an administrator, as everything on a build machine is. */
-function letUsLook(exe) {
-  for (const root of ['HKLM', 'HKCU']) run('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', basename(exe), '/t', 'REG_SZ', '/d', `--remote-debugging-port=${DEBUG_PORT}`, '/f'], { may: true });
+function letUsLook(exe, more) {
+  for (const root of ['HKLM', 'HKCU']) run('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', basename(exe), '/t', 'REG_SZ', '/d', `--remote-debugging-port=${DEBUG_PORT}${more}`, '/f'], { may: true });
 }
-function open(exe) {
-  letUsLook(exe);
-  const child = spawn(exe, [], { detached: true, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}` } });
+function open(exe, more = '') {
+  letUsLook(exe, more);
+  const child = spawn(exe, [], { detached: true, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}${more}` } });
   child.unref();
 }
 async function started(version) {
@@ -322,15 +322,27 @@ async function windows() {
   await loggingIn();
   await browsing();
   /* It downloads some 150 MB, so a release does not wait on it. */
+  const shot = async (name) => screen(name);
+  let said = null;
   if (process.argv.includes('--voice')) {
-    console.log('\nSpeaking, and hearing what it said');
-    await speakAndHear({ page, say, shot: async (name) => screen(name) });
+    console.log('\nSpeaking');
+    said = await speak({ page, say, shot });
   }
   await quit();
   seen = usable();
-  open(at.exe);
+  /*
+   * The microphone is a real one to the app, which has to be let use it: only
+   * what it hears is a file. Nobody is there to answer a question about it.
+   */
+  const sound = join(mkdtempSync(join(tmpdir(), 'mic-')), 'said.wav');
+  if (said) writeFileSync(sound, said.wav);
+  open(at.exe, said ? ` --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=${sound}` : '');
   await started(VERSION);
   await working('2-opened-again', seen);
+  if (said) {
+    console.log('\nHearing it, through the microphone');
+    await hear({ page, say, shot, seconds: said.seconds });
+  }
   await quit();
 
   console.log('\nTaking it off again');
