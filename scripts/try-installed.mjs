@@ -2,7 +2,7 @@
 /**
  * Install the finished app the way a person does, open it, and see that it works.
  *
- *   node scripts/try-installed.mjs --out=pictures [--signed]
+ *   node scripts/try-installed.mjs --out=pictures [--signed] [--voice]
  *
  * Everything else tests the code. This tests the thing people download: 0.11.15
  * passed every test, was signed, and didn't start on anybody's computer (#205).
@@ -22,6 +22,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { speakAndHear } from './speak-and-hear.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = join(ROOT, 'apps/desktop/src-tauri/target/release/bundle');
@@ -320,6 +321,11 @@ async function windows() {
   console.log('\nLogging in to each plan');
   await loggingIn();
   await browsing();
+  /* It downloads some 150 MB, so a release does not wait on it. */
+  if (process.argv.includes('--voice')) {
+    console.log('\nSpeaking, and hearing what it said');
+    await speakAndHear({ page, say, shot: async (name) => screen(name) });
+  }
   await quit();
   seen = usable();
   open(at.exe);

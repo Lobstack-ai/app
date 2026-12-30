@@ -22,11 +22,16 @@ on:
       - 'packages/runtime/src/loginPage.ts'
       - 'packages/ui/src/desktop/os/settings/PlanSheet.tsx'
       - 'packages/ui/src/lib/loginPage.ts'
+      # Speaking and hearing: a worker and files of its own, fetched on the spot.
+      - 'packages/server/src/voice/**'
+      - 'packages/ui/src/lib/speech.ts'
+      - 'packages/ui/src/lib/transcribe.ts'
       - 'packages/server/src/workspaces/**'
       - 'packages/store/src/schema.ts'
       - 'scripts/package-daemon.mjs'
       - 'scripts/bundle-entry.mjs'
       - 'scripts/try-installed.mjs'
+      - 'scripts/speak-and-hear.mjs'
       - '.github/workflows/installed-app.yml'
 
 concurrency:
@@ -65,10 +70,18 @@ jobs:
       - name: Build the installer
         run: pnpm --filter "@harness/desktop" exec tauri build --bundles ${{ matrix.bundle }}
       - name: Install it and open it
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/try-installed.mjs --out=pictures
+        run: node scripts/try-installed.mjs --out=pictures --voice
+      # Nothing can look inside a Mac app's window, so its service is tried with
+      # the same kind of browser beside it.
+      - name: Speak, and hear what it said
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          pnpm --filter @harness/browser exec playwright-core install webkit
+          node scripts/speak-and-hear.mjs --app=/Applications/Lobstack.app --out=pictures
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v6

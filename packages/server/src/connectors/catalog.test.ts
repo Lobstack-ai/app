@@ -643,13 +643,13 @@ describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
 
 describe('the store batch: thirty apps through their own hosted servers', () => {
   const LOG_IN = [
-    'trello', 'basecamp', 'ticktick', 'evernote', 'granola', 'fathom', 'read-ai', 'lucid', 'superhuman',
-    'jotform', 'mailchimp', 'klaviyo', 'hootsuite', 'close', 'help-scout', 'pandadoc', 'wix', 'framer', 'fal',
+    'trello', 'basecamp', 'ticktick', 'evernote', 'granola', 'fathom', 'lucid', 'superhuman',
+    'jotform', 'mailchimp', 'klaviyo', 'close', 'help-scout', 'pandadoc', 'wix', 'framer', 'fal',
     'runway', 'descript', 'postman', 'context7', 'neon', 'netlify', 'railway', 'grafana',
   ];
 
-  it('logs in to twenty-seven of them with a button', () => {
-    expect(LOG_IN).toHaveLength(27);
+  it('logs in to twenty-five of them with a button', () => {
+    expect(LOG_IN).toHaveLength(25);
     for (const kind of LOG_IN) {
       const e = catalogEntry(kind)!;
       expect(e, kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
@@ -659,8 +659,15 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
     }
   });
 
+  it('offers no log-in to the two whose own side turned us away, and says so', () => {
+    expect(catalogEntry('read-ai')).toMatchObject({ status: 'requested', blocker: 'vendor' });
+    expect(validateConnectorConfig('read-ai', {}, {})).toMatch(/Waiting on Read AI/);
+    expect(catalogEntry('hootsuite')).toMatchObject({ status: 'requested', blocker: 'vendor' });
+    expect(validateConnectorConfig('hootsuite', {}, {})).toMatch(/Waiting on Hootsuite/);
+  });
+
   it('says “Log in” and “agents” in everything a person reads', () => {
-    for (const kind of [...LOG_IN, 'coda', 'huggingface', 'kiwi']) {
+    for (const kind of [...LOG_IN, 'read-ai', 'hootsuite', 'coda', 'huggingface', 'kiwi']) {
       const e = catalogEntry(kind)!;
       const words = [e.blurb, ...e.examples, ...e.fields.flatMap((f) => [f.label, f.help ?? '', f.link?.label ?? ''])].join(' ');
       expect(words, kind).not.toMatch(/\bsign(ed|ing)?[ -]?in\b|\bbots?\b/i);

@@ -419,47 +419,58 @@ Linux only. A first Test in the app on each OS is the proof.
 
 ## 2026-12-30: the store batch, thirty apps people ask for
 
-**NOT FINISHED: this batch still needs the `--register` run before release.** What is below is
-discovery only, run 2026-12-30 (07:04 UTC). No client was registered with any of these companies and
-nobody has logged in. Advertised registration is not the same as registration that accepts us
-(Dropbox and Figma refuse). Run this once, from the repo root, then put its last three columns in the table:
+Discovery ran at 07:04 UTC. Registration ran at 17:15 UTC, with Brandon's yes, and then the app's own
+log-in code (`McpSignIn`) opened each company's page in a real browser. Nobody has finished a log-in with a
+real account on any of them.
+
+- **26 of 27 registered us. 25 show their own log-in page.**
+- **Hootsuite refuses:** 403 from its content network to every try, from this machine and from a home
+  connection. It is `requested`.
+- **Read AI registers us, then sends the person to `http://api.read.ai/oauth/login`.** Nothing answers on that
+  address: it timed out from both networks. Over https the same address goes on to its log-in. It is `requested` until they fix it.
+- **Context7** shows its security check to an automated browser. It was left alone, so no
+  one has seen the page behind it.
+- **Railway** shows "Authorization Error" to anything that keeps no cookies, the probe included. In a browser
+  it reaches its log-in page.
+- Coda, Hugging Face and Kiwi.com are not registered with: two take a token and one is open.
 
 ```sh
-NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register --only="trello,basecamp,ticktick,evernote,granola,fathom,read ai,lucid,superhuman,jotform,mailchimp,klaviyo,hootsuite,close,help scout,pandadoc,wix,framer,fal,runway,descript,postman,context7,neon,netlify,railway,grafana"
+NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register --only="<names>"
 ```
 
-Any that refuses goes to `status: 'requested'` in `catalog.ts`, with a `blocker` and a `pendingNote`.
-Coda, Hugging Face and Kiwi.com are left out of the command on purpose: the app registers with none of them.
+Every other app was checked again without registering at 17:20 UTC. 78 offer
+registration, and each one that doesn't is already `requested`, takes a token or needs no log-in. Moralis, Helius,
+Brave Search and Adyen could not be reached from here; the app runs those as local programs with a key.
 
 | Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| Trello | https://mcp.trello.com/v1 | 401 + WWW-Authenticate | https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3 | yes | yes | yes | — | — | DCR + PKCE |
-| Basecamp | https://mcp.basecamp.com/mcp | 401 + WWW-Authenticate | https://app.basecamp.com | yes | yes | yes | — | — | DCR + PKCE |
-| TickTick | https://mcp.ticktick.com | 401 + WWW-Authenticate | https://ticktick.com/ | yes | yes | no | — | — | DCR + PKCE |
-| Evernote | https://mcp.evernote.com/mcp | 401 + WWW-Authenticate | https://accounts.evernote.com | yes | yes | no | — | — | DCR + PKCE |
-| Granola | https://mcp.granola.ai/mcp | 401 + WWW-Authenticate | https://mcp-auth.granola.ai | yes | yes | yes | — | — | DCR + PKCE |
-| Fathom | https://api.fathom.ai/mcp | 401 + WWW-Authenticate | https://api.fathom.ai | yes | yes | no | — | — | DCR + PKCE |
-| Read AI | https://api.read.ai/mcp | 401 + WWW-Authenticate | https://authn.read.ai/ | yes | yes | no | — | — | DCR + PKCE |
-| Lucid | https://mcp.lucid.app/mcp | 401 | https://mcp.lucid.app | yes | yes | yes | — | — | DCR + PKCE |
-| Superhuman Mail | https://mcp.mail.superhuman.com/mcp | 401 + WWW-Authenticate | https://mcp.auth.mail.superhuman.com | yes | yes | yes | — | — | DCR + PKCE |
-| Jotform | https://mcp.jotform.com | 401 | https://oauth2.jotform.com | yes | yes | no | — | — | DCR + PKCE |
-| Mailchimp | https://mcp.mailchimp.com/mcp | 401 + WWW-Authenticate | https://oauth.mailchimp.com | yes | yes | yes | — | — | DCR + PKCE |
-| Klaviyo | https://mcp.klaviyo.com/mcp | 401 + WWW-Authenticate | https://mcp.klaviyo.com | yes | yes | yes | — | — | DCR + PKCE |
-| Hootsuite | https://mcp.hootsuite.com/perch | 401 + WWW-Authenticate | https://platform.hootsuite.com | yes | yes | no | — | — | DCR + PKCE |
-| Close | https://mcp.close.com/mcp | 401 + WWW-Authenticate | https://api.close.com | yes | yes | no | — | — | DCR + PKCE |
-| Help Scout | https://mcp.helpscout.net/mcp | 401 + WWW-Authenticate | https://mcp.helpscout.net | yes | yes | no | — | — | DCR + PKCE |
-| PandaDoc | https://mcp.pandadoc.com/v1/mcp | 401 + WWW-Authenticate | https://app.pandadoc.com/ | yes | yes | yes | — | — | DCR + PKCE |
-| Wix | https://mcp.wix.com/mcp | 401 + WWW-Authenticate | https://mcp.wix.com | yes | yes | no | — | — | DCR + PKCE |
-| Framer | https://mcp.framer.com/mcp | 401 + WWW-Authenticate | https://api.framer.com/auth/oauth | yes | yes | no | — | — | DCR + PKCE |
-| fal | https://mcp.fal.ai/mcp-relay | 401 + WWW-Authenticate | https://authkit.fal.ai | yes | yes | yes | — | — | DCR + PKCE |
-| Runway | https://mcp.runwayml.com/mcp | 401 + WWW-Authenticate | https://mcp.runwayml.com | yes | yes | no | — | — | DCR + PKCE |
-| Descript | https://api.descript.com/v2/mcp | 401 + WWW-Authenticate | https://auth.descript.com | yes | yes | yes | — | — | DCR + PKCE |
-| Postman | https://mcp.postman.com/minimal | 401 + WWW-Authenticate | https://mcp.postman.com | yes | yes | yes | — | — | DCR + PKCE |
-| Context7 | https://mcp.context7.com/mcp/oauth | 401 + WWW-Authenticate | https://clerk.context7.com | yes | yes | yes | — | — | DCR + PKCE |
-| Neon | https://mcp.neon.tech/mcp | 401 + WWW-Authenticate | https://mcp.neon.tech | yes | yes | yes | — | — | DCR + PKCE |
-| Netlify | https://mcp.netlify.com/mcp | 401 + WWW-Authenticate | https://mcp.netlify.com/ | yes | yes | no | — | — | DCR + PKCE |
-| Railway | https://mcp.railway.com | 401 + WWW-Authenticate | https://backboard.railway.com | yes | yes | yes | — | — | DCR + PKCE |
-| Grafana Cloud | https://mcp.grafana.com/mcp | 401 + WWW-Authenticate | https://mcp.grafana.com/mcp | yes | yes | yes | — | — | DCR + PKCE |
+| Trello | https://mcp.trello.com/v1 | 401 + WWW-Authenticate | https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3 | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Basecamp | https://mcp.basecamp.com/mcp | 401 + WWW-Authenticate | https://app.basecamp.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| TickTick | https://mcp.ticktick.com | 401 + WWW-Authenticate | https://ticktick.com/ | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Evernote | https://mcp.evernote.com/mcp | 401 + WWW-Authenticate | https://accounts.evernote.com | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Granola | https://mcp.granola.ai/mcp | 401 + WWW-Authenticate | https://mcp-auth.granola.ai | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Fathom | https://api.fathom.ai/mcp | 401 + WWW-Authenticate | https://api.fathom.ai | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Read AI | https://api.read.ai/mcp | 401 + WWW-Authenticate | https://authn.read.ai/ | yes | yes | no | yes | **times out** | its page is down |
+| Lucid | https://mcp.lucid.app/mcp | 401 | https://mcp.lucid.app | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Superhuman Mail | https://mcp.mail.superhuman.com/mcp | 401 + WWW-Authenticate | https://mcp.auth.mail.superhuman.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Jotform | https://mcp.jotform.com | 401 | https://oauth2.jotform.com | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Mailchimp | https://mcp.mailchimp.com/mcp | 401 + WWW-Authenticate | https://oauth.mailchimp.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Klaviyo | https://mcp.klaviyo.com/mcp | 401 + WWW-Authenticate | https://mcp.klaviyo.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Hootsuite | https://mcp.hootsuite.com/perch | 401 + WWW-Authenticate | https://platform.hootsuite.com | yes | yes | no | **no, 403** | — | refused |
+| Close | https://mcp.close.com/mcp | 401 + WWW-Authenticate | https://api.close.com | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Help Scout | https://mcp.helpscout.net/mcp | 401 + WWW-Authenticate | https://mcp.helpscout.net | yes | yes | no | yes | log-in page | DCR + PKCE |
+| PandaDoc | https://mcp.pandadoc.com/v1/mcp | 401 + WWW-Authenticate | https://app.pandadoc.com/ | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Wix | https://mcp.wix.com/mcp | 401 + WWW-Authenticate | https://mcp.wix.com | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Framer | https://mcp.framer.com/mcp | 401 + WWW-Authenticate | https://api.framer.com/auth/oauth | yes | yes | no | yes | log-in page | DCR + PKCE |
+| fal | https://mcp.fal.ai/mcp-relay | 401 + WWW-Authenticate | https://authkit.fal.ai | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Runway | https://mcp.runwayml.com/mcp | 401 + WWW-Authenticate | https://mcp.runwayml.com | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Descript | https://api.descript.com/v2/mcp | 401 + WWW-Authenticate | https://auth.descript.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Postman | https://mcp.postman.com/minimal | 401 + WWW-Authenticate | https://mcp.postman.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Context7 | https://mcp.context7.com/mcp/oauth | 401 + WWW-Authenticate | https://clerk.context7.com | yes | yes | yes | yes | security check | DCR + PKCE |
+| Neon | https://mcp.neon.tech/mcp | 401 + WWW-Authenticate | https://mcp.neon.tech | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Netlify | https://mcp.netlify.com/mcp | 401 + WWW-Authenticate | https://mcp.netlify.com/ | yes | yes | no | yes | log-in page | DCR + PKCE |
+| Railway | https://mcp.railway.com | 401 + WWW-Authenticate | https://backboard.railway.com | yes | yes | yes | yes | log-in page | DCR + PKCE |
+| Grafana Cloud | https://mcp.grafana.com/mcp | 401 + WWW-Authenticate | https://mcp.grafana.com/mcp | yes | yes | yes | yes | log-in page | DCR + PKCE |
 | Coda | https://coda.io/apis/mcp | 401 + WWW-Authenticate | https://coda.io | yes | yes | no | — | — | DCR + PKCE |
 | Hugging Face | https://huggingface.co/mcp?login | 429 | https://huggingface.co | yes | yes | yes | — | — | DCR + PKCE |
 | Kiwi.com | https://mcp.kiwi.com | 200 | — | no | no | no | — | — | HTTP 200 — no protected-resource metadata (Resource server does not implement OAuth 2.0 Protected Resource Metadata.) |
