@@ -1,5 +1,204 @@
 [
  {
+  "id": "arm-math",
+  "version": "1.0.0",
+  "name": "Arm Math",
+  "sub": "Astac",
+  "line": "Joint limits, reach and gentle moves for a robot arm",
+  "about": "Find the joint angles that put the hand on a point, or the reason it can’t get there. Check joint limits, turn degrees into radians, and work out the poses between two others. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 8,
+  "inside": [
+   [
+    "clamp",
+    "A value kept between two others. Something that isn't a number becomes the lower one"
+   ],
+   [
+    "joint_ok",
+    "Whether a joint may be at this angle. The limits themselves are allowed"
+   ],
+   [
+    "past_limits",
+    "Which joints are past their limits, counted from 1. A joint with no limit written down counts as past it"
+   ],
+   [
+    "radians",
+    "Degrees to radians"
+   ],
+   [
+    "degrees",
+    "Radians to degrees"
+   ],
+   [
+    "same_turn",
+    "The same direction, written between -180 and 180"
+   ],
+   [
+    "sine",
+    "The sine of an angle in degrees"
+   ],
+   [
+    "cosine",
+    "The cosine of an angle in degrees"
+   ],
+   [
+    "direction",
+    "The direction from the middle to a point, in degrees. 0 is along x, 90 is along y"
+   ],
+   [
+    "square_root",
+    "A square root. 0 for anything below 0"
+   ],
+   [
+    "distance",
+    "How far it is between two points"
+   ],
+   [
+    "hand_at",
+    "Where the hand of an arm with two parts ends up. The elbow is measured from a straight arm"
+   ],
+   [
+    "reach",
+    "The shoulder and elbow angles that put the hand on a point, or why it can't. Most points have two answers: flip gives the other one. It doesn't look at your joint limits, so check those too"
+   ],
+   [
+    "can_reach",
+    "Whether the hand can get to a point at all"
+   ],
+   [
+    "smooth_step",
+    "How far along a move should be, from 0 to 1, when this much of its time has passed. It starts and ends gently"
+   ],
+   [
+    "pose_between",
+    "The joint angles partway between two poses. Empty when the poses don't have the same number of joints"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "battery",
+  "version": "1.0.0",
+  "name": "Battery",
+  "sub": "Astac",
+  "line": "Hours left, when to charge, and whether a job fits",
+  "about": "Work out how long a robot can go on, when to send it to its charger, and whether a job fits with a reserve left over. Includes a rough guess of how worn a battery is from its cycles. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 6,
+  "inside": [
+   [
+    "charge_in",
+    "What's in the battery right now, in watt hours. Below 0% counts as empty, and over 100% as full"
+   ],
+   [
+    "hours_left",
+    "Hours until it's empty at this use. Endless when it uses nothing"
+   ],
+   [
+    "hours_until",
+    "Hours until it's down to the reserve, which is when to charge. 0 means now"
+   ],
+   [
+    "charge_now",
+    "Whether it should go to its charger now"
+   ],
+   [
+    "job_takes",
+    "The charge a job takes, in percent of the battery. 100 when the battery has no size"
+   ],
+   [
+    "job_fits",
+    "Whether a job fits in what's left, with the reserve still there at the end"
+   ],
+   [
+    "charge_hours",
+    "Hours on the charger to get from one charge to another. The last part is often slower than this. Endless when the charger gives nothing"
+   ],
+   [
+    "health_from",
+    "A rough guess of how much of its first size a battery still has, in percent. Makers usually count the cycles until 80% is left. This draws a straight line through that, and a real battery can drop faster near the end"
+   ],
+   [
+    "size_now",
+    "The size a worn battery really has, in watt hours"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "bin-counter",
+  "version": "1.0.0",
+  "name": "Bin Counter",
+  "sub": "Code",
+  "line": "Compares what the camera counts with your stock list",
+  "about": "Reads the counts from your camera app, compares them with your stock list and tells you what’s short. A count the camera isn’t sure of is never ordered from: you’re asked to count that bin by hand. Each order waits for your yes. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called vision: your own bridge to the camera’s counts",
+   "Your stock list",
+   "An email app, connected"
+  ],
+  "doesnt": "It never orders the same thing twice while the first is on its way",
+  "settings": [
+   {
+    "id": "sure",
+    "ask": "How sure the camera has to be, in percent",
+    "kind": "number",
+    "default": "80",
+    "min": 50,
+    "max": 100
+   },
+   {
+    "id": "minutes",
+    "ask": "Don’t use a photo older than this many minutes",
+    "kind": "number",
+    "default": "60",
+    "min": 1,
+    "max": 1440
+   },
+   {
+    "id": "signed",
+    "ask": "Who signs the orders?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "robots": true,
+  "tests": 12,
+  "inside": [],
+  "can": [
+   "read from Vision (get counts)",
+   "read files and save new ones",
+   "read email",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every weekday at 8:00",
+  "apps": [
+   "vision"
+  ]
+ },
+ {
   "id": "cash-guard",
   "version": "1.0.0",
   "name": "Cash Guard",
@@ -215,6 +414,172 @@
   "apps": []
  },
  {
+  "id": "drive-math",
+  "version": "1.0.0",
+  "name": "Drive Math",
+  "sub": "Astac",
+  "line": "Wheel speeds, stopping distance and travel time",
+  "about": "For a robot on two driven wheels. Turn a speed and a turn into wheel speeds, see how much room it needs to stop, how long a trip takes, and change speed a little at a time. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 10,
+  "inside": [
+   [
+    "wheel_speeds",
+    "How fast each wheel has to go to drive at one speed and turn at another. Apart is the distance between the wheels"
+   ],
+   [
+    "motion_of",
+    "The other way round: how the robot moves when its wheels go this fast. With no distance between the wheels there's no turn to work out, so it's 0"
+   ],
+   [
+    "keep_under",
+    "Both wheels slowed by the same share, so neither goes over its top speed and the robot stays on its curve"
+   ],
+   [
+    "wheel_rpm",
+    "Turns of the wheel in a minute, from its speed and how wide it is across. 0 when the wheel has no size"
+   ],
+   [
+    "stopping_distance",
+    "How far it rolls before it stands still: first while it reacts, then while it brakes. Endless when it can't brake"
+   ],
+   [
+    "stops_within",
+    "Whether it can stop in the room it has"
+   ],
+   [
+    "top_speed_for",
+    "The fastest it may go and still stop in this much room. 0 when it can't"
+   ],
+   [
+    "braking_downhill",
+    "What's left of its braking on a slope down, in percent. Below 0 means it can't stop there at all"
+   ],
+   [
+    "travel_time",
+    "Seconds to go this far, speeding up and slowing down at the same rate. Endless when it can't move"
+   ],
+   [
+    "ramp",
+    "The next speed on the way to the one you want, changing by no more than this much at a time"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "fault-finder",
+  "version": "1.0.0",
+  "name": "Fault Finder",
+  "sub": "Code",
+  "line": "Reads a robot’s fault log and says where to look first",
+  "about": "Groups the faults that repeat, finds the one that keeps coming first, and says what to check. Add your own checks for the codes you know. It’s a guess from the order of the log, so a person decides. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system"
+  ],
+  "doesnt": "It can’t clear a fault or restart a robot. It only reads",
+  "settings": [
+   {
+    "id": "robots",
+    "ask": "Which robots? Put a comma between them",
+    "kind": "text",
+    "default": "arm-1"
+   },
+   {
+    "id": "gap",
+    "ask": "Faults this many minutes apart belong together",
+    "kind": "number",
+    "default": "5",
+    "min": 1,
+    "max": 240
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get fault log)",
+   "read files and save new ones",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "fleet-morning",
+  "version": "1.0.0",
+  "name": "Fleet Morning",
+  "sub": "Code",
+  "line": "A short report each morning of which robots need a person",
+  "about": "Reads how each robot is and writes down what needs a person: faults, service, low batteries and robots that went quiet. Service tickets are ready to send by email, and each one waits for your yes. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system",
+   "An email app, connected"
+  ],
+  "doesnt": "It can’t move a robot. It only reads from your robots app",
+  "settings": [
+   {
+    "id": "desk",
+    "ask": "Where do service tickets go?",
+    "kind": "text",
+    "default": "service@northwind.example"
+   },
+   {
+    "id": "battery",
+    "ask": "Report a battery below this many percent",
+    "kind": "number",
+    "default": "20",
+    "min": 5,
+    "max": 80
+   },
+   {
+    "id": "service",
+    "ask": "Hours between services",
+    "kind": "number",
+    "default": "500",
+    "min": 10,
+    "max": 20000
+   },
+   {
+    "id": "signed",
+    "ask": "Who signs the tickets?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get fleet)",
+   "read files and save new ones",
+   "read email",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every day at 6:45",
+  "apps": [
+   "robots"
+  ]
+ },
+ {
   "id": "front-desk",
   "version": "1.0.0",
   "name": "Front Desk",
@@ -277,6 +642,53 @@
   "sites": [],
   "runs": null,
   "apps": []
+ },
+ {
+  "id": "patrol-log",
+  "version": "1.0.0",
+  "name": "Patrol Log",
+  "sub": "Code",
+  "line": "Plans a round, asks before each stop, writes down what was seen",
+  "about": "Goes to the nearest point first and skips the blocked ones. One yes sends the robot to one point. It checks the robot again after your yes, and stops if somebody is near, the report is old or it isn’t where it should be. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system",
+   "Your list of points"
+  ],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [
+   {
+    "id": "robot",
+    "ask": "Which robot goes?",
+    "kind": "text",
+    "default": "rover-1"
+   },
+   {
+    "id": "battery",
+    "ask": "Stop below this many percent battery",
+    "kind": "number",
+    "default": "30",
+    "min": 10,
+    "max": 90
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get robot, get sighting)",
+   "read files and save new ones",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "go to in Robots"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": [
+   "robots"
+  ]
  },
  {
   "id": "private",
@@ -443,6 +855,116 @@
   "apps": [
    "robots"
   ]
+ },
+ {
+  "id": "safe-zone",
+  "version": "1.0.0",
+  "name": "Safe Zone",
+  "sub": "Astac",
+  "line": "Does a point or a path touch a zone to keep out of?",
+  "about": "Check a point or a straight path against boxes and circles, with a margin around them. Work out how much to slow down as a person gets closer. When a number is missing or wrong, it counts as inside. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 7,
+  "inside": [
+   [
+    "in_box",
+    "Whether a point is inside a box, given any two opposite corners"
+   ],
+   [
+    "in_circle",
+    "Whether a point is inside a circle"
+   ],
+   [
+    "in_zone",
+    "Whether a point is inside a zone, or closer to it than the margin"
+   ],
+   [
+    "crosses",
+    "Whether a straight path from one point to another touches a zone, or comes closer to it than the margin"
+   ],
+   [
+    "zones_crossed",
+    "The zones a straight path crosses, counted from 1"
+   ],
+   [
+    "route_clear",
+    "Whether a whole route keeps out of every zone. A route with no points isn't clear, because there's nothing to go by"
+   ],
+   [
+    "slow_factor",
+    "The share of full speed to go at, by how far away the nearest person is: 0 up to the first distance, 1 from the second, and in between a bit at a time. Settings that don't make sense give 0"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "sensor-check",
+  "version": "1.0.0",
+  "name": "Sensor Check",
+  "sub": "Astac",
+  "line": "Tells you when a reading can’t be trusted",
+  "about": "Find readings that stand out, are too old, are stuck or slowly drift. Smooth them with a moving average, and let three sensors vote. When they don’t agree, it says so and picks nothing. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 7,
+  "inside": [
+   [
+    "average",
+    "The average of some readings"
+   ],
+   [
+    "middle",
+    "The middle reading. One wild value hardly moves it, unlike an average"
+   ],
+   [
+    "moving_average",
+    "Each reading averaged with the ones just before it, over the last few. The first ones have fewer to go on"
+   ],
+   [
+    "outliers",
+    "Which readings stand far from the rest, counted from 1. Times is how strict it is: 3 is usual, and more finds fewer. Least is the smallest difference that matters to you. With fewer than 3 readings nothing can stand out, but one that isn't a number always does"
+   ],
+   [
+    "is_old",
+    "Whether a reading is too old to use. An age that can't be right counts as old"
+   ],
+   [
+    "vote",
+    "What three sensors agree on: the middle one, if another is close to it. When no two agree, it says so and picks nothing"
+   ],
+   [
+    "odd_one",
+    "Which of three sensors is the odd one out: 1, 2 or 3. 0 when all of them agree, or when it can't tell"
+   ],
+   [
+    "drift",
+    "How much the readings creep up or down from one to the next, by the straight line that fits them best. They have to be evenly spaced"
+   ],
+   [
+    "is_stuck",
+    "Whether the last few readings are exactly the same, which a working sensor rarely does"
+   ],
+   [
+    "value_or",
+    "The value, or this one when there isn't any. Pick one that's safe"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
  },
  {
   "id": "smith",

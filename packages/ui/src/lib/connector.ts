@@ -173,8 +173,11 @@ export function matchesQuery(entry: ConnectorCatalogEntry, query: string): boole
  * `list-collections` is "List collections". The raw name is kept as a tooltip
  * for anybody matching it against a run's steps.
  */
-export function toolLabel(name: string): string {
-  const words = name
+export function toolLabel(name: string, app = ''): string {
+  /* `notion-search` in Notion is "Search": an app that says its own name in every tool says nothing by it. */
+  const own = app.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const bare = own && name.toLowerCase().startsWith(own) && /^[_\-\s.]./.test(name.slice(own.length)) ? name.slice(own.length + 1) : name;
+  const words = bare
     .replace(/^browser_/, '')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .split(/[_\-\s.]+/)

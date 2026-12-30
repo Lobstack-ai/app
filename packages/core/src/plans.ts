@@ -87,7 +87,7 @@ export interface ModelChoice {
 
 /* ---- the whole catalog (models.dev) ---- */
 
-export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'open' | 'free' | 'makes';
+export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'hears' | 'watches' | 'open' | 'free' | 'makes';
 /** `top`: sold by many, and not old. */
 export type CatalogSort = 'top' | 'new' | 'cheap' | 'long' | 'sold';
 
@@ -107,6 +107,9 @@ export interface CatalogModel {
   tools: boolean;
   thinks: boolean;
   sees: boolean;
+  /** Takes recordings, and takes video. */
+  hears: boolean;
+  watches: boolean;
   /** Anybody may download it. */
   open: boolean;
   /** Somebody gives it away. */

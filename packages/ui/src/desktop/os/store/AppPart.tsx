@@ -67,6 +67,7 @@ export function AppTools({ connector, entry }: { connector: Connector | undefine
   const [live, setLive] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
+  const name = entry?.label ?? connector?.label ?? '';
   const tools = live ?? entry?.sampleTools ?? [];
   if (tools.length === 0 && !connector) return null;
   const shown = all ? tools : tools.slice(0, 12);
@@ -94,7 +95,7 @@ export function AppTools({ connector, entry }: { connector: Connector | undefine
       <div className={p('ap-chips')}>
         {shown.map((t) => (
           <span key={t} className="os-chip" title={t}>
-            {toolLabel(t)}
+            {toolLabel(t, name)}
           </span>
         ))}
         {tools.length > shown.length ? (
@@ -103,18 +104,20 @@ export function AppTools({ connector, entry }: { connector: Connector | undefine
           </button>
         ) : null}
       </div>
-      {entry && entry.examples.length > 0 ? (
-        <>
-          <small className={p('muted')} style={{ display: 'block', margin: '16px 0 6px' }}>
-            Things people ask
-          </small>
-          {entry.examples.map((x) => (
-            <p key={x} className={p('muted')} style={{ margin: '4px 0' }}>
-              “{x}”
-            </p>
-          ))}
-        </>
-      ) : null}
+    </Blk>
+  );
+}
+
+/** Things to ask an agent that has it, in the person's own words. */
+export function AppAsks({ entry }: { entry: ConnectorCatalogEntry | undefined }): JSX.Element | null {
+  if (!entry || entry.examples.length === 0) return null;
+  return (
+    <Blk title="Try Asking">
+      <div className="os-asks">
+        {entry.examples.slice(0, 4).map((x) => (
+          <p key={x}>{x}</p>
+        ))}
+      </div>
     </Blk>
   );
 }

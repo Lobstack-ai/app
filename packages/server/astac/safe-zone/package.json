@@ -1,0 +1,13 @@
+{
+  "id": "safe-zone",
+  "version": "1.0.0",
+  "name": "Safe Zone",
+  "sub": "Astac",
+  "line": "Does a point or a path touch a zone to keep out of?",
+  "about": "Check a point or a straight path against boxes and circles, with a margin around them. Work out how much to slow down as a person gets closer. When a number is missing or wrong, it counts as inside. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true
+}

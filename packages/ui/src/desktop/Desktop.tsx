@@ -89,6 +89,7 @@ import './os/lobstack.css';
 import './os/mail.css';
 import './os/calendar.css';
 import './os/agents.css';
+import './os/store/store.css';
 import './shell/shell.css';
 import './shell/tools.css';
 

@@ -1,0 +1,253 @@
+// Arm Math: sums for a robot arm. Put this file beside your program and add:
+//   import "arm-math.astc"
+// Angles are in degrees. Lengths can be any unit, as long as it's the same one everywhere.
+// It isn't a safety system. Emergency stops and fences stay in charge.
+
+type Limit {
+  low: Float
+  high: Float
+}
+
+type Spot {
+  x: Float
+  y: Float
+}
+
+type Reach {
+  ok: Bool
+  why: Text
+  shoulder: Float
+  elbow: Float
+}
+
+// A value kept between two others. Something that isn't a number becomes the lower one.
+fn clamp(x: Float, low: Float, high: Float) -> Float {
+  if not is_real(x) or x < low { return low }
+  if x > high { high } else { x }
+}
+
+// Whether a joint may be at this angle. The limits themselves are allowed.
+fn joint_ok(angle: Float, may: Limit) -> Bool {
+  is_real(angle) and is_real(may.low) and is_real(may.high) and angle >= may.low and angle <= may.high
+}
+
+// Which joints are past their limits, counted from 1. A joint with no limit written down counts as past it.
+fn past_limits(angles: List[Float], limits: List[Limit]) -> List[Int] {
+  var out: List[Int] = []
+  for i in 0..angles.len() {
+    if i >= limits.len() {
+      out.push(i + 1)
+      continue
+    }
+    if not joint_ok(angles[i], limits[i]) { out.push(i + 1) }
+  }
+  out
+}
+
+// Degrees to radians.
+fn radians(deg: Float) -> Float { deg * 3.141592653589793 / 180.0 }
+
+// Radians to degrees.
+fn degrees(rad: Float) -> Float { rad * 180.0 / 3.141592653589793 }
+
+// The same direction, written between -180 and 180.
+fn same_turn(deg: Float) -> Float { deg - 360.0 * float(round(deg / 360.0)) }
+
+// The sine of an angle in degrees.
+fn sine(deg: Float) -> Float {
+  let turn = same_turn(deg)
+  let near = if turn > 90.0 { 180.0 - turn } else { if turn < -90.0 { -180.0 - turn } else { turn } }
+  let x = radians(near)
+  var term = x
+  var sum = x
+  for i in 1..12 {
+    term = term * (0.0 - x * x) / float(2 * i * (2 * i + 1))
+    sum += term
+  }
+  sum
+}
+
+// The cosine of an angle in degrees.
+fn cosine(deg: Float) -> Float { sine(same_turn(deg) + 90.0) }
+
+// The direction from the middle to a point, in degrees. 0 is along x, 90 is along y.
+fn direction(x: Float, y: Float) -> Float {
+  if x == 0.0 and y == 0.0 { return 0.0 }
+  let wide = if x < 0.0 { 0.0 - x } else { x }
+  let tall = if y < 0.0 { 0.0 - y } else { y }
+  let corner = if tall > wide { 90.0 - flat_angle(wide / tall) } else { flat_angle(tall / wide) }
+  let up = if x < 0.0 { 180.0 - corner } else { corner }
+  if y < 0.0 { 0.0 - up } else { up }
+}
+
+// A square root. 0 for anything below 0.
+fn square_root(x: Float) -> Float {
+  if not is_real(x) { return x }
+  if x <= 0.0 { return 0.0 }
+  var guess = if x > 1.0 { x } else { 1.0 }
+  for i in 0..1200 {
+    let next = (guess + x / guess) / 2.0
+    if next >= guess { break }
+    guess = next
+  }
+  guess
+}
+
+// How far it is between two points.
+fn distance(a: Spot, b: Spot) -> Float {
+  let dx = b.x - a.x
+  let dy = b.y - a.y
+  square_root(dx * dx + dy * dy)
+}
+
+// Where the hand of an arm with two parts ends up. The elbow is measured from a straight arm.
+fn hand_at(upper: Float, fore: Float, shoulder: Float, elbow: Float) -> Spot {
+  Spot {
+    x: upper * cosine(shoulder) + fore * cosine(shoulder + elbow),
+    y: upper * sine(shoulder) + fore * sine(shoulder + elbow)
+  }
+}
+
+// The shoulder and elbow angles that put the hand on a point, or why it can't. Most points have two answers: flip gives the other one. It doesn't look at your joint limits, so check those too.
+fn reach(upper: Float, fore: Float, to: Spot, flip: Bool) -> Reach {
+  if not is_real(upper) or not is_real(fore) or upper <= 0.0 or fore <= 0.0 { return no_reach("both parts of the arm need a length") }
+  let far = distance(Spot { x: 0.0, y: 0.0 }, to)
+  if not is_real(far) { return no_reach("the point isn't a number") }
+  let slack = (upper + fore) * 0.000000001
+  let least = if upper > fore { upper - fore } else { fore - upper }
+  if far > upper + fore + slack { return no_reach("too far away") }
+  if far < least - slack { return no_reach("too close to the shoulder") }
+  let bend = clamp((far * far - upper * upper - fore * fore) / (2.0 * upper * fore), -1.0, 1.0)
+  let side = square_root(1.0 - bend * bend)
+  let turn = if flip { 0.0 - side } else { side }
+  Reach {
+    ok: true,
+    why: "",
+    shoulder: same_turn(direction(to.x, to.y) - direction(upper + fore * bend, fore * turn)),
+    elbow: direction(bend, turn)
+  }
+}
+
+// Whether the hand can get to a point at all.
+fn can_reach(upper: Float, fore: Float, to: Spot) -> Bool { reach(upper, fore, to, false).ok }
+
+// How far along a move should be, from 0 to 1, when this much of its time has passed. It starts and ends gently.
+fn smooth_step(part: Float) -> Float {
+  let t = clamp(part, 0.0, 1.0)
+  t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+// The joint angles partway between two poses. Empty when the poses don't have the same number of joints.
+fn pose_between(from: List[Float], to: List[Float], part: Float) -> List[Float] {
+  var out: List[Float] = []
+  if from.len() != to.len() { return out }
+  let s = smooth_step(part)
+  for i in 0..from.len() { out.push(from[i] + (to[i] - from[i]) * s) }
+  out
+}
+
+fn is_real(x: Float) -> Bool { x - x == 0.0 }
+
+fn no_reach(why: Text) -> Reach { Reach { ok: false, why: why, shoulder: 0.0, elbow: 0.0 } }
+
+// The angle whose tangent is t, for t from 0 to 1. Halving it twice first keeps the sum short.
+
+fn flat_angle(t: Float) -> Float {
+  let a = t / (1.0 + square_root(1.0 + t * t))
+  let b = a / (1.0 + square_root(1.0 + a * a))
+  var term = b
+  var sum = b
+  for i in 1..16 {
+    term = term * (0.0 - b * b)
+    sum += term / float(2 * i + 1)
+  }
+  degrees(sum * 4.0)
+}
+
+fn about(a: Float, b: Float) -> Bool {
+  let d = a - b
+  d < 0.000001 and d > -0.000001 and is_real(d)
+}
+
+test "keeps a value between two others" {
+  expect clamp(5.0, 0.0, 10.0) == 5.0
+  expect clamp(-5.0, 0.0, 10.0) == 0.0
+  expect clamp(50.0, 0.0, 10.0) == 10.0
+  expect clamp(0.0 / 0.0, 2.0, 10.0) == 2.0
+}
+
+test "finds the joints past their limits" {
+  let limits = [Limit { low: -90.0, high: 90.0 }, Limit { low: 0.0, high: 150.0 }]
+  expect past_limits([90.0, 0.0], limits).is_empty()
+  expect past_limits([90.1, -0.1], limits) == [1, 2]
+  expect past_limits([0.0, 10.0, 0.0], limits) == [3]
+  expect past_limits([0.0 / 0.0, 10.0], limits) == [1]
+  expect not joint_ok(5.0, Limit { low: 0.0 / 0.0, high: 90.0 })
+  expect past_limits([], limits).is_empty()
+}
+
+test "turns degrees into radians and back" {
+  expect about(radians(180.0), 3.14159265)
+  expect about(degrees(radians(37.5)), 37.5)
+  expect about(same_turn(270.0), -90.0)
+  expect about(same_turn(-725.0), -5.0)
+}
+
+test "sine, cosine and direction are right" {
+  expect about(sine(30.0), 0.5)
+  expect about(sine(150.0), 0.5)
+  expect about(sine(-90.0), -1.0)
+  expect about(cosine(60.0), 0.5)
+  expect about(cosine(180.0), -1.0)
+  expect about(cosine(3600.0), 1.0)
+  expect about(direction(1.0, 1.0), 45.0)
+  expect about(direction(-1.0, 0.0), 180.0)
+  expect about(direction(0.0, -2.0), -90.0)
+  expect about(direction(-1.0, -1.7320508075688772), -120.0)
+  for d in [-170.0, -91.0, -20.0, 0.0, 12.5, 89.0, 133.0] { expect about(direction(cosine(d), sine(d)), d) }
+}
+
+test "square roots and distances, zero and very large too" {
+  expect about(square_root(2.0), 1.41421356)
+  expect square_root(0.0) == 0.0
+  expect square_root(-4.0) == 0.0
+  expect about(square_root(0.000001), 0.001)
+  expect about(square_root(1000000000000.0), 1000000.0)
+  expect about(distance(Spot { x: 1.0, y: 1.0 }, Spot { x: 4.0, y: 5.0 }), 5.0)
+}
+
+test "the angles it gives put the hand on the point" {
+  for p in [Spot { x: 0.5, y: 0.4 }, Spot { x: -0.3, y: 0.6 }, Spot { x: -0.2, y: -0.55 }, Spot { x: 0.0, y: 0.15 }] {
+    for flip in [true, false] {
+      let r = reach(0.5, 0.4, p, flip)
+      expect r.ok
+      let h = hand_at(0.5, 0.4, r.shoulder, r.elbow)
+      expect about(h.x, p.x)
+      expect about(h.y, p.y)
+    }
+  }
+}
+
+test "says why a point is out of reach" {
+  expect reach(0.5, 0.4, Spot { x: 0.95, y: 0.0 }, false).why == "too far away"
+  expect reach(0.5, 0.4, Spot { x: 0.05, y: 0.0 }, false).why == "too close to the shoulder"
+  expect reach(0.0, 0.4, Spot { x: 0.4, y: 0.0 }, false).why == "both parts of the arm need a length"
+  expect not can_reach(0.5, 0.0, Spot { x: 0.5, y: 0.0 })
+  expect not can_reach(0.0 / 0.0, 0.4, Spot { x: 0.5, y: 0.0 })
+  expect reach(0.5, 0.4, Spot { x: 1.0 / 0.0, y: 0.0 }, false).why == "the point isn't a number"
+  expect can_reach(0.5, 0.4, Spot { x: 0.9, y: 0.0 })
+  expect about(reach(0.5, 0.4, Spot { x: 0.9, y: 0.0 }, false).elbow, 0.0)
+  expect can_reach(0.5, 0.5, Spot { x: 0.0, y: 0.0 })
+}
+
+test "moves gently from one pose to the next" {
+  expect smooth_step(0.0) == 0.0
+  expect smooth_step(1.0) == 1.0
+  expect about(smooth_step(0.5), 0.5)
+  expect smooth_step(-3.0) == 0.0
+  expect smooth_step(7.0) == 1.0
+  expect smooth_step(0.1) < 0.01
+  expect pose_between([0.0, 90.0], [10.0, 50.0], 0.5) == [5.0, 70.0]
+  expect pose_between([0.0, 90.0], [10.0, 50.0], 2.0) == [10.0, 50.0]
+  expect pose_between([0.0], [10.0, 50.0], 0.5).is_empty()
+}

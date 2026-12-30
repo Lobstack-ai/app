@@ -1,0 +1,251 @@
+// Fleet Morning reads how every robot is, writes a short report of what needs a
+// person, and has the service tickets ready. A ticket is an email, and each one
+// waits for its own yes. It never moves a robot: the only thing it can do in the
+// robots app is read.
+//
+// It isn't a safety system. Emergency stops and fences stay in charge.
+//
+// It needs an app called robots, which is your own bridge. It's the same
+// get_fleet that Robot Cell uses. See the README.
+
+app robots {
+  fn get_fleet(limit: Int) -> Data
+}
+
+// What the report says about a robot, and what goes on a ticket. The ticket's
+// words stay the same from day to day, so the same trouble is only sent once.
+// Known is false when the robot leaves out its fault or its hours.
+type State {
+  needs: List[Text]
+  ticket: List[Text]
+  known: Bool
+}
+
+fn low_battery() -> Int { {{battery}} }
+fn service_hours() -> Int { {{service}} }
+fn most() -> Int { 200 }
+
+agent FleetMorning {
+  uses robots, files, mail, memory, notify, clock
+  runs "every day at 6:45"
+
+  fn main() -> Int {
+    let fleet = robots.get_fleet(most()).list("robots") else {
+      notify.tell("The robots app didn't answer this morning, so there's no report")
+      return 0
+    }
+    if fleet.is_empty() {
+      notify.tell("The robots app says there are no robots, so there's no report")
+      return 0
+    }
+
+    var needs: List[Text] = []
+    var fine: List[Text] = []
+    var tickets = Map[Text, List[Text]]
+    var seen: List[Text] = []
+    for r in fleet {
+      let id = plain(r.text("id") else "", 60)
+      if id.is_empty() {
+        needs.push("- A robot without a name is on the list")
+        continue
+      }
+      if seen.contains(id) {
+        needs.push("- {id}: it's on the list twice, so check which one is right")
+        continue
+      }
+      seen.push(id)
+      let s = state_of(r)
+      if s.needs.is_empty() { fine.push(id) } else { needs.push("- {id}: {s.needs.join(". ")}") }
+      let new = not_sent(id, s)
+      if not new.is_empty() { tickets.set(id, new) }
+    }
+
+    var report = "Robots, {clock.today()}\n\nNeeds a person: {needs.len()}\n{if needs.is_empty() { "Nothing" } else { needs.join("\n") }}\n\nNothing to do: {fine.len()}\n{fine.join(", ")}"
+    if fleet.len() >= most() { report += "\n\nThis is only the first {most()}. There may be more robots than this" }
+    if not tickets.is_empty() { report += "\n\nTickets waiting for your yes: {tickets.names().join(", ")}" }
+    let where = "robots/morning-{clock.today()}.txt"
+    if not files.exists(where) { files.save(where, "{report}\n") }
+    notify.tell(if needs.is_empty() { "All {fine.len()} robots look fine this morning" } else { "{needs.len()} of {fleet.len()} robots to look at. {needs[0].drop(2)}" })
+
+    // The report is out before the first question, so nobody waits for it.
+    for id in tickets.names() {
+      let new = tickets.get(id)
+      ask "Send {{desk}} a service ticket for {id}? {new.join(". ")}" {
+        mail.send!("{{desk}}", "Service for {id}", "Robot: {id}\nSeen: {clock.today()} {clock.time()}\n\n- {new.join("\n- ")}\n\nPlease lock it out before anybody works on it.\n\n{{signed}}")
+        let before = memory.read("ticket {id}") else ""
+        memory.save("ticket {id}", if before.is_empty() { new.join("\n") } else { "{before}\n{new.join("\n")}" })
+      }
+    }
+    needs.len()
+  }
+
+  // What isn't on a ticket yet. What's fixed is forgotten, so it gets a new ticket if it comes back.
+  fn not_sent(id: Text, s: State) -> List[Text] uses memory {
+    let before = (memory.read("ticket {id}") else "").lines()
+    if before.is_empty() { return s.ticket }
+    var new: List[Text] = []
+    var still: List[Text] = []
+    for t in s.ticket { if before.contains(t) { still.push(t) } else { new.push(t) } }
+    // A robot that leaves something out may still have the trouble, so nothing is forgotten.
+    if not s.known { return new }
+    if still.is_empty() { memory.forget("ticket {id}") } else { memory.save("ticket {id}", still.join("\n")) }
+    new
+  }
+}
+
+// What a robot leaves out is said, never guessed.
+fn state_of(r: Data) -> State {
+  var needs: List[Text] = []
+  var ticket: List[Text] = []
+  let age = r.int("seconds_since_report") else -1
+  if age < 0 { return State { needs: ["it doesn't say when it last reported"], ticket: ticket, known: false } }
+  if age > 900 { return State { needs: ["no word from it for {how_long(age)}"], ticket: ticket, known: false } }
+
+  if r.bool("emergency_stop") else false { needs.push("its emergency stop is on. Go and look before anybody resets it") }
+  if not r.has("emergency_stop") { needs.push("it doesn't say whether its emergency stop is on") }
+
+  let fault = plain(r.text("fault") else "", 200)
+  if not fault.is_empty() {
+    needs.push("it reports a fault: {fault}")
+    ticket.push("Fault: {fault}")
+  }
+  if not r.has("fault") { needs.push("it doesn't say whether it has a fault") }
+
+  let hours = r.int("hours_since_service") else -1
+  if hours < 0 { needs.push("it doesn't say when it was last serviced") }
+  if hours >= service_hours() {
+    needs.push("{hours} hours since its last service")
+    ticket.push("Service is due")
+  }
+
+  let battery = r.int("battery_percent") else -1
+  if battery < 0 or battery > 100 { needs.push("it doesn't say how full it is") } else {
+    if battery < low_battery() { needs.push("only {battery}% battery") }
+  }
+  State { needs: needs, ticket: ticket, known: r.has("fault") and hours >= 0 }
+}
+
+fn how_long(seconds: Int) -> Text {
+  if seconds >= 172800 { return "{seconds / 86400} days" }
+  if seconds >= 7200 { "{seconds / 3600} hours" } else { "{seconds / 60} minutes" }
+}
+
+// What a robot sends, on one line and not too long.
+fn plain(text: Text, longest: Int) -> Text {
+  let line = text.lines().join(" ").trim()
+  if line.len() > longest { "{line.take(longest)}…" } else { line }
+}
+
+fn one(id: Text, fault: Text, hours: Int, battery: Int) -> Text {
+  "\{\"id\":\"{id}\",\"emergency_stop\":false,\"seconds_since_report\":2,\"fault\":\"{fault}\",\"hours_since_service\":{hours},\"battery_percent\":{battery}\}"
+}
+
+fn fleet(list: List[Text]) -> Text { "\{\"robots\":[{list.join(",")}]\}" }
+
+test "a good morning: a report, and nothing asked" {
+  trial.today("2026-12-30")
+  trial.app("robots.get_fleet", fleet([one("arm-1", "", 5, 90), one("cart-1", "", 0, {{battery}})]))
+  trial.yes()
+  expect FleetMorning.run() == 0
+  expect trial.did("notify.tell \"All 2 robots look fine")
+  expect trial.read("robots/morning-2026-12-30.txt").contains("Nothing to do: 2\narm-1, cart-1")
+  expect not trial.did("mail.send")
+}
+
+test "one yes sends one ticket, and the next morning it isn't sent again" {
+  trial.today("2026-12-30")
+  trial.app("robots.get_fleet", fleet([one("arm-1", "Joint 3 too hot", 5, 90), one("arm-2", "Gripper stuck", 5, 90)]))
+  trial.yes()
+  trial.no()
+  expect FleetMorning.run() == 2
+  expect trial.did("mail.send to {{desk}}: \"Service for arm-1\"")
+  expect not trial.did("mail.send to {{desk}}: \"Service for arm-2\"")
+  expect trial.remembered("FleetMorning", "ticket arm-1") == "Fault: Joint 3 too hot"
+  trial.today("2026-12-31")
+  trial.no()
+  expect FleetMorning.run() == 2
+  let next = trial.read("robots/morning-2026-12-31.txt")
+  expect next.contains("arm-1: it reports a fault: Joint 3 too hot")
+  expect next.contains("Tickets waiting for your yes: arm-2")
+}
+
+test "a fault that was fixed and comes back gets a new ticket" {
+  trial.remember("FleetMorning", "ticket arm-1", "Fault: Joint 3 too hot")
+  trial.app("robots.get_fleet", fleet([one("arm-1", "", 5, 90)]))
+  trial.app("robots.get_fleet", fleet([one("arm-1", "Joint 3 too hot", 5, 90)]))
+  trial.yes()
+  FleetMorning.run()
+  expect not trial.did("mail.send")
+  FleetMorning.run()
+  expect trial.did("mail.send")
+}
+
+test "service is due at the limit, not before" {
+  trial.today("2026-12-30")
+  trial.app("robots.get_fleet", fleet([one("a", "", {{service}} - 1, 90), one("b", "", {{service}}, 90)]))
+  trial.yes()
+  expect FleetMorning.run() == 1
+  expect trial.did("mail.send to {{desk}}: \"Service for b\"")
+}
+
+test "a low battery goes in the report and gets no ticket" {
+  trial.app("robots.get_fleet", fleet([one("cart-1", "", 5, 0)]))
+  trial.yes()
+  expect FleetMorning.run() == 1
+  expect trial.read("robots/morning-2026-01-05.txt").contains("cart-1: only 0% battery")
+  expect not trial.did("mail.send")
+}
+
+test "what a robot leaves out is said, not guessed" {
+  trial.app("robots.get_fleet", """{"robots":[{"id":"a"},{"id":"b","seconds_since_report":10800,"fault":"Old news"},{"id":"c","seconds_since_report":1},{"seconds_since_report":1},{"id":"c","seconds_since_report":1}]}""")
+  trial.yes()
+  expect FleetMorning.run() == 5
+  let said = trial.read("robots/morning-2026-01-05.txt")
+  expect said.contains("a: it doesn't say when it last reported")
+  expect said.contains("b: no word from it for 3 hours")
+  expect said.contains("c: it doesn't say whether its emergency stop is on. it doesn't say whether it has a fault")
+  expect said.contains("A robot without a name")
+  expect said.contains("c: it's on the list twice")
+  expect not trial.did("mail.send")
+}
+
+test "an emergency stop needs a person" {
+  trial.app("robots.get_fleet", """{"robots":[{"id":"arm-1","emergency_stop":true,"seconds_since_report":2,"fault":"","hours_since_service":1,"battery_percent":80}]}""")
+  expect FleetMorning.run() == 1
+  expect trial.did("notify.tell \"1 of 1 robots to look at. arm-1: its emergency stop is on")
+}
+
+test "no answer isn't the same as no trouble" {
+  expect FleetMorning.run() == 0
+  expect trial.did("notify.tell \"The robots app didn't answer")
+  expect not trial.did("files.save")
+}
+
+test "an empty list says so" {
+  trial.app("robots.get_fleet", """{"robots":[]}""")
+  expect FleetMorning.run() == 0
+  expect trial.did("notify.tell \"The robots app says there are no robots")
+}
+
+test "a robot that leaves out its hours can still get a ticket for a fault, and nothing sent is forgotten" {
+  trial.remember("FleetMorning", "ticket arm-1", "Service is due")
+  trial.app("robots.get_fleet", """{"robots":[{"id":"arm-1","emergency_stop":false,"seconds_since_report":2,"fault":"Fan stopped","battery_percent":101}]}""")
+  trial.yes()
+  expect FleetMorning.run() == 1
+  expect trial.did("mail.send to {{desk}}: \"Service for arm-1\"")
+  expect trial.remembered("FleetMorning", "ticket arm-1") == "Service is due\nFault: Fan stopped"
+  let said = trial.read("robots/morning-2026-01-05.txt")
+  expect said.contains("it doesn't say when it was last serviced")
+  expect said.contains("it doesn't say how full it is")
+}
+
+test "says when there may be more robots than it was given" {
+  var many: List[Text] = []
+  for i in 0..most() { many.push(one("r{i}", "", 5, 90)) }
+  trial.app("robots.get_fleet", fleet(many))
+  FleetMorning.run()
+  expect trial.read("robots/morning-2026-01-05.txt").contains("There may be more robots")
+  expect how_long(900) == "15 minutes"
+  expect how_long(7200) == "2 hours"
+  expect how_long(172800) == "2 days"
+}

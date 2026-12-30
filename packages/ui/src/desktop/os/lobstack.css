@@ -511,3 +511,134 @@
   padding: 12px 20px 20px;
   background: var(--win);
 }
+
+/* ---- a conversation reads like one (2026-12-30) ----
+ * One column for the words and the box you type in. A name once, not on every
+ * line. What was already answered is a sentence, not a stack of boxes. */
+.lobos #win-lob .p-chat,
+.lobos #win-lob .p-chat.p-chdrop {
+  gap: 28px;
+  padding: 32px 24px;
+}
+.lobos #win-lob .p-chat > * {
+  max-width: 760px;
+}
+.lobos #win-lob #chat.p-chat > .p-me {
+  margin-right: max(0px, 50% - 380px);
+  padding: 10px 16px;
+  border-radius: 20px 20px 6px 20px;
+  font-size: 15px;
+  line-height: 23px;
+}
+.lobos #win-lob .p-them {
+  gap: 14px;
+  max-width: 760px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.lobos #win-lob .p-them.lob-on {
+  margin-top: -14px;
+}
+.lob-gap {
+  flex: 0 0 32px;
+}
+.lobos #win-lob .p-lvm .p-lvb {
+  gap: 10px;
+}
+.lob-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  line-height: 20px;
+}
+.lob-who b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lob-who small,
+.lob-day {
+  color: var(--t3);
+  font-size: 12px;
+}
+.lob-day {
+  text-align: center;
+}
+.lobos #win-lob .p-th {
+  margin: 0;
+}
+.lob-did > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 28px;
+  color: var(--t2);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+.lob-did > button > svg:first-child {
+  flex: 0 0 22px;
+  color: var(--goldtext);
+}
+.lob-did > button > svg:last-child:not(:first-child) {
+  flex: 0 0 auto;
+  color: var(--t3);
+  transition: transform 0.18s ease-out;
+}
+.lob-did > button[aria-expanded='true'] > svg:last-child:not(:first-child) {
+  transform: rotate(90deg);
+}
+@media (hover: hover) {
+  .lob-did > button:hover {
+    color: var(--t1);
+  }
+}
+.lob-did-1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--t2);
+  font-size: 14px;
+  line-height: 20px;
+}
+.lob-did-1 > svg {
+  flex: 0 0 22px;
+  align-self: center;
+  color: var(--goldtext);
+}
+.lob-did-1 small {
+  flex: 0 0 auto;
+  color: var(--t3);
+  font-size: 12px;
+}
+.lob-did ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+.lob-did li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.lob-did li > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--t2);
+}
+.lob-did li small {
+  flex: 0 0 auto;
+  color: var(--t3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lobos #win-lob .p-ch-ask {
+  max-width: 760px;
+}

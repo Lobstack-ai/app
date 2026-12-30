@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BotSigil } from '../../../components/Sigil.js';
 import { LobstackMark } from '../../../components/LobstackMark.js';
-import { AppTile } from '../../AppTile.js';
-import { BrandTile } from '../../Brand.js';
+import { AppTile, markOf } from '../../AppTile.js';
+import { brandColor, BrandTile } from '../../Brand.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
 import { AppIcon, G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import type { Wall } from '../../wallpaper.js';
@@ -18,6 +19,8 @@ export function Face({ mark, size, name }: { mark: Mark; size: number; name: str
       return <AppTile kind={mark.kind} size={size} />;
     case 'brand':
       return <BrandTile k={mark.id} size={size} />;
+    case 'maker':
+      return <CompanyLogo id={mark.id} name={name} size={size} />;
     case 'icon':
       return <AppIcon src={mark.src} size={size} />;
     case 'face':
@@ -46,6 +49,9 @@ export function Face({ mark, size, name }: { mark: Mark; size: number; name: str
       );
   }
 }
+
+/** Its own colour, for its page. Black, white and grey logos have none: those pages take the desktop's. */
+export const tintOf = (l: Listing): string => brandColor(l.mark.k === 'app' ? markOf(l.mark.kind) : l.mark.k === 'brand' || l.mark.k === 'maker' ? l.mark.id : null) ?? 'var(--blue)';
 
 /** Who stands behind it. Only what is true: Lobstack's own work. Others show who made them. */
 export const Level = ({ l }: { l: Listing }): JSX.Element | null =>
@@ -97,7 +103,7 @@ export function ActButton({ act, name, big = false }: { act: Act; name: string; 
 export function Card({ l, kind = l.kind, act, onOpen }: { l: Listing; kind?: string; act: Act; onOpen: () => void }): JSX.Element {
   return (
     <div
-      className={p('st-card')}
+      className={`${p('st-card')}${l.photo ? ' os-pcard' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${l.name}. ${l.line}`}
@@ -108,7 +114,7 @@ export function Card({ l, kind = l.kind, act, onOpen }: { l: Listing; kind?: str
         onOpen();
       }}
     >
-      <Face mark={l.mark} size={48} name={l.name} />
+      {l.photo ? <img src={`/store/robots/${l.photo}-s.webp`} alt="" loading="lazy" decoding="async" /> : <Face mark={l.mark} size={48} name={l.name} />}
       <span className={p('st-cb')}>
         <b className={p('clip')}>{l.name}</b>
         <small className={p('muted clip')}>{l.line}</small>
@@ -199,23 +205,19 @@ export function Ask({ label, onClose, foot, children }: { label: string; onClose
 }
 /** What it can use, asks for, and can't: the lines of an install sheet. */
 export const Touches = ({ l }: { l: Listing }): JSX.Element => (
-  <>
-    {(
-      [
-        ['yes', 'It can use'],
-        ['ask', 'It asks first before using'],
-        ['no', 'It can’t use'],
-      ] as const
-    ).map(([k, says]) => {
-      const some = l.touch.filter((t) => t[0] === k);
-      return some.length > 0 ? (
-        <div key={k} className={p('st-sg')}>
-          <small className={p('muted')}>{says}</small>
-          {some.map((t) => (
-            <div key={t[1]}>{t[1]}</div>
-          ))}
-        </div>
-      ) : null;
-    })}
-  </>
+  <ul className="os-touch">
+    {(['yes', 'ask', 'no'] as const).flatMap((k) =>
+      l.touch
+        .filter((t) => t[0] === k)
+        .map((t) => (
+          <li key={t[1]} data-k={k}>
+            <G i={({ yes: 'check', ask: 'warn', no: 'x' } as const)[k]} s={16} />
+            <span>
+              {t[1]}
+              {k === 'yes' ? null : <small>{k === 'ask' ? 'Asks you first, every time' : 'Can’t'}</small>}
+            </span>
+          </li>
+        )),
+    )}
+  </ul>
 );

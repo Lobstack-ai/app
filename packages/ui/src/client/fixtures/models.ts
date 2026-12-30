@@ -104,7 +104,7 @@ const sellers: SellerView[] = [];
 const CATALOG: CatalogModel[] = LINES.filter(([id]) => /^(pick|or):/.test(id)).map(([id, name, maker, note], i) => {
   const at = id.slice(id.indexOf(':') + 1);
   const by = maker === 'openrouter' ? at.split('/')[0]! : maker;
-  return { id: at, name, maker: by, makerName: MAKERS.find((m) => m.id === by)?.name ?? by.charAt(0).toUpperCase() + by.slice(1), note, released: '', ctx: 200_000, tools: true, thinks: i % 2 === 0, sees: i % 3 === 0, open: maker === 'openrouter', free: false, gives: null, sellers: SELLERS.length, inUsd: null, outUsd: null };
+  return { id: at, name, maker: by, makerName: MAKERS.find((m) => m.id === by)?.name ?? by.charAt(0).toUpperCase() + by.slice(1), note, released: '', ctx: 200_000, tools: true, thinks: i % 2 === 0, sees: i % 3 === 0, hears: i % 6 === 0, watches: false, open: maker === 'openrouter', free: false, gives: null, sellers: SELLERS.length, inUsd: null, outUsd: null };
 });
 function demoCatalog(p: Record<string, unknown>): CatalogPage {
   const words = String(p['q'] ?? '').toLowerCase().split(/\s+/).filter(Boolean);

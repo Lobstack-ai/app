@@ -14,6 +14,17 @@ interface Drawing {
   paths?: Array<[path: string, fill: string]>;
 }
 const BRANDS = data as unknown as Record<string, Drawing | undefined>;
+/** A company's colour, when it has one that says something: not white, black or grey. */
+export function brandColor(k: string | null | undefined): string | null {
+  const b = k ? BRANDS[k] : undefined;
+  for (const c of [b?.bg, b?.fg, ...(b?.paths ?? []).map((x) => x[1])]) {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c ?? '');
+    if (!m) continue;
+    const [r, g, bl] = m.slice(1).map((x) => parseInt(x, 16)) as [number, number, number];
+    if (Math.max(r, g, bl) - Math.min(r, g, bl) > 60) return c!;
+  }
+  return null;
+}
 export const hasBrand = (k: string | null | undefined): k is string => !!k && !!BRANDS[k];
 
 /** Just the mark. `color` replaces its own. */

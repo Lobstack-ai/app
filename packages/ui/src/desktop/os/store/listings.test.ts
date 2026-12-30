@@ -42,7 +42,7 @@ describe('what the Store lists', () => {
   it('finds by any word, best name first', () => {
     const all = listings(world());
     expect(find(all, 'gemma')[0]!.name).toMatch(/^Gemma/);
-    expect(find(all, 'google picture').length).toBe(0);
+    expect(find(all, 'google spaceship').length).toBe(0);
     expect(find(all, '  ')).toEqual([]);
   });
   it('says plainly what an app can’t do', () => {

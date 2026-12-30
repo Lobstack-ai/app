@@ -1,0 +1,200 @@
+// Drive Math: sums for a robot on two driven wheels. Put this file beside your program and add:
+//   import "drive-math.astc"
+// Metres, seconds and degrees. A turn to the left is more than 0.
+// It isn't a safety system. Emergency stops and fences stay in charge.
+
+type Wheels {
+  left: Float
+  right: Float
+}
+
+type Motion {
+  forward: Float
+  turn: Float
+}
+
+// How fast each wheel has to go to drive at one speed and turn at another. Apart is the distance between the wheels.
+fn wheel_speeds(forward: Float, turn: Float, apart: Float) -> Wheels {
+  let extra = turn * 3.141592653589793 / 180.0 * size_of(apart) / 2.0
+  Wheels { left: forward - extra, right: forward + extra }
+}
+
+// The other way round: how the robot moves when its wheels go this fast. With no distance between the wheels there's no turn to work out, so it's 0.
+fn motion_of(w: Wheels, apart: Float) -> Motion {
+  let gap = size_of(apart)
+  Motion {
+    forward: (w.left + w.right) / 2.0,
+    turn: if gap > 0.0 { (w.right - w.left) / gap * 180.0 / 3.141592653589793 } else { 0.0 }
+  }
+}
+
+// Both wheels slowed by the same share, so neither goes over its top speed and the robot stays on its curve.
+fn keep_under(w: Wheels, top: Float) -> Wheels {
+  let l = size_of(w.left)
+  let r = size_of(w.right)
+  let fastest = if l > r { l } else { r }
+  if not is_finite(fastest) or not is_finite(top) or top <= 0.0 { return Wheels { left: 0.0, right: 0.0 } }
+  if fastest <= top { return w }
+  Wheels { left: w.left * top / fastest, right: w.right * top / fastest }
+}
+
+// Turns of the wheel in a minute, from its speed and how wide it is across. 0 when the wheel has no size.
+fn wheel_rpm(speed: Float, across: Float) -> Float {
+  if across <= 0.0 { 0.0 } else { speed * 60.0 / (across * 3.141592653589793) }
+}
+
+// How far it rolls before it stands still: first while it reacts, then while it brakes. Endless when it can't brake.
+fn stopping_distance(speed: Float, braking: Float, reaction: Float) -> Float {
+  let v = size_of(speed)
+  if v == 0.0 { return 0.0 }
+  if not is_finite(v) or not is_finite(braking) or not is_finite(reaction) or braking <= 0.0 { return endless() }
+  let wait = if reaction > 0.0 { reaction } else { 0.0 }
+  v * wait + v * v / (2.0 * braking)
+}
+
+// Whether it can stop in the room it has.
+fn stops_within(speed: Float, braking: Float, reaction: Float, room: Float) -> Bool {
+  is_finite(room) and room >= 0.0 and stopping_distance(speed, braking, reaction) <= room
+}
+
+// The fastest it may go and still stop in this much room. 0 when it can't.
+fn top_speed_for(room: Float, braking: Float, reaction: Float) -> Float {
+  if not is_finite(room) or not is_finite(braking) or not is_finite(reaction) or room <= 0.0 or braking <= 0.0 { return 0.0 }
+  let lost = braking * (if reaction > 0.0 { reaction } else { 0.0 })
+  drive_root(lost * lost + 2.0 * braking * room) - lost
+}
+
+// What's left of its braking on a slope down, in percent. Below 0 means it can't stop there at all.
+fn braking_downhill(braking: Float, slope: Float) -> Float {
+  let s = size_of(slope) / 100.0
+  braking - 9.81 * s / drive_root(1.0 + s * s)
+}
+
+// Seconds to go this far, speeding up and slowing down at the same rate. Endless when it can't move.
+fn travel_time(far: Float, top: Float, speedup: Float) -> Float {
+  let d = size_of(far)
+  if d == 0.0 { return 0.0 }
+  if not is_finite(d) or not is_finite(top) or not is_finite(speedup) or top <= 0.0 or speedup <= 0.0 { return endless() }
+  // A short trip never gets to top speed.
+  if d < top * top / speedup { return 2.0 * drive_root(d / speedup) }
+  d / top + top / speedup
+}
+
+// The next speed on the way to the one you want, changing by no more than this much at a time.
+fn ramp(now: Float, want: Float, most: Float) -> Float {
+  if not is_finite(want) or not is_finite(most) or most <= 0.0 { return now }
+  if want > now + most { return now + most }
+  if want < now - most { now - most } else { want }
+}
+
+fn size_of(x: Float) -> Float { if x < 0.0 { 0.0 - x } else { x } }
+
+fn is_finite(x: Float) -> Bool { x - x == 0.0 }
+
+fn endless() -> Float { 1.0 / 0.0 }
+
+fn drive_root(x: Float) -> Float {
+  if x <= 0.0 { return 0.0 }
+  var guess = if x > 1.0 { x } else { 1.0 }
+  for i in 0..1200 {
+    let next = (guess + x / guess) / 2.0
+    if next >= guess { break }
+    guess = next
+  }
+  guess
+}
+
+fn same_speed(a: Float, b: Float) -> Bool { size_of(a - b) < 0.000001 }
+
+test "straight on, on the spot, and back again" {
+  expect wheel_speeds(1.0, 0.0, 0.5) == Wheels { left: 1.0, right: 1.0 }
+  let spin = wheel_speeds(0.0, 180.0, 0.5)
+  expect same_speed(spin.right, 0.785398163)
+  expect same_speed(spin.left, -0.785398163)
+  let m = motion_of(wheel_speeds(0.8, -35.0, 0.42), 0.42)
+  expect same_speed(m.forward, 0.8)
+  expect same_speed(m.turn, -35.0)
+  expect motion_of(Wheels { left: 1.0, right: 2.0 }, 0.0).turn == 0.0
+}
+
+test "too fast is slowed, and the curve stays the same" {
+  let w = keep_under(Wheels { left: 1.0, right: 4.0 }, 2.0)
+  expect w == Wheels { left: 0.5, right: 2.0 }
+  expect keep_under(Wheels { left: -3.0, right: 1.5 }, 1.0) == Wheels { left: -1.0, right: 0.5 }
+  expect keep_under(Wheels { left: 0.5, right: 1.0 }, 2.0) == Wheels { left: 0.5, right: 1.0 }
+  expect keep_under(Wheels { left: 1.0, right: 1.0 }, 0.0) == Wheels { left: 0.0, right: 0.0 }
+}
+
+test "wheel turns in a minute" {
+  expect same_speed(wheel_rpm(3.141592653589793, 0.2), 300.0)
+  expect wheel_rpm(1.0, 0.0) == 0.0
+}
+
+test "how far it takes to stop" {
+  expect same_speed(stopping_distance(2.0, 1.0, 0.5), 3.0)
+  expect same_speed(stopping_distance(-2.0, 1.0, 0.5), 3.0)
+  expect stopping_distance(0.0, 0.0, 1.0) == 0.0
+  expect stopping_distance(1.0, 0.0, 0.0) > 1000000.0
+  // Twice the speed takes four times the room.
+  expect same_speed(stopping_distance(4.0, 1.0, 0.0), 4.0 * stopping_distance(2.0, 1.0, 0.0))
+}
+
+test "never says it can stop when it can't" {
+  expect stops_within(2.0, 1.0, 0.5, 3.0)
+  expect not stops_within(2.0, 1.0, 0.5, 2.99)
+  expect not stops_within(1.0, 0.0, 0.0, 1000.0)
+  expect not stops_within(0.0 / 0.0, 1.0, 0.0, 1000.0)
+  expect not stops_within(1.0, 1.0, 0.0, 0.0 / 0.0)
+  expect not stops_within(1.0, 1.0, 0.0, -1.0)
+}
+
+test "the top speed for the room it has" {
+  expect same_speed(top_speed_for(3.0, 1.0, 0.5), 2.0)
+  for room in [0.1, 1.0, 12.0] { expect same_speed(stopping_distance(top_speed_for(room, 1.5, 0.3), 1.5, 0.3), room) }
+  expect top_speed_for(0.0, 1.0, 0.5) == 0.0
+  expect top_speed_for(5.0, 0.0, 0.5) == 0.0
+}
+
+test "a slope takes braking away" {
+  expect braking_downhill(2.0, 0.0) == 2.0
+  expect braking_downhill(2.0, 10.0) < 1.03
+  expect braking_downhill(0.5, 10.0) < 0.0
+  expect not stops_within(1.0, braking_downhill(0.5, 10.0), 0.0, 1000.0)
+}
+
+test "time for a short trip, a long one and none" {
+  expect same_speed(travel_time(10.0, 1.0, 0.5), 12.0)
+  expect same_speed(travel_time(0.5, 1.0, 0.5), 2.0)
+  expect same_speed(travel_time(2.0, 1.0, 0.5), 4.0)
+  expect travel_time(0.0, 0.0, 0.0) == 0.0
+  expect travel_time(5.0, 0.0, 1.0) > 1000000.0
+}
+
+test "speeds change a little at a time" {
+  expect ramp(0.0, 1.0, 0.25) == 0.25
+  expect ramp(1.0, -1.0, 0.25) == 0.75
+  expect ramp(0.9, 1.0, 0.25) == 1.0
+  expect ramp(0.5, 1.0, 0.0) == 0.5
+  var v = 0.0
+  for i in 0..4 { v = ramp(v, 1.0, 0.25) }
+  expect v == 1.0
+}
+
+test "a number that isn't one, or a zero, never gives a go" {
+  let bad = 0.0 / 0.0
+  for x in [bad, 1.0 / 0.0, 0.0] {
+    expect top_speed_for(x, 1.0, 0.1) == 0.0
+    expect top_speed_for(1.0, x, 0.1) == 0.0
+    expect stopping_distance(1.0, x, 0.1) > 1000000.0
+    expect travel_time(5.0, x, 1.0) > 1000000.0
+    expect travel_time(5.0, 1.0, x) > 1000000.0
+    expect ramp(0.5, 1.0, x) == 0.5
+    expect keep_under(Wheels { left: 1.0, right: 1.0 }, x).left == 0.0
+  }
+  expect top_speed_for(1.0, 1.0, bad) == 0.0
+  expect stopping_distance(1.0, 1.0, bad) > 1000000.0
+  expect travel_time(bad, 1.0, 1.0) > 1000000.0
+  expect ramp(0.5, bad, 0.1) == 0.5
+  expect keep_under(Wheels { left: bad, right: bad }, 1.0).left == 0.0
+  expect stops_within(0.0, 1.0, 0.0, 0.0)
+}

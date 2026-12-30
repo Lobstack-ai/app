@@ -21,7 +21,7 @@ import { renderMarkdown } from '../../lib/markdown.js';
 import { openPage } from '../../lib/openUrl.js';
 import { G, p } from '../p.js';
 import { Btn, Link, type MenuRow } from '../parts.js';
-import { ApprovalCard, DoneLine } from './Approval.js';
+import { Answered, ApprovalCard } from './Approval.js';
 import { JobCard, Parts, Question, SetupCard, TookIt, Turns } from './Cards.js';
 import { FirstAnswer } from './FirstAnswer.js';
 import { Given, Made } from './FileTile.js';
@@ -65,16 +65,18 @@ export interface TurnProps {
   run?: Run | undefined;
   detail?: RunDetail | undefined;
   approvals: readonly Approval[];
+  /** The same agent said the message above, moments ago: no face and no name again. */
+  goesOn?: boolean;
 }
 
-export const Turn = memo(function Turn({ id, run, detail, approvals }: TurnProps): JSX.Element | null {
+export const Turn = memo(function Turn({ id, run, detail, approvals, goesOn = false }: TurnProps): JSX.Element | null {
   const message = useMessage(id);
   if (!message) return null;
   if (message.authorKind === 'system') return <Said message={message} />;
   if (message.authorKind === 'human') return <Mine message={message} />;
   return (
     <>
-      <Theirs message={message} run={run} detail={detail} approvals={approvals} />
+      <Theirs message={message} run={run} detail={detail} approvals={approvals} goesOn={goesOn} />
       {run ? <SecureCards runId={run.id} calls={detail?.toolCalls ?? NO_CALLS} /> : null}
       <Asks approvals={approvals} />
     </>
@@ -118,7 +120,7 @@ function Mine({ message: m }: { message: Message }): JSX.Element {
   );
 }
 
-function Theirs({ message: m, run, detail, approvals }: { message: Message; run?: Run | undefined; detail?: RunDetail | undefined; approvals: readonly Approval[] }): JSX.Element {
+function Theirs({ message: m, run, detail, approvals, goesOn }: { message: Message; run?: Run | undefined; detail?: RunDetail | undefined; approvals: readonly Approval[]; goesOn: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const given = useAttachments(m.id);
@@ -142,12 +144,15 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
     time(m.createdAt),
   ].filter(Boolean);
   return (
-    <div className={p('them lvm')} data-message-id={m.id}>
-      <BotSigil id={bot?.id} name={bot?.name} size={28} />
+    <div className={`${p('them lvm')}${goesOn ? ' lob-on' : ''}`} data-message-id={m.id} title={goesOn ? time(m.createdAt) : undefined}>
+      {goesOn ? <i className="lob-gap" /> : <BotSigil id={bot?.id} name={bot?.name} size={32} />}
       <div className={p('lvb')}>
-        <div className={p('muted sm')}>
-          {name} · {meta.join(' · ')}
-        </div>
+        {goesOn && meta.length === 1 ? null : (
+          <div className="lob-who">
+            {goesOn ? null : <b>{name}</b>}
+            <small>{meta.join(' · ')}</small>
+          </div>
+        )}
         {run ? (
           <Steps
             run={run}
@@ -158,6 +163,7 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
             watch={live && detail?.steps.some((s) => isBrowserStep(s.summary)) ? <Watch botId={run.botId} /> : undefined}
           />
         ) : null}
+        <Answered list={approvals.filter(settled)} />
         <Given files={given} />
         {m.jobId ? <JobCard jobId={m.jobId} /> : body ? <Words text={body} writing={live} /> : null}
         {!body && run?.status === 'awaiting_approval' ? <SoFar steps={detail?.steps} /> : null}
@@ -291,26 +297,14 @@ function Trouble({ run, detail, name }: { run: Run; detail: RunDetail | undefine
   );
 }
 
-/** What a reply asks of you, and what you already said. A long list of old yeses folds. */
+/** Answered, and nothing more to do about it. What was said goes into the reply it was for, as one line. */
+const settled = (a: Approval): boolean => a.state !== 'pending' && !setupAskOf(a);
+
+/** What a reply asks of you now. */
 function Asks({ approvals }: { approvals: readonly Approval[] }): JSX.Element | null {
-  const [all, setAll] = useState(false);
-  if (approvals.length === 0) return null;
-  const waiting = approvals.filter((a) => a.state === 'pending');
-  const past = approvals.filter((a) => a.state !== 'pending');
-  const shown = all ? past : past.slice(-3);
-  const card = (a: Approval): JSX.Element => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : a.state === 'pending' ? <ApprovalCard key={a.id} approval={a} /> : <DoneLine key={a.id} approval={a} />);
-  return (
-    <>
-      {past.length > shown.length ? (
-        <div className={p('pbk-c')}>
-          <span className={p('muted')}>{past.length - shown.length} earlier answers</span>
-          <Link onClick={() => setAll(true)}>Show Them</Link>
-        </div>
-      ) : null}
-      {shown.map(card)}
-      {waiting.map(card)}
-    </>
-  );
+  const open = approvals.filter((a) => !settled(a));
+  if (open.length === 0) return null;
+  return <>{open.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}</>;
 }
 
 /* ── What a right-click on a message offers, past copying ── */

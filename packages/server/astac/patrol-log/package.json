@@ -1,0 +1,30 @@
+{
+  "id": "patrol-log",
+  "version": "1.0.0",
+  "name": "Patrol Log",
+  "sub": "Code",
+  "line": "Plans a round, asks before each stop, writes down what was seen",
+  "about": "Goes to the nearest point first and skips the blocked ones. One yes sends the robot to one point. It checks the robot again after your yes, and stops if somebody is near, the report is old or it isn’t where it should be. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+    "An app called robots: your own bridge to ROS 2 or the maker’s system",
+    "Your list of points"
+  ],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [
+    {
+      "id": "robot",
+      "ask": "Which robot goes?",
+      "kind": "text",
+      "default": "rover-1"
+    },
+    {
+      "id": "battery",
+      "ask": "Stop below this many percent battery",
+      "kind": "number",
+      "default": "30",
+      "min": 10,
+      "max": 90
+    }
+  ],
+  "robots": true
+}

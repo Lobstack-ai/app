@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Approval, Id, Run } from '@harness/core';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Approval, Id, Message, Run } from '@harness/core';
 import { useActions, useAppState, useSkillHint } from '../../state/app.js';
 import { botById, channelById } from '../../state/store.js';
 import { useThreadChanges } from '../../components/ChangesPanel.js';
@@ -241,9 +241,17 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
             {older.busy ? 'Reading…' : 'Show Earlier Messages'}
           </Btn>
         ) : intro && bot ? <Intro record={intro} bot={bot} /> : empty ? team ? <HelloTeam name={name} members={members} purpose={team.purpose?.trim() || null} /> : bot ? <Hello bot={bot} /> : null : null}
-        {ids.map((id) => {
+        {ids.map((id, i) => {
           const run = runs.get(id);
-          return <Turn key={id} id={id} run={run} detail={run ? state.runDetails[run.id] : undefined} approvals={(run && asks.get(run.id)) || NONE} />;
+          const m = actions.store.getMessage(id);
+          const before = i > 0 ? actions.store.getMessage(ids[i - 1]!) : undefined;
+          const day = m && before && m.createdAt > before.createdAt && dayOf(m.createdAt) !== dayOf(before.createdAt) ? dayOf(m.createdAt) : null;
+          return (
+            <Fragment key={id}>
+              {day ? <div className="lob-day">{day}</div> : null}
+              <Turn id={id} run={run} detail={run ? state.runDetails[run.id] : undefined} approvals={(run && asks.get(run.id)) || NONE} goesOn={!day && goesOn(before, m)} />
+            </Fragment>
+          );
         })}
         {offer && thread ? (
           <div className={p('card apr')} role="group" aria-label="Keep how this was done?">
@@ -297,6 +305,16 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
     </>
   );
 }
+
+/** Today, Yesterday, or the date. */
+function dayOf(iso: string): string {
+  const d = new Date(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+}
+/** The same agent, still talking: within five minutes of what it said last. */
+export const goesOn = (before: Message | undefined, m: Message | undefined): boolean =>
+  !!before && !!m && m.authorKind === 'bot' && before.authorKind === 'bot' && m.authorId === before.authorId && Date.parse(m.createdAt) - Date.parse(before.createdAt) < 5 * 60_000;
 
 /** While a conversation opens. */
 const Reading = (): JSX.Element => (

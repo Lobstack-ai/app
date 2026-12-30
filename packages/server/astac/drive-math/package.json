@@ -1,0 +1,13 @@
+{
+  "id": "drive-math",
+  "version": "1.0.0",
+  "name": "Drive Math",
+  "sub": "Astac",
+  "line": "Wheel speeds, stopping distance and travel time",
+  "about": "For a robot on two driven wheels. Turn a speed and a turn into wheel speeds, see how much room it needs to stop, how long a trip takes, and change speed a little at a time. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true
+}
