@@ -201,7 +201,8 @@ describe.skipIf(!pty)('debugging', () => {
       await call('code.stop', { runId: run.terminalId });
       await until(() => ended !== null, 'it stopped');
     }
-  }, 30_000);
+    // Each language may take the 30 seconds the app gives it to start.
+  }, 90_000);
   it('with nowhere to stop, starts at the first line; and stops where a program breaks', async () => {
     writeFileSync(join(top, FOLDER, 'src/broken.js'), "const user = null;\nconsole.log('before');\nconsole.log(user.name);\n");
     const { run } = await call('code.run', { way: 'file', path: 'src/broken.js', debug: true });
