@@ -427,7 +427,8 @@ async function phase3() {
     // refuses, which makes the very first `docker run` a page that never connects.
     const token = readFileSync(join(DATA, 'token'), 'utf8').trim();
     const boot = await ask(PORT, 'system.bootstrap', {}, token).catch(() => null);
-    record('and the socket accepts that origin', Boolean(boot?.bots?.length));
+    // Not its agents: a new computer has none until the person makes one.
+    record('and the socket accepts that origin', Number(boot?.protocolVersion) > 0);
     // And the origin alone is not a way in: any program can send one.
     const noToken = await ask(PORT, 'system.bootstrap').then(() => 'open', () => 'refused');
     record(
