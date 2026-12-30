@@ -120,23 +120,25 @@ const spending = (w: ComputerWorld): MoneySpending => {
 
 export const isLocked = (): boolean => locked;
 
-/* Rules for Astac agents. Nothing here reads a rule: every sentence comes back as the same one about email. */
+/* Rules for every agent. Nothing here reads a rule: every sentence comes back as the same one about email. */
 const mailRule = (name: string): AstacRule => ({
   name,
   about: 'send email',
   lines: [{ refuse: true, words: 'anyone it’s going to isn’t at northwind.co, and it’s 6:00 pm or later', code: 'refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"' }],
   code: `rule "${name}" {\n  on mail.send(to)\n  refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"\n}`,
   over: ['Ledger', 'Chaser', 'Scout'],
+  unseen: ['Smith', 'Watchtower'],
   stopped: 0,
 });
 let rules: AstacRule[] = [
   { ...mailRule('No email outside the company after 6 pm'), stopped: 3 },
-  { name: 'Ask me before the contracts folder is opened', about: 'read a file', lines: [{ refuse: false, words: 'the file is in the folder “contracts”', code: 'ask when path.lower().starts_with("contracts/")' }], code: 'rule "Ask me before the contracts folder is opened" {\n  on files.read(path)\n  ask when path.lower().starts_with("contracts/")\n}', over: ['Ledger'], stopped: 0 },
+  { name: 'Ask me before the contracts folder is opened', about: 'read a file', lines: [{ refuse: false, words: 'the file is in the folder “contracts”', code: 'ask when path.lower().starts_with("contracts/")' }], code: 'rule "Ask me before the contracts folder is opened" {\n  on files.read(path)\n  ask when path.lower().starts_with("contracts/")\n}', over: ['Ledger'], unseen: [], stopped: 0 },
 ];
 function demoRules(method: string, p: Record<string, unknown>): AstacRulesView | AstacRuleDraft {
   const view = (): AstacRulesView => ({ rules, problem: null, holds: ['Ledger', 'Chaser', 'Scout', 'Smith', 'Watchtower'] });
   const named = /^\s*rule\s+"([^"]*)"/.exec(String(p['code'] ?? ''))?.[1];
-  const one = (): AstacRule => rules.find((r) => r.code === p['code']) ?? mailRule(named ?? String(p['say'] ?? ''));
+  const commands: AstacRule = { name: named ?? '', about: 'run a command', lines: [{ refuse: false, words: 'always', code: 'ask always' }], code: String(p['code'] ?? ''), over: ['Smith', 'Watchtower'], unseen: [], stopped: 0 };
+  const one = (): AstacRule => rules.find((r) => r.code === p['code']) ?? (/\bon code\.run\b/.test(String(p['code'] ?? '')) ? commands : null) ?? mailRule(named ?? String(p['say'] ?? ''));
   switch (method) {
     case 'astacRules.write':
     case 'astacRules.look':

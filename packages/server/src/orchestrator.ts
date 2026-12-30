@@ -112,6 +112,7 @@ import {
   type PastRunsView,
   astacProgram,
   isAstacInstall,
+  isToolOff,
   astacRunsDays,
   botRuntime,
   MAIN_SPACE,
@@ -145,12 +146,14 @@ import { carryOnRuns, originOf } from './astacRuns.js';
 import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
 import { SHELF } from './storeAstac.js';
+import { actsOf, type AskedFor } from './agentActs.js';
+import { buildHelperTool, isJob } from './astacHelper.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney, publishesPublicly } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
-import { buildLocalTools } from './localTools.js';
+import { buildLocalTools, type LocalToolContext } from './localTools.js';
 import { buildSkipStepTool, type WorkflowHooks } from './workflows.js';
 import type { TriggerToolHost } from './triggers/tools.js';
 import type { Renderer } from '@harness/browser/render';
@@ -1126,6 +1129,23 @@ export class Orchestrator {
     const edits = edited && decision !== 'deny' ? this.editsFor(approval, edited) : null;
     /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
     if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
+
+    /*
+     * A card can wait for days, and its words can be changed on it, so the
+     * workspace's rules are asked once more, about what would really be done.
+     * The card stays: the rule can be changed, or the answer can be no.
+     */
+    if (decision !== 'deny') {
+      const kept = allOfDetail(approval.detailJson);
+      const said = this.ruleOver(approval.botId, approval.threadId, {
+        kind: approval.kind,
+        target: approval.target,
+        detail: approval.detail,
+        server: typeof kept.server === 'string' ? kept.server : null,
+        args: edits ? withEdits(kept.args, edits.args) : kept.args,
+      });
+      if (said.say === 'refuse') throw new ProtocolError(ErrorCodes.CONFLICT, said.why);
+    }
 
     /*
      * A letter goes before the yes is written down: if the mail server refuses
@@ -3014,6 +3034,7 @@ export class Orchestrator {
     const desktopOffered = desktopAvailable && (desktopGrant !== null || active.askedForScreen);
     if (desktopOffered) void this.desktop?.prime(bot.id);
     const runsOn = active.way?.engineModel ?? engineModel(bot);
+    let startHandoffRun!: LocalToolContext['startHandoffRun'];
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
@@ -3063,7 +3084,7 @@ export class Orchestrator {
         current().askedHuman = question;
         current().askChoices = choices;
       },
-      startHandoffRun: (h) => {
+      startHandoffRun: (startHandoffRun = (h) => {
         const run = current();
         return this.handoff({
           ...h,
@@ -3079,7 +3100,7 @@ export class Orchestrator {
           client: run.client,
           takeRunSlot,
         });
-      },
+      }),
       /*
        * `split_work`'s waiting half.
        *
@@ -3295,7 +3316,10 @@ export class Orchestrator {
     const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors, project: worktree?.path ?? null }));
     if (astacProgram(botRuntime(bot))) {
-      localTools.push(buildWebSendTool());
+      localTools.push(
+        buildWebSendTool(),
+        buildHelperTool({ store: this.store, bot, threadId: thread.id, start: startHandoffRun, wait: (runId, ms) => this.awaitRuns([runId], ms).then(([r]) => r) }),
+      );
       // One that writes others finds these the way it finds everything else: in its folder.
       astac.stock(programs, SHELF);
     }
@@ -3391,7 +3415,7 @@ export class Orchestrator {
        */
       askAboutRead: (ask: PermissionAsk) => {
         const rule = matchApprovalRule(this.store.bots.get(bot.id)?.approvalRules ?? null, ask);
-        return Boolean(rule && rule.decision !== 'allow');
+        return Boolean(rule && rule.decision !== 'allow') || this.ruleOver(bot.id, thread.id, ask).say !== 'fine';
       },
     };
 
@@ -3962,6 +3986,8 @@ export class Orchestrator {
           ...(grantId ? { grantId } : {}),
           // Which of the agent's approval rules decided it, if one did.
           ...(outcome.action !== 'ask' && outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
+          // Or the workspace's: what "stopped this month" counts.
+          ...(outcome.action === 'auto_deny' && outcome.workspaceRule ? { workspaceRule: outcome.workspaceRule } : {}),
         }),
         initiator: active.initiator,
         startedBy: active.startedBy,
@@ -4093,7 +4119,7 @@ export class Orchestrator {
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target) && !fileToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && (outcome.taint || outcome.workspaceRule)) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target) && !fileToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -4111,11 +4137,14 @@ export class Orchestrator {
         novelty,
         // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
         // Not under an Ask rule: the rule outranks an earned permission, so counting toward one would mislead.
-        towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
+        towardAskingLess: outcome.ruleId || (outcome.action === 'ask' && outcome.workspaceRule) ? null : this.towardAskingLessFor(bot.id, ask, money),
         ...(keys.length ? { secrets: keys } : {}),
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         /* Where the request came from, in one plain line for the card (core taint.ts). */
-        ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        /* A rule the person set comes first: it is why this is a card at all. */
+        ...(outcome.action === 'ask' && outcome.workspaceRule
+          ? { workspaceRule: outcome.workspaceRule, cameAfter: `Asked because of your rule “${outcome.workspaceRule}”` }
+          : outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
@@ -4185,11 +4214,30 @@ export class Orchestrator {
      * finished answer -- payments, approval rules, earned permissions, session
      * rules and "Never ask" alike -- and it can only make it stricter.
      */
-    return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
+    const outcome = applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
       taint: this.taintOf(active),
       movesMoney: mayMoveMoney(ask),
       publishes: publishesPublicly(ask.server),
     });
+    /* And the rules a person set for every agent here, over all of it. With nobody watching, a rule that says ask holds the card in Approvals. */
+    if (outcome.action === 'auto_deny') return outcome;
+    const said = this.ruleOver(botId, active.threadId, ask);
+    if (said.say === 'fine') return outcome;
+    if (said.say === 'ask') return { ...(outcome.action === 'ask' ? outcome : {}), action: 'ask', workspaceRule: said.rule };
+    return { action: 'auto_deny', reason: `${said.why} Do not try another way. Tell the person if it is needed: only they can change the rule.`, workspaceRule: said.rule };
+  }
+
+  /**
+   * What the workspace's rules say about this request, now. An agent written
+   * in Astac is held where it acts instead (runtime astac/engine.ts), before
+   * its question is put to anybody.
+   */
+  private ruleOver(botId: Id, threadId: Id, ask: AskedFor): astac.RuleSaid {
+    const bot = this.store.bots.require(botId);
+    if (astacProgram(botRuntime(bot))) return { say: 'fine' };
+    const [day, time] = astac.dayAndTime(new Date(), personTimeZone());
+    const roots = this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [];
+    return astac.judgeAll(this.astacPrograms(), actsOf(ask, { roots, ...(this.opts.home ? { home: this.opts.home } : {}) }), { who: bot.name, day, time });
   }
 
   private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
@@ -4279,7 +4327,7 @@ export class Orchestrator {
      * Either can still be refused by a rule, or by nobody watching.
      */
     if (outcome.action === 'auto_approve' && this.mustAsk(bot.id, active, ask)) return { action: 'ask' };
-    return astacProgram(botRuntime(bot)) ? this.programPolicy(outcome, active, ask, again) : outcome;
+    return astacProgram(botRuntime(bot)) ? this.programPolicy(bot, outcome, active, ask, again) : outcome;
   }
 
   /**
@@ -4290,10 +4338,20 @@ export class Orchestrator {
    * other agent would be refused. Nothing here can turn a card into a yes.
    * A question of its own (`ask`) waits the same way. A rule that says no, a
    * tool that is off, and installing stay refused.
+   *
+   * A job for a helper is the one thing that goes ahead: the install card named
+   * the helper and said it has its own permissions, and that was the yes. What
+   * the helper then does is judged as its own, starting out marked as having
+   * read a teammate's words, so anything it sends or deletes asks. An agent set
+   * to always ask, or a rule about this, still decides.
    */
-  private programPolicy(outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
+  private programPolicy(bot: Bot, outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
     if (outcome.action === 'auto_approve' && ((ask.kind === 'mcp' && !ask.readOnly) || ask.mustAsk)) return { action: 'ask' };
-    if (outcome.action !== 'auto_deny' || !active.unattended || !(['mcp', 'write'].includes(ask.kind) || (ask.kind === 'setup' && !isAstacInstall(ask)))) return outcome;
+    const job = isJob(ask);
+    if (job && (active.approvalPolicy ?? bot.approvalPolicy) !== 'ask_always' && (matchApprovalRule(bot.approvalRules, ask)?.decision ?? 'allow') === 'allow' && !isToolOff(bot.toolsOff, ask)) {
+      return { action: 'auto_approve', reason: 'You said yes to this helper when you installed the program.' };
+    }
+    if (outcome.action !== 'auto_deny' || !active.unattended || !(job || ['mcp', 'write'].includes(ask.kind) || (ask.kind === 'setup' && !isAstacInstall(ask)))) return outcome;
     const there = again(false);
     return there.action === 'auto_deny' ? outcome : { action: 'ask' };
   }

@@ -18,7 +18,7 @@ import { baseName, type CodeSession } from './session.js';
 
 export type Pane = 'problems' | 'output' | 'terminal' | 'receipts';
 
-const STATUS: Record<string, string> = { 'You approved': p('goldt'), Blocked: p('errt') };
+const STATUS: Record<string, string> = { 'You approved': p('goldt'), Blocked: p('errt'), Failed: p('errt'), 'Not known': p('errt') };
 export function Receipts({ list }: { list: readonly AstacReceipt[] }): JSX.Element {
   return (
     <table className={p('ltab')}>

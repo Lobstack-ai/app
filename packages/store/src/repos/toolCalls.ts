@@ -49,10 +49,22 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
       ORDER BY tc.created_at DESC, tc.rowid DESC`,
   );
 
+  const made = db.prepare(
+    `SELECT r.bot_id, tc.run_id, tc.server, tc.tool, tc.args_json, tc.created_at
+       FROM tool_call tc JOIN run r ON r.id = tc.run_id
+      WHERE tc.created_at >= ? AND COALESCE(tc.simulated, 0) = 0 AND tc.ok = 1
+      ORDER BY tc.created_at DESC, tc.rowid DESC
+      LIMIT ?`,
+  );
+  type Called = { bot_id: string; run_id: string; server: string; tool: string; args_json: string; created_at: string };
+  const called = (rows: Called[]) => rows.map((r) => ({ botId: r.bot_id, runId: r.run_id, server: r.server, tool: r.tool, argsJson: r.args_json, at: r.created_at }));
+
   return {
+    madeSince(sinceIso, limit) {
+      return called(made.all(sinceIso, limit) as Called[]);
+    },
     outsideSince(sinceIso) {
-      const rows = outside.all(sinceIso) as { bot_id: string; run_id: string; server: string; tool: string; args_json: string; created_at: string }[];
-      return rows.map((r) => ({ botId: r.bot_id, runId: r.run_id, server: r.server, tool: r.tool, argsJson: r.args_json, at: r.created_at }));
+      return called(outside.all(sinceIso) as Called[]);
     },
     listByRun(runId) {
       return (selectByRun.all(runId) as ToolCallRow[]).map(toToolCall);

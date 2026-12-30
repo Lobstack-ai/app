@@ -21,6 +21,13 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
       ORDER BY decided_at DESC, rowid DESC
       LIMIT ?`,
   );
+  const stoppedStmt = db.prepare(
+    `SELECT json_extract(detail_json, '$.workspaceRule') AS rule, COUNT(*) AS n
+       FROM approval
+      WHERE state = 'denied' AND decided_by = 'policy' AND created_at >= ?
+        AND json_valid(detail_json) AND json_extract(detail_json, '$.workspaceRule') IS NOT NULL
+      GROUP BY rule`,
+  );
   const selectByRun = db.prepare(
     'SELECT * FROM approval WHERE run_id = ? ORDER BY created_at ASC',
   );
@@ -85,6 +92,9 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
       return (selectGrantedForBot.all(botId, kind, Math.min(500, Math.max(1, limit))) as ApprovalRow[]).map(
         toApproval,
       );
+    },
+    stoppedByRule(sinceIso) {
+      return Object.fromEntries((stoppedStmt.all(sinceIso) as { rule: string; n: number }[]).map((r) => [r.rule, r.n]));
     },
     listDecided(limit) {
       const requested = typeof limit === 'number' && Number.isFinite(limit) ? Math.floor(limit) : 50;

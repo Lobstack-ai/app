@@ -50,7 +50,7 @@ describe('writing a rule from a sentence', () => {
     const r = await write();
     expect(r).toMatchObject({ ok: true, rule: { name: NAME, about: 'send email', over: ['Post'], lines: [{ refuse: true, words: 'anyone it’s going to isn’t at northwind.co, and it’s 6:00 pm or later' }] }, runs: 0 });
     expect(get().rules).toEqual([]);
-    expect(asked[0]).toContain('The agents here: Post.');
+    expect(asked[0]).toContain('The agents here: Triage, Research, Ops, Post.');
     expect(asked[0]).toContain('Nobody has said what the company’s email domain is.');
   });
 
@@ -112,7 +112,7 @@ describe('the rules there are', () => {
 
   it('that can’t be read say so, and can only be taken away', async () => {
     writeFileSync(join(dir, 'rules.astc'), 'rule {');
-    expect(get()).toMatchObject({ rules: [], holds: ['Post'], problem: expect.any(String) });
+    expect(get()).toMatchObject({ rules: [], holds: ['Triage', 'Research', 'Ops', 'Post'], problem: expect.any(String) });
     await expect(async () => set(SIX)).rejects.toThrow();
     expect(await remove(null)).toMatchObject({ rules: [], problem: null });
   });

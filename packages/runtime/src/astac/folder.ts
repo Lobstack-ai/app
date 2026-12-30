@@ -27,6 +27,8 @@ export interface AstacSettings {
   payees?: Record<string, string>;
   /** The connected apps it uses, by the name in its program: the real action behind each one it declares. */
   apps?: Record<string, Record<string, AppPin>>;
+  /** The agents it may give a job to, by the name in its program, in small letters: the one a person said yes to. */
+  helpers?: Record<string, string>;
 }
 
 export function loadState(dir: string): StateFile[] {

@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { ASTAC_INSTALL, astacCardText, astacProgram, astacRuntime, ErrorCodes, ProtocolError, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { Store } from '@harness/store';
+import { canHelp } from './astacHelper.js';
 import type { EventBus } from './bus.js';
 import { catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
@@ -107,6 +108,20 @@ interface Matched {
   pins: NonNullable<astac.AstacSettings['apps']>;
 }
 
+/** The agents a program may give a job to: the ones by those names here, now. A later agent that takes the name isn't one of them. */
+function matchHelpers(ctx: AstacToolContext, agent: astac.AgentPowers): Record<string, string> {
+  return Object.fromEntries(
+    agent.helpers.map((name) => {
+      const bot = ctx.store.bots.findByName(name);
+      if (!bot || !canHelp(bot)) {
+        const here = ctx.store.bots.list().filter(canHelp).map((b) => b.name);
+        throw new Error(`${bot ? `${name} is a program or was put away, so it can’t take a job` : `There’s no agent called ${name} here`}. ${here.length ? `It can ask: ${here.slice(0, 12).join(', ')}.` : 'There’s no agent here it can ask yet.'}`);
+      }
+      return [name.toLowerCase(), bot.id];
+    }),
+  );
+}
+
 /** Every app the program declares, matched with the real one. */
 async function matchApps(ctx: AstacToolContext, agent: astac.AgentPowers, accounts: Record<string, string>): Promise<Matched> {
   const out: Matched = { used: [], pins: {} };
@@ -122,7 +137,7 @@ async function matchApps(ctx: AstacToolContext, agent: astac.AgentPowers, accoun
   return out;
 }
 
-type Considered = Extract<astac.Install, { ok: true }> & { bot: Bot | null } & Matched;
+type Considered = Extract<astac.Install, { ok: true }> & { bot: Bot | null; helpers: Record<string, string> } & Matched;
 
 export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
   const day = (): string => astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0];
@@ -144,7 +159,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     if (there && astacProgram(there.runtime) !== r.agent.name) throw new Error(`There’s already an agent called ${r.agent.name} here. Give the program another name.`);
     const { on } = r.agent;
     if (on?.kind === 'row' && !ctx.store.tables.find(on.of)) throw new Error(`It starts when a row is added to ${on.of}, and there’s no table with that name here. Make the table first, or use the name of one that exists.`);
-    return { ...r, bot: there ?? null, ...(await matchApps(ctx, r.agent, asked.accounts)) };
+    return { ...r, bot: there ?? null, helpers: matchHelpers(ctx, r.agent), ...(await matchApps(ctx, r.agent, asked.accounts)) };
   };
 
   /*
@@ -319,8 +334,8 @@ function installAgent(ctx: AstacToolContext, asked: Asked, r: Considered): Recor
 
   astac.keepProgram(dir, r.files);
   const before = astac.settingsOf(dir, agent.name);
-  const settings: astac.AstacSettings = { ...before, ...asked.settings, apps: r.pins };
-  if (Object.keys(asked.settings).length || r.used.length || before.apps) astac.keepSettings(dir, agent.name, settings);
+  const settings: astac.AstacSettings = { ...before, ...asked.settings, apps: r.pins, helpers: r.helpers };
+  if (Object.keys(asked.settings).length || r.used.length || before.apps || agent.helpers.length || before.helpers) astac.keepSettings(dir, agent.name, settings);
 
   /* What it needs from the apps in the workspace, and nothing it doesn't use. */
   const used = new Set(r.used.map((a) => a.connector.id));

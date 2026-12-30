@@ -76,7 +76,7 @@ const WORDS: Record<string, string> = {
   parse_money: 'Turn text like "$240.00" into Money',
 };
 const METHODS = ['len', 'is_empty', 'contains', 'push', 'sum', 'join', 'starts_with', 'ends_with', 'upper', 'lower', 'trim', 'lines', 'split'];
-const KEYWORDS = ['sites', 'runs', 'agent', 'team', 'builds', 'with', 'enum', 'match', 'import', 'test', 'expect', 'stop', 'break', 'continue', 'uses', 'limit', 'spend', 'per', 'run', 'fn', 'let', 'var', 'for', 'in', 'if', 'else', 'while', 'return', 'ask', 'type', 'and', 'or', 'not', 'true', 'false'];
+const KEYWORDS = ['sites', 'helpers', 'runs', 'agent', 'team', 'builds', 'with', 'enum', 'match', 'import', 'test', 'expect', 'stop', 'break', 'continue', 'uses', 'limit', 'spend', 'per', 'run', 'fn', 'let', 'var', 'for', 'in', 'if', 'else', 'while', 'return', 'ask', 'type', 'and', 'or', 'not', 'true', 'false'];
 const CAPS = Object.keys(CAN).join('|');
 
 /* ---------------------------- reading a file ---------------------------- */
