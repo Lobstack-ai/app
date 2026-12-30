@@ -59,6 +59,8 @@ interface Asked {
   settings: astac.AstacSettings;
   /** Which connection to use, by app, when there is more than one. */
   accounts: Record<string, string>;
+  /** How many things the person said no to its author read first (runtime declined.ts). Said by the engine, not the program. */
+  read: number;
 }
 
 function read(args: unknown): Asked {
@@ -77,7 +79,7 @@ function read(args: unknown): Asked {
   }
   if (payees.length) settings.payees = Object.fromEntries(payees.map(([n, v]) => [n, str(v)]));
   const accounts = Object.fromEntries(Object.entries(obj(a.accounts)).map(([n, v]) => [n.toLowerCase(), str(v)]));
-  return { program, accounts, why: str(a.why).replace(/\s+/g, ' ').trim().slice(0, 300), settings };
+  return { program, accounts, why: str(a.why).replace(/\s+/g, ' ').trim().slice(0, 300), read: Number.isInteger(a.read_declined) ? Math.max(0, a.read_declined as number) : 0, settings };
 }
 
 /** The agent a program is, before it has been checked. */
@@ -152,7 +154,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
 
   const consider = async (asked: Asked, install = false): Promise<Considered> => {
     const files = state();
-    const r = astac.install({ source: asked.program, files, by: ctx.bot.name, why: asked.why, day: day(), install });
+    const r = astac.install({ source: asked.program, files, by: ctx.bot.name, why: asked.why, day: day(), install, read: asked.read });
     if (!r.ok) throw new Error(astac.problemText(r.problems));
     /* By its program first: the person may have renamed the agent. */
     const there = ctx.store.bots.list().find((b) => !b.archived && astacProgram(b.runtime) === r.agent.name) ?? ctx.store.bots.findByName(r.agent.name);

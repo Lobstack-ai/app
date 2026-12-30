@@ -16,6 +16,7 @@ import type { McpTool } from '../mcp.js';
 import { answer, fingerprint } from './apps.js';
 import { inside, type AstacSettings } from './folder.js';
 import { pastRuns } from './pastRuns.js';
+import { declinedKept, declinedOf, type DeclinedAction } from './declined.js';
 import { forAgent, rehearse, split } from './rehearse.js';
 import type { Act, Entry, RuleSaid } from './language.js';
 
@@ -44,6 +45,13 @@ export interface HandsDeps {
   rules: (act: Act) => RuleSaid;
   /** A rule wants the person asked before this, which wouldn't ask by itself. */
   mayI: (act: Act, rule: string) => Promise<boolean>;
+  /** May it read this many things the person said no to from another agent, this once? */
+  mayLook: (who: string, count: number) => Promise<boolean>;
+  /** It did, so what it writes next says so. */
+  looked: (who: string, count: number) => void;
+  /** Takes the workspace's saved secrets out. */
+  redact: (text: string) => string;
+  now: () => Date;
   /** Everything the program has been told so far. */
   journal: () => readonly Entry[];
   /** The program, by name, for what a card says. */
@@ -202,6 +210,8 @@ export class Hands {
         return this.help(a(0), a(1));
       case 'workshop.rehearse':
         return this.rehearsal(a(0), a(1));
+      case 'workshop.declined':
+        return this.declined(a(0));
       case 'web.send':
         await this.gated('send_to_website', { address: a(0), text: a(1) });
         return null;
@@ -350,6 +360,25 @@ export class Hands {
 
   private hasRepo(): boolean {
     return this.d.gate.toolNames().includes('shell');
+  }
+
+  /** What the person said no to from another agent: for the ones they picked, or on a card, this once. */
+  private async declined(who: string): Promise<unknown> {
+    const { choice } = declinedKept(this.d.dir, this.d.name);
+    const look = (): DeclinedAction[] => declinedOf(this.d.dir, who, choice.days, this.d.now(), this.d.redact);
+    let found = look();
+    if (who === this.d.name || !found.length) throw new Miss(`Nothing you said no to from ${who} is kept to look at.`);
+    if (!(choice.on && choice.from.includes(who))) {
+      if (!(await this.d.mayLook(who, found.length))) throw new Denied('They’d rather not.');
+      // Exactly the ones the card counted, however long it was up.
+      const most = found.length;
+      const still = new Set(look().map((f) => JSON.stringify(f)));
+      found = found.filter((f) => still.has(JSON.stringify(f))).slice(0, most);
+      if (!found.length) throw new Miss(`What you said no to from ${who} isn’t kept any more.`);
+    }
+    this.own('read_what_you_declined', { agent: who, requests: found.length }, () => ({ read: found.length }));
+    this.d.looked(who, found.length);
+    return found;
   }
 
   /** Try a program on another agent's kept runs. It hears how many and in what way, never what was in them. */

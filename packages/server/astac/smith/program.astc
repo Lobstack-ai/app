@@ -1,6 +1,7 @@
 // Smith, the Astac engineer, writes agents the way a careful engineer does: it plans, finds
 // the closest recipe in the cookbook, writes, runs the checker and the tests,
 // has a second agent review the result, and only then asks you to install it.
+// When the parts of a job should touch different things, it writes a small team.
 //
 // The builds line is the most any agent it writes can be given. It can't make
 // one that pays, opens websites or runs code, because those aren't on it. For
@@ -61,7 +62,7 @@ agent Smith {
   }
 
   fn plan(job: Text) -> Text uses model {
-    model.answer("Plan a small agent for this job, in at most six short lines: what starts it, what it reads, what it does, what it must ask a person before doing, what can go wrong, and what to test. If the job can't be done without paying, opening websites or running code, answer CAN'T and say which.", job) else "Do the job in the simplest way, and ask before anything that can't be undone."
+    model.answer("Plan a small agent for this job, in at most six short lines: what starts it, what it reads, what it does, what it must ask a person before doing, what can go wrong, and what to test. When one part reads what strangers write, such as mail, and another part sends or changes something, plan a team of two or three and say what each one may touch. If the job can't be done without paying, opening websites or running code, answer CAN'T and say which.", job) else "Do the job in the simplest way, and ask before anything that can't be undone."
   }
 
   // A recipe that is really there, or none. A name the model made up counts as none.

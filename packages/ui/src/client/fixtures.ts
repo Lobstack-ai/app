@@ -4186,6 +4186,9 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'json'
             ? { name: 'conversation.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}' }
             : { name: 'conversation.md', mediaType: 'text/markdown', content: '# Conversation' };
+        case 'astac.about':
+        case 'astac.declined':
+          return { members: [], declined: null };
         case 'pastRuns.list':
         case 'pastRuns.clear':
           return { kept: 0, bytes: 0, runs: [] };

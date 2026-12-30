@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { readAstacCard } from '@harness/core';
 import { p } from '../p.js';
+import { TeamRows } from '../os/agents/AstacAbout.js';
 
 /**
  * A request to install an Astac agent, or a new version of one, on the
@@ -14,12 +15,32 @@ export function AstacAsk({ detail }: { detail: string }): JSX.Element {
   return (
     <div className="lob-astac">
       {asked ? <div className={p('apr-x')}>{asked}</div> : null}
+      {card.team.length > 0 ? (
+        <div className={p('pbk-sum')}>
+          <b>What Each One Can Do</b>
+          <TeamRows team={card.team} plain />
+          <p className={p('muted')}>Together they can do nothing that isn’t in this list</p>
+        </div>
+      ) : null}
+      {card.learned ? (
+        <div className={p('pbk-sum')}>
+          <b>What It Learned</b>
+          <p>{card.learned.words}</p>
+          <p className={p('muted')}>Its own words, from {card.learned.from} you declined</p>
+        </div>
+      ) : null}
       {can.length > 0 ? (
         <div className={p('pbk-sum')}>
-          <b>What It Can Do</b>
+          <b>{card.team.length > 0 ? 'All Together' : 'What It Can Do'}</b>
           {can.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
+        </div>
+      ) : null}
+      {card.tested ? (
+        <div className={p('pbk-sum')}>
+          <b>How It Was Tested</b>
+          <p>{card.tested}</p>
         </div>
       ) : null}
       {card.past ? (

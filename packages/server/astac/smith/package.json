@@ -1,10 +1,10 @@
 {
   "id": "smith",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Smith",
   "sub": "Code",
   "line": "An agent that writes Astac agents, and tests them",
-  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
+  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. When the parts of a job should touch different things, it writes a small team. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
   "needs": [
     "A model"
   ],

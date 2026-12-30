@@ -1848,6 +1848,7 @@ export class Orchestrator {
   /** Delete past runs of Astac agents that are older than the person keeps them, or whose agent is gone. */
   sweepPastRuns(now = new Date()): number {
     const here = new Set(this.store.bots.list().filter((b) => !b.archived).flatMap((b) => astacProgram(botRuntime(b)) ?? []));
+    astac.pruneDeclined(this.astacPrograms(), here);
     return astac.prunePast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), astacRunsDays(this.store.workspace.get()), now, here);
   }
 

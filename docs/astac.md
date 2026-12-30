@@ -60,6 +60,19 @@ When a version replaces another, its card says how it would have done: how many 
 
 A run that breaks off is noted on the agent's record with the line it stopped at, so an agent like Coach can fix it. What it was reading stays with you.
 
+### What you said no to
+
+Coach is in the Store. When you keep saying no to an agent, Coach asks to read those requests, so it can learn why. You can let it once, on the card, or ahead of time on Coach's own page, for the agents you pick. It is off until you turn it on.
+
+- Only requests you declined yourself, from runs that are kept, never the newest third: a new version is judged on those.
+- Passwords and card and account numbers are taken out wherever Lobstack can spot them. One that isn't labelled, or is written in words, can be missed.
+- They go to the model Coach uses. An agent that reads them can't use mail, websites, files, payments, apps or other agents, and can't write notes after it has looked. That run isn't kept.
+- A new version still can't do anything new, still has to do better on past runs, and still needs your yes.
+
+### Teams
+
+Smith can write a small team as one program. The install card says what each member can do alone, and which tests tried them together. In Agents it is one agent, and its page lists the members.
+
 An agent that improves others can try a version with `workshop.rehearse`. It hears how many runs went better or worse and in what kind of way, never what was in them. The newest third is held back from it, and the card shows you how the version did on those.
 
 ## Approvals

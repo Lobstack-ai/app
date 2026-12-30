@@ -58,17 +58,17 @@ export function programOf(state: readonly StateFile[], name: string): string | n
 }
 
 /** Programs in `after` whose newest version isn't the one in `before`. */
-export function newPrograms(before: readonly StateFile[], after: readonly StateFile[]): Array<{ name: string; source: string; why: string }> {
+export function newPrograms(before: readonly StateFile[], after: readonly StateFile[]): Array<{ name: string; source: string; why: string; version: number }> {
   const was = new Map(before);
   const at = new Map(after);
-  const out: Array<{ name: string; source: string; why: string }> = [];
+  const out: Array<{ name: string; source: string; why: string; version: number }> = [];
   for (const [path, text] of after) {
     const name = /^\.astac\/agents\/([^/]+)\/current\.txt$/.exec(path)?.[1];
     if (!name || was.get(path) === text) continue;
     const source = programOf(after, name);
     /* "v2\t2026-12-29\tSmith\t<why, in its author's words>" */
     const why = at.get(`${PROGRAMS}${name}/history.txt`)?.trimEnd().split('\n').at(-1)?.split('\t').slice(3).join(' ') ?? '';
-    if (source !== null) out.push({ name, source, why });
+    if (source !== null) out.push({ name, source, why, version: Number(text) || 0 });
   }
   return out;
 }

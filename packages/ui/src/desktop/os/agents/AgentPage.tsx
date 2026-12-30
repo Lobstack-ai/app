@@ -23,6 +23,7 @@ import { openTool } from '../../tools.js';
 import { inAstac } from './code.js';
 import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
+import { AboutProgram } from './AstacAbout.js';
 import { PastRuns } from './PastRuns.js';
 import { DeleteAsk } from './DeleteAsk.js';
 import { Track } from './Track.js';
@@ -510,6 +511,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
                 <AutoList autos={autos} who={false} open={openAuto} onOpen={setOpenAuto} editing={editAuto} onEdit={(id) => (setMaking(false), setEditAuto(id))} empty={`${bot.name} only works when you ask it to`} />
               </section>
 
+              {astacProgram(botRuntime(bot)) ? <AboutProgram bot={bot} /> : null}
               {astacProgram(botRuntime(bot)) ? <PastRuns bot={bot} /> : null}
 
               <section>
