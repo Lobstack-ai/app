@@ -45,3 +45,8 @@ is '  and a database further in' "$(cat "$t/data/work/deep.db")" deep
 is 'one that never answers is left' "$(go mute)" 1;         is '  and the last good one is in use' "$(in_use)" two
 is 'an app that will not stop is left alone' "$(STOP_CMD=$t/deaf START_CMD=$t/deaf go one)" 3; is '  with nothing changed' "$(in_use)" two
 is 'a version that is not there is refused' "$(go nope)" 64; is 'so is a path' "$(go ../one)" 64
+
+# The starting computer: no data yet, and no app to answer. Neither version works there, and data/ must still be its owner's.
+"$t/stop"; sleep 2; mkdir -p "$t/empty/data"; chmod 700 "$t/empty/data"; ln -s "$t/versions" "$t/empty/versions"; ln -s "$t/empty/versions/one" "$t/empty/current"
+c=0; STOP_CMD=$t/deaf START_CMD=$t/deaf WAIT_SECONDS=4 "$here/switch-version.sh" "$t/empty" two >/dev/null 2>&1 || c=$?
+is 'with nothing to answer, neither works' "$c" 2; is '  and an empty data folder keeps its mode' "$(stat -c %a "$t/empty/data")" 700
