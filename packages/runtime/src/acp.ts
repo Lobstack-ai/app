@@ -138,7 +138,7 @@ export interface AcpAgentLaunch {
    * folder; without, one plain message saying where to get it.
    */
   installed?: boolean;
-  install?: { sizeMb: number; what: string; run: () => Promise<void> };
+  install?: { sizeMb: number; what: string; run: () => Promise<void>; /** How much of it is here, 0 to 1. */ share?: () => Promise<number> };
   installHelp?: { url: string };
   /** The program's own arguments before its ACP flags, for a terminal sign-in run "against the agent's own command". */
   programArgs?: readonly string[];

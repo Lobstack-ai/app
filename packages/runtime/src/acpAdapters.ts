@@ -24,7 +24,9 @@
  */
 
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import claudeLock from './adapters/claude-code/lock.json';
@@ -153,6 +155,31 @@ export function adapterInstalled(adapter: PinnedAdapter, dir: string): boolean {
   }
 }
 
+const lockOf = (adapter: PinnedAdapter): string => createHash('sha256').update(JSON.stringify(adapter.lock)).digest('hex').slice(0, 16);
+
+/**
+ * Installed from an older lock at the same version: something it is built from
+ * has been fixed since (cross-spawn on Windows, 2026-12-29). It still runs.
+ */
+export function adapterBehind(adapter: PinnedAdapter, dir: string): boolean {
+  if (!adapterInstalled(adapter, dir)) return false;
+  try {
+    return readFileSync(join(adapterPaths(adapter, dir).root, MARKER), 'utf8').split('\n')[1] !== lockOf(adapter);
+  } catch {
+    return false;
+  }
+}
+
+/** How much of an install is here, from what npm has written: it unpacks as it downloads. */
+export async function adapterShare(adapter: PinnedAdapter, dir: string): Promise<number> {
+  const top = join(adapterPaths(adapter, dir).root, 'node_modules');
+  const files = await readdir(top, { recursive: true, withFileTypes: true }).catch(() => []);
+  let bytes = 0;
+  /* npm moves files while this looks at them: one that is gone counts as nothing. */
+  for (const f of files) if (f.isFile()) bytes += await stat(join(f.parentPath, f.name)).then((s) => s.size, () => 0);
+  return Math.min(1, bytes / 1024 / 1024 / adapter.sizeMb);
+}
+
 /** The environment npm runs with: no npm settings of anybody else's, the public registry, our empty user config. */
 export function installEnv(base: NodeJS.ProcessEnv, userconfig: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -175,7 +202,9 @@ export function ensureAdapter(
   npm: { command: string; args: readonly string[]; windowsVerbatimArguments?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  if (adapterInstalled(adapter, dir)) return Promise.resolve();
+  /* Behind: only what changed is fetched, in place, so a program that is running keeps its own files. */
+  const behind = adapterBehind(adapter, dir);
+  if (!behind && adapterInstalled(adapter, dir)) return Promise.resolve();
   const { root } = adapterPaths(adapter, dir);
   const running = installing.get(root);
   if (running) return running;
@@ -188,7 +217,7 @@ export function ensureAdapter(
     // The install folder's own .npmrc would be project config: there is none, and there must not be.
     writeFileSync(join(root, '.npmrc'), '');
     await new Promise<void>((resolve, reject) => {
-      const start = inRoom(npm.command, [...npm.args, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`]);
+      const start = inRoom(npm.command, [...npm.args, behind ? 'install' : 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`]);
       execFile(
         start.file,
         start.args,
@@ -209,7 +238,7 @@ export function ensureAdapter(
     const pkgFile = join(root, 'node_modules', ...adapter.package.split('/'), 'package.json');
     const got = (JSON.parse(readFileSync(pkgFile, 'utf8')) as { version?: string }).version;
     if (got !== adapter.version) throw new Error(`${adapter.package} installed as ${got ?? 'nothing'}, not ${adapter.version}.`);
-    writeFileSync(join(root, MARKER), adapter.version);
+    writeFileSync(join(root, MARKER), `${adapter.version}\n${lockOf(adapter)}`);
   })().finally(() => installing.delete(root));
   installing.set(root, p);
   return p;
