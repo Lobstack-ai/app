@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "note": "Starting budgets, taken from one baseline run. `baseline` is what was measured; `max` is the most a run may report before check-perf.mjs calls it a regression. Times have three times the room, memory half as much again, counts a quarter more. See docs/performance.md.",
+  "recordedAt": "2026-12-07T06:08:53.363Z",
+  "machine": {
+    "platform": "linux-x64",
+    "node": "v22.23.5",
+    "cpus": 2,
+    "cpuModel": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "memoryGb": 8,
+    "ci": false
+  },
+  "daemon": "bundle",
+  "turns": 20,
+  "budgets": {
+    "startup.first.readyMs": {
+      "baseline": 454,
+      "max": 1362,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.first.outsideMs": {
+      "baseline": 468.6,
+      "max": 1406,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.readyMs": {
+      "baseline": 416,
+      "max": 1248,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.outsideMs": {
+      "baseline": 426.9,
+      "max": 1281,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.loadMs": {
+      "baseline": 348,
+      "max": 1044,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.vaultMs": {
+      "baseline": 6,
+      "max": 56,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.engineMs": {
+      "baseline": 18,
+      "max": 68,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.workspacesMs": {
+      "baseline": 30,
+      "max": 90,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.later.listenMs": {
+      "baseline": 10,
+      "max": 60,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "startup.firstRpcMs": {
+      "baseline": 88,
+      "max": 264,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "bundle.daemonKb": {
+      "baseline": 5775,
+      "max": 7219,
+      "unit": "kB",
+      "kind": "count"
+    },
+    "memory.idleRssMb": {
+      "baseline": 131.9,
+      "max": 198,
+      "unit": "MB",
+      "kind": "memory"
+    },
+    "memory.idleHeapMb": {
+      "baseline": 36.5,
+      "max": 69,
+      "unit": "MB",
+      "kind": "memory"
+    },
+    "memory.peakRunRssMb": {
+      "baseline": 145.4,
+      "max": 219,
+      "unit": "MB",
+      "kind": "memory"
+    },
+    "memory.afterRunsRssMb": {
+      "baseline": 151.1,
+      "max": 227,
+      "unit": "MB",
+      "kind": "memory"
+    },
+    "run.firstTokenMs.median": {
+      "baseline": 44.3,
+      "max": 133,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.firstTokenMs.p95": {
+      "baseline": 137.7,
+      "max": 414,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.firstTokenMs.first": {
+      "baseline": 35.9,
+      "max": 108,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.firstTokenMs.warm": {
+      "baseline": 2.3,
+      "max": 53,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.totalMs.median": {
+      "baseline": 372.9,
+      "max": 1119,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.totalMs.p95": {
+      "baseline": 589.3,
+      "max": 1768,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "run.tokensIn.median": {
+      "baseline": 2273,
+      "max": 2842,
+      "unit": "tokens",
+      "kind": "count"
+    },
+    "run.tokensIn.first": {
+      "baseline": 3732,
+      "max": 4665,
+      "unit": "tokens",
+      "kind": "count"
+    },
+    "run.toolsSent": {
+      "baseline": 63,
+      "max": 79,
+      "unit": "tools",
+      "kind": "count"
+    },
+    "run.toolSchemaChars": {
+      "baseline": 51660,
+      "max": 64575,
+      "unit": "chars",
+      "kind": "count"
+    },
+    "run.toolSchemaTokens": {
+      "baseline": 12915,
+      "max": 16144,
+      "unit": "tokens",
+      "kind": "count"
+    },
+    "run.systemPromptChars": {
+      "baseline": 14829,
+      "max": 18537,
+      "unit": "chars",
+      "kind": "count"
+    },
+    "run.dbCallsPerTurn": {
+      "baseline": 79,
+      "max": 99,
+      "unit": "calls",
+      "kind": "count"
+    },
+    "run.dbMsPerTurn": {
+      "baseline": 10.75,
+      "max": 61,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "rpc.bootstrap.avgMs": {
+      "baseline": 11.33,
+      "max": 62,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "rpc.messageSend.avgMs": {
+      "baseline": 5.97,
+      "max": 56,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "rpc.threadGet.avgMs": {
+      "baseline": 1.02,
+      "max": 52,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "rpc.threadGet.dbCalls": {
+      "baseline": 8,
+      "max": 10,
+      "unit": "calls",
+      "kind": "count"
+    },
+    "rpc.threadList.avgMs": {
+      "baseline": 0.07,
+      "max": 51,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "rpc.homeOverview.avgMs": {
+      "baseline": 0.8,
+      "max": 51,
+      "unit": "ms",
+      "kind": "time"
+    }
+  }
+}

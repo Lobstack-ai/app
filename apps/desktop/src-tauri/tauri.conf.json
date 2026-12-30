@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lobstack",
+  "version": "0.14.0",
+  "identifier": "ai.lobstack.lobbot",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @harness/ui dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm --filter @harness/ui build",
+    "frontendDist": "../../../packages/ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Lobstack",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 600,
+        "resizable": true,
+        "center": true,
+        "decorations": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "trayIcon": {
+      "id": "main",
+      "iconPath": "icons/trayTemplate.png",
+      "iconAsTemplate": true,
+      "tooltip": "Lobstack"
+    },
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:8787 ws://localhost:8787 http://127.0.0.1:8787 http://localhost:8787; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src about: http://127.0.0.1:8787 http://localhost:8787"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "dmg",
+      "appimage",
+      "deb"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "workspace.json": "workspace.json",
+      "resources/daemon": "daemon"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "uninstallerHeaderImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "entitlements": "Entitlements.plist"
+    },
+    "linux": {
+      "deb": {
+        "depends": [],
+        "conflicts": ["lob-bot"],
+        "replaces": ["lob-bot"]
+      }
+    },
+    "publisher": "Lobstack",
+    "copyright": "\u00a9 2026 Lobstack",
+    "category": "DeveloperTool",
+    "homepage": "https://www.lobstack.ai/download",
+    "shortDescription": "The computer where AI does the work and asks first.",
+    "longDescription": "Lobstack is a desktop app for running and managing AI agents: a workspace with skills, connectors and a shared history, talking to models through the Lobstack Gateway or your own provider key."
+  }
+}

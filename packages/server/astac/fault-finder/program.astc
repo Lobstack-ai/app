@@ -1,0 +1,345 @@
+// Fault Finder reads a robot's fault log, groups what repeats, and says which
+// fault keeps coming first. Trouble often starts with one fault and the rest
+// follow from it, so that one is the first place to look. It's a guess from the
+// order of the log, and the report says so.
+//
+// It can't clear a fault. The one thing it can do in the robots app is read.
+// It isn't a safety system. Emergency stops and fences stay in charge.
+//
+// It needs an app called robots, which is your own bridge. See the README.
+// robots/checks.txt   your own checks, one on each line: E12: Clean the fan on joint 3
+import "astac/text"
+
+app robots {
+  fn get_fault_log(robot_id: Text, limit: Int) -> Data
+}
+
+type Fault {
+  code: Text
+  message: Text
+  ago: Int
+}
+
+type Group {
+  code: Text
+  message: Text
+  times: Int
+  first: Int
+  last: Int
+  led: Int
+}
+
+enum Start {
+  Alone
+  Tied
+  Led(Text)
+}
+
+type Findings {
+  groups: List[Group]
+  bursts: Int
+  unclear: Int
+}
+
+fn my_robots() -> List[Text] {
+  var out: List[Text] = []
+  for part in "{{robots}}".split(",") {
+    let id = part.trim()
+    if not id.is_empty() and not out.contains(id) { out.push(id) }
+  }
+  out
+}
+
+fn gap_seconds() -> Int { {{gap}} * 60 }
+fn most() -> Int { 500 }
+
+agent FaultFinder {
+  uses robots, files, notify, clock
+
+  // Gives back how many robots had faults.
+  fn main() -> Int {
+    let checks = files.read("robots/checks.txt") else ""
+    var with_faults = 0
+    for id in my_robots() {
+      let log = robots.get_fault_log(id, most()).list("faults") else {
+        notify.tell("Couldn't read the fault log of {id}, so nothing is known about it")
+        continue
+      }
+      if log.is_empty() {
+        print("{id}: its fault log is empty")
+        continue
+      }
+      with_faults += 1
+      let faults = read_faults(log)
+      let found = findings(faults)
+      var report = "{id}, {clock.today()} {clock.time()}\n\n{say(found, checks)}"
+      let lost = log.len() - faults.len()
+      if lost > 0 { report += "\n\nLeft out: {lost} without a code, a message or a time I can read" }
+      if log.len() >= most() { report += "\n\nThis is only the last {most()} faults. There may be older ones" }
+      report += "\n\nNothing was cleared. Switch the robot off and lock it out before anybody reaches in."
+      let where = "robots/faults-{file_part(id)}-{clock.today()}-{clock.time().replace(":", "")}.txt"
+      if not files.exists(where) { files.save(where, "{report}\n") }
+      notify.tell("{id}: {first_line(found)}")
+    }
+    with_faults
+  }
+}
+
+// The faults it can place in time, oldest first.
+fn read_faults(log: List[Data]) -> List[Fault] {
+  var out: List[Fault] = []
+  for f in log {
+    let message = one_line(f.text("message") else "")
+    let code = one_line(f.text("code") else "")
+    let ago = f.int("seconds_ago") else -1
+    if ago < 0 or (code.is_empty() and message.is_empty()) { continue }
+    out.push(Fault { code: if code.is_empty() { message } else { code }, message: message, ago: ago })
+  }
+  out.sort_by("ago").reverse()
+}
+
+// Groups the same faults, and counts how often each one came first when several came close together.
+fn findings(faults: List[Fault]) -> Findings {
+  var starts: List[Start] = []
+  var burst: List[Fault] = []
+  var before = 0
+  for f in faults {
+    // Each fault in a burst is within the gap of the one before it.
+    if not burst.is_empty() and before - f.ago > gap_seconds() {
+      starts.push(start_of(burst))
+      burst = []
+    }
+    burst.push(f)
+    before = f.ago
+  }
+  starts.push(start_of(burst))
+
+  var led = Map[Text, Int]
+  var bursts = 0
+  var unclear = 0
+  for s in starts {
+    match s {
+      Alone { continue }
+      Tied { unclear += 1 }
+      Led(code) { led.set(code, (led.get(code) else 0) + 1) }
+    }
+    bursts += 1
+  }
+
+  var by = Map[Text, Group]
+  for f in faults {
+    let g = by.get(f.code) else Group { code: f.code, message: f.message, times: 0, first: f.ago, last: f.ago, led: led.get(f.code) else 0 }
+    by.set(f.code, Group { code: g.code, message: if g.message.is_empty() { f.message } else { g.message }, times: g.times + 1, first: g.first, last: f.ago, led: g.led })
+  }
+  Findings { groups: by.values().sort_by("times").reverse(), bursts: bursts, unclear: unclear }
+}
+
+// Which fault came first in a burst, if there was more than one kind.
+fn start_of(burst: List[Fault]) -> Start {
+  let lead = burst.first() else return Start.Alone
+  var others = false
+  for f in burst {
+    if f.code != lead.code {
+      if f.ago == lead.ago { return Start.Tied }
+      others = true
+    }
+  }
+  if others { Start.Led(lead.code) } else { Start.Alone }
+}
+
+// The faults that came first most often. More than one when it's a draw, and none when it can't tell.
+fn leaders(found: Findings) -> List[Group] {
+  var out: List[Group] = []
+  // With one kind of fault there's nothing to choose between.
+  if found.groups.len() == 1 { return found.groups }
+  var best = 1
+  for g in found.groups {
+    if g.led > best {
+      best = g.led
+      out = []
+    }
+    if g.led == best { out.push(g) }
+  }
+  out
+}
+
+fn first_line(found: Findings) -> Text {
+  let l = leaders(found)
+  if found.groups.is_empty() { return "there are faults in the log, but none I can read" }
+  if l.is_empty() { return "{found.groups.len()} kinds of fault, and I can't tell which one starts it" }
+  if l.len() > 1 { return "it could start with {names_of(l).join(" or ")}" }
+  if found.groups.len() == 1 { return "one kind of fault, {name_of(l[0])}, {times(l[0].times)}" }
+  "look at {name_of(l[0])} first. It came first in {l[0].led} of {found.bursts} groups of faults"
+}
+
+fn say(found: Findings, checks: Text) -> Text {
+  if found.groups.is_empty() { return "There are faults in the log, but none I can read." }
+  let start = first_line(found)
+  var out = "Likely first cause: {start}.\nThis is a guess from the order they came in."
+  for g in leaders(found) { out += "\n\nWhat to check for {name_of(g)}:\n{what_to_check(g, checks)}" }
+  if found.unclear > 0 { out += "\n\nIn {found.unclear} of {found.bursts} groups, two faults came in the same second, so neither counts as first." }
+  out += "\n\nEvery fault:"
+  for g in found.groups {
+    let when = if g.times == 1 { "{how_long(g.last)} ago" } else { "first {how_long(g.first)} ago, last {how_long(g.last)} ago" }
+    out += "\n- {name_of(g)}: {times(g.times)}, {when}"
+  }
+  out
+}
+
+// Your own words for a code come first. After that, a general place to start.
+fn what_to_check(g: Group, checks: Text) -> Text {
+  let own = field(checks, g.code)
+  if not own.is_empty() { return own }
+  let words = " {g.message.lower().replace("-", " ").replace("_", " ").replace("(", " ").replace("/", " ")} "
+  if has_any(words, ["emergency", "e stop", "estop", "protective", "light curtain", "door open"]) { return "Find out who or what stopped it, and why, before anybody resets it." }
+  if has_any(words, ["overheat", "too hot", "temperature", "thermal"]) { return "Let it cool. Then look for a blocked fan or vent, and for a part that's hard to turn with the power off." }
+  if has_any(words, ["voltage", "undervoltage", "brownout", "battery", "power supply", "power loss"]) { return "Check the supply, the plugs and the battery's charge, and what else switched on at that moment." }
+  if has_any(words, ["timeout", "timed out", "communication", "connection", "heartbeat", "network", "bus error", "no response"]) { return "Check the cable and its plugs first, then the network or bus it runs on." }
+  if has_any(words, ["encoder", "position error", "following error", "calibration", "not homed", "lost position"]) { return "Look for a loose coupling or encoder plug. Then check the calibration." }
+  if has_any(words, ["collision", "torque", "overload", "overcurrent", "stall", "jam"]) { return "Look for something in its way, then at the weight it carries. With the power off, feel whether the part moves freely." }
+  if has_any(words, ["gripper", "vacuum", "suction", "grip"]) { return "Look for a leak or a worn cup or finger, and for a part that isn't where it should be." }
+  "I don't know this one. Look up {g.code} in the maker's manual, and add what you learn to robots/checks.txt."
+}
+
+fn has_any(words: Text, list: List[Text]) -> Bool {
+  for w in list { if words.contains(" {w}") { return true } }
+  false
+}
+
+fn name_of(g: Group) -> Text { if g.message.is_empty() or g.message == g.code { g.code } else { "{g.code} ({g.message})" } }
+
+fn names_of(list: List[Group]) -> List[Text] {
+  var out: List[Text] = []
+  for g in list { out.push(name_of(g)) }
+  out
+}
+
+fn times(n: Int) -> Text { if n == 1 { "once" } else { "{n} times" } }
+
+fn how_long(seconds: Int) -> Text {
+  if seconds >= 172800 { return "{seconds / 86400} days" }
+  if seconds >= 7200 { return "{seconds / 3600} hours" }
+  if seconds >= 120 { "{seconds / 60} minutes" } else { "{seconds} seconds" }
+}
+
+fn one_line(text: Text) -> Text {
+  let line = text.lines().join(" ").trim()
+  if line.len() > 160 { "{line.take(160)}…" } else { line }
+}
+
+// A robot's name as part of a file name, with nothing in it that a folder could be made of.
+fn file_part(id: Text) -> Text {
+  var out = ""
+  for c in id.lower().split("") {
+    if c.is_empty() { continue }
+    out += if "abcdefghijklmnopqrstuvwxyz0123456789-_".contains(c) { c } else { "-" }
+  }
+  out
+}
+
+fn log_of(list: List[Text]) -> Text { "\{\"faults\":[{list.join(",")}]\}" }
+
+fn line(code: Text, message: Text, ago: Int) -> Text { "\{\"code\":\"{code}\",\"message\":\"{message}\",\"seconds_ago\":{ago}\}" }
+
+fn report_of(id: Text) -> Text { "robots/faults-{file_part(id)}-2026-01-05-0900.txt" }
+
+// Far apart is more than the gap, so it's another group of faults.
+fn far() -> Int { gap_seconds() + 1 }
+
+test "finds the fault that keeps coming first, not the one that's there most" {
+  trial.app("robots.get_fault_log", log_of([
+    line("E40", "Position error", 10), line("E40", "Position error", 11), line("E12", "Joint 3 too hot", 12),
+    line("E40", "Position error", 12 + far()), line("E12", "Joint 3 too hot", 13 + far())
+  ]))
+  expect FaultFinder.run() == my_robots().len()
+  let said = trial.read(report_of(my_robots()[0]))
+  expect said.contains("look at E12 (Joint 3 too hot) first. It came first in 2 of 2 groups")
+  expect said.contains("Let it cool")
+  expect said.contains("- E40 (Position error): 3 times")
+  expect said.contains("- E12 (Joint 3 too hot): 2 times, first ")
+  expect said.contains("Nothing was cleared")
+}
+
+test "it only reads: nothing is asked and nothing is sent" {
+  trial.app("robots.get_fault_log", log_of([line("E12", "Joint 3 too hot", 12)]))
+  trial.yes()
+  FaultFinder.run()
+  expect trial.did("robots.get_fault_log")
+  expect trial.did("notify.tell")
+  for r in trial.receipts() { expect r.status == "Allowed" }
+}
+
+test "your own checks come before the general ones" {
+  trial.file("robots/checks.txt", "E12: Clean the fan on joint 3")
+  trial.app("robots.get_fault_log", log_of([line("E12", "Joint 3 too hot", 12)]))
+  FaultFinder.run()
+  let said = trial.read(report_of(my_robots()[0]))
+  expect said.contains("Clean the fan on joint 3")
+  expect not said.contains("Let it cool")
+  expect said.contains("one kind of fault, E12 (Joint 3 too hot), once")
+}
+
+test "a fault it doesn't know is left to the manual" {
+  let g = Group { code: "X9", message: "Screenshot folder full", times: 1, first: 1, last: 1, led: 0 }
+  expect what_to_check(g, "").starts_with("I don't know this one. Look up X9")
+}
+
+test "says so when two came in the same second, or when it's a draw" {
+  let same = findings([Fault { code: "A", message: "", ago: 50 }, Fault { code: "B", message: "", ago: 50 }])
+  expect leaders(same).is_empty()
+  expect same.unclear == 1
+  expect say(same, "").contains("In 1 of 1 groups, two faults came in the same second")
+  expect first_line(same).contains("can't tell which one starts it")
+  let draw = findings([
+    Fault { code: "A", message: "", ago: 60 + far() }, Fault { code: "B", message: "", ago: 59 + far() },
+    Fault { code: "B", message: "", ago: 58 }, Fault { code: "A", message: "", ago: 57 }
+  ])
+  expect leaders(draw).len() == 2
+  expect first_line(draw).starts_with("it could start with")
+}
+
+test "faults far apart aren't blamed on each other" {
+  let found = findings([Fault { code: "A", message: "", ago: 10 + far() }, Fault { code: "B", message: "", ago: 10 }])
+  expect found.bursts == 0
+  expect not say(found, "").contains("same second")
+  expect leaders(found).is_empty()
+  let near = findings([Fault { code: "A", message: "", ago: 10 + gap_seconds() }, Fault { code: "B", message: "", ago: 10 }])
+  expect near.bursts == 1
+}
+
+test "an empty log, no answer, and lines it can't read are three different things" {
+  trial.app("robots.get_fault_log", """{"faults":[]}""")
+  expect FaultFinder.run() == 0
+  expect trial.printed("{my_robots()[0]}: its fault log is empty")
+  expect not trial.did("notify.tell")
+  trial.app("robots.get_fault_log", """{"error":"offline"}""")
+  FaultFinder.run()
+  expect FaultFinder.run() == 0
+  expect trial.did("notify.tell \"Couldn't read the fault log of {my_robots()[0]}")
+  expect not trial.did("files.save")
+}
+
+test "counts what it had to leave out" {
+  trial.app("robots.get_fault_log", """{"faults":[{"code":"E1"},{"seconds_ago":5},{"code":"E2","seconds_ago":5}]}""")
+  expect FaultFinder.run() == my_robots().len()
+  expect trial.read(report_of(my_robots()[0])).contains("Left out: 2")
+}
+
+test "a robot's name can't become a folder" {
+  expect file_part("../Arm 1") == "---arm-1"
+}
+
+test "says when there may be older faults than it was given" {
+  var many: List[Text] = []
+  for i in 0..most() { many.push(line("E12", "Joint 3 too hot", i)) }
+  trial.app("robots.get_fault_log", log_of(many))
+  FaultFinder.run()
+  expect trial.read(report_of(my_robots()[0])).contains("There may be older ones")
+}
+
+test "how long ago, in words" {
+  expect how_long(0) == "0 seconds"
+  expect how_long(120) == "2 minutes"
+  expect how_long(7200) == "2 hours"
+  expect how_long(172800) == "2 days"
+}

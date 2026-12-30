@@ -1,0 +1,114 @@
+{
+ "agent": "codex",
+ "recorded": "2026-12-15, the agent's own program answered by scripts/stub-model.mjs (receipt-check.mjs)",
+ "modes": {
+  "availableModes": [
+   {
+    "id": "read-only",
+    "name": "Read-only",
+    "description": "Requires approval to edit files and access the internet."
+   },
+   {
+    "id": "workspace-write",
+    "name": "Workspace access",
+    "description": "Edit workspace files; ask before writing outside the workspace or accessing the network."
+   },
+   {
+    "id": "agent",
+    "name": "Auto review",
+    "description": "Only ask for actions detected as potentially unsafe"
+   },
+   {
+    "id": "agent-full-access",
+    "name": "Full access",
+    "description": "Unrestricted access to the internet and any file on your computer"
+   }
+  ],
+  "currentModeId": "agent"
+ },
+ "turn": [
+  {
+   "update": {
+    "toolCallId": "call_stub_1",
+    "title": "Editing files",
+    "kind": "edit",
+    "status": "in_progress",
+    "content": [
+     {
+      "path": "{{cwd}}/hello.txt",
+      "oldText": null,
+      "newText": "hello from the agent\n",
+      "_meta": {
+       "kind": "add"
+      },
+      "type": "diff"
+     }
+    ],
+    "sessionUpdate": "tool_call"
+   }
+  },
+  {
+   "permission": {
+    "toolCall": {
+     "toolCallId": "call_stub_1",
+     "kind": "edit",
+     "status": "pending",
+     "title": "Edit files",
+     "locations": [
+      {
+       "path": "{{cwd}}/hello.txt"
+      }
+     ]
+    },
+    "options": [
+     {
+      "optionId": "allow_once",
+      "name": "Yes, proceed",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "allow_for_session",
+      "name": "Yes, and don't ask again for these files",
+      "kind": "allow_always"
+     },
+     {
+      "optionId": "cancel",
+      "name": "No, and tell Codex what to do differently",
+      "kind": "reject_once"
+     }
+    ]
+   }
+  },
+  {
+   "update": {
+    "toolCallId": "call_stub_1",
+    "status": "completed",
+    "sessionUpdate": "tool_call_update"
+   }
+  },
+  {
+   "update": {
+    "used": 15,
+    "size": 258400,
+    "sessionUpdate": "usage_update"
+   }
+  },
+  {
+   "update": {
+    "content": {
+     "text": "Done.",
+     "type": "text"
+    },
+    "messageId": "msg_2",
+    "sessionUpdate": "agent_message_chunk"
+   }
+  },
+  {
+   "update": {
+    "used": 15,
+    "size": 258400,
+    "sessionUpdate": "usage_update"
+   }
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+package "dates@1.1.0"
+// Days, written as Text like "2026-12-28": add them, count between them, and skip weekends.
+
+// Days counted from one fixed day, so two days can be taken from each other. 0 for something that isn't a day.
+fn day_number(day: Text) -> Int {
+  let p = day.trim().split("-")
+  if p.len() != 3 { return 0 }
+  let year = parse_int(p[0]) else 0
+  let m = parse_int(p[1]) else 0
+  let d = parse_int(p[2]) else 0
+  if year < 1 or m < 1 or m > 12 or d < 1 or d > days_in(year, m) { return 0 }
+  let y = if m <= 2 { year - 1 } else { year }
+  let era = y / 400
+  let of_era = y - era * 400
+  let of_year = (153 * ((m + 9) % 12) + 2) / 5 + d - 1
+  era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year
+}
+
+// The day a number stands for: the other way round.
+fn day_from(number: Int) -> Text {
+  let era = number / 146097
+  let doe = number - era * 146097
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  let mp = (5 * doy + 2) / 153
+  let d = doy - (153 * mp + 2) / 5 + 1
+  let m = if mp < 10 { mp + 3 } else { mp - 9 }
+  let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+  "{y}-{two(m)}-{two(d)}"
+}
+
+// The day some days later, or earlier with a minus. Give it a real day: see day_number.
+fn add_days(day: Text, n: Int) -> Text { day_from(day_number(day) + n) }
+
+// How many days from one to the other.
+fn days_between(from: Text, to: Text) -> Int { day_number(to) - day_number(from) }
+
+// "Monday" and so on.
+fn weekday(day: Text) -> Text {
+  ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"][day_number(day) % 7]
+}
+
+// Saturday or Sunday.
+fn is_weekend(day: Text) -> Bool {
+  let w = weekday(day)
+  w == "Saturday" or w == "Sunday"
+}
+
+// The next day people work, counting this one. It knows weekends, not holidays.
+fn next_workday(day: Text) -> Text {
+  var d = day
+  while is_weekend(d) { d = add_days(d, 1) }
+  d
+}
+
+// How many days a month has.
+fn days_in(year: Int, month: Int) -> Int {
+  match month {
+    2 { if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) { 29 } else { 28 } }
+    4 { 30 }
+    6 { 30 }
+    9 { 30 }
+    11 { 30 }
+    else { 31 }
+  }
+}
+
+// A number with two digits: 07.
+fn two(n: Int) -> Text { if n < 10 { "0{n}" } else { "{n}" } }
+
+test "days go both ways" {
+  for d in ["2026-12-28", "2028-02-29", "2000-03-01", "1999-12-31"] { expect day_from(day_number(d)) == d }
+  expect add_days("2026-12-31", 1) == "2027-01-01"
+  expect days_between("2028-02-28", "2028-03-01") == 2
+  expect day_number("2026-02-30") == 0
+  expect day_number("soon") == 0
+}
+
+test "knows the day of the week" {
+  expect weekday("2026-12-28") == "Monday"
+  expect next_workday("2027-01-02") == "2027-01-04"
+  expect next_workday("2026-12-28") == "2026-12-28"
+}

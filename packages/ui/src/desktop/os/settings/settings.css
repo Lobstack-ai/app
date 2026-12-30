@@ -1,0 +1,264 @@
+/*
+ * Settings: what the design's own rules can't say, because the design has a
+ * fixed picture where the app has a real field, a file or a second choice.
+ */
+
+/* Wallpapers the shell's own rules don't have yet. */
+[data-wall='silver'] > .os-wall,
+.lobos .p-wt-silver img {
+  filter: saturate(0.08);
+}
+
+[data-wall='dusk'] > .os-wall {
+  background-image: url('/desktop/dusk-dark.svg');
+}
+
+[data-theme='light'] [data-wall='dusk'] > .os-wall {
+  background-image: url('/desktop/dusk-light.svg');
+}
+
+.os-wall--plain {
+  position: absolute;
+  inset: 0;
+}
+
+/* Night Light. */
+.os-warm {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  background: var(--os-warmth);
+  opacity: 0.18;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.os-heard,
+.lobos .os-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Over the whole window: not one of its panes. */
+.lobos #win-settings .os-over {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  margin: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A field at the end of a row. */
+.lobos .os-in,
+.lobos .os-area {
+  height: 30px;
+  width: 190px;
+  padding: 0 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+}
+
+.lobos .os-in.is-wide {
+  flex: 1;
+  width: auto;
+}
+
+.lobos .os-in:focus,
+.lobos .os-area:focus {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+
+.lobos .os-area {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 0;
+  color: var(--t1);
+  font: inherit;
+  resize: vertical;
+}
+
+.os-form {
+  display: contents;
+}
+
+/* The words that open your account: written down once, read easily. */
+.os-words {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.os-words > li {
+  display: flex;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+}
+
+.os-words small {
+  min-width: 14px;
+}
+
+.os-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--o-r-btn);
+  object-fit: contain;
+}
+
+/* An agent's cursor goes to its next step, rather than jumping. */
+.lobos .os-agc {
+  transition: transform var(--dur-slow) ease-in-out;
+}
+
+/* Hold to approve: how much longer. */
+.lobos [data-hold] {
+  position: relative;
+  overflow: hidden;
+}
+
+.lobos [data-hold]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentcolor;
+  opacity: 0.25;
+  transform-origin: left;
+  animation: os-hold var(--hold) linear both;
+}
+
+@keyframes os-hold {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* A field to look through a list, in the list's first row. */
+.lobos .p-scard .p-crow > .p-search {
+  margin: 0;
+}
+
+/* Two ways to add a device stay side by side in a narrow window. */
+@container win (max-width: 1000px) {
+  .lobos .p-dv-add > button {
+    min-width: 0;
+  }
+
+  .lobos .p-dv-add small {
+    white-space: normal;
+  }
+}
+
+/* A camera reads dark on white, whatever the theme. */
+.lobos .p-dv-qr svg {
+  color: var(--qr-ink);
+}
+
+.lobos .p-dv-code .p-mono {
+  white-space: nowrap;
+}
+
+.lobos .p-pp > p + .p-pp-box {
+  margin-top: 12px;
+}
+
+/* The same Settings, filling a window too narrow for a desktop. */
+.os-setpage {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--bg);
+}
+
+.lobos.os-setpage > .p-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+}
+
+.lobos.os-setpage #win-settings {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+}
+
+/* Under 600 the design hides a sidebar's lists; Settings' own is how you get anywhere. */
+@container win (max-width: 600px) {
+  .lobos #win-settings .p-s3side > .p-s3-nav {
+    display: flex !important;
+  }
+
+  .lobos #win-settings .p-s3-me {
+    justify-content: center;
+    padding: 0 0 10px;
+  }
+
+  .lobos #win-settings .p-s3-me > :first-child {
+    flex: 0 0 auto;
+    width: 32px !important;
+    height: 32px !important;
+  }
+}
+
+/* Lobstack's Voice: one card for each, with its own way to hear it. */
+.lobos .os-vo {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 10px;
+}
+.lobos .os-vo-1 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-radius: var(--o-r-card);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.lobos .os-vo-1[data-on] {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.lobos .os-vo-p {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 4px 12px 14px;
+  border: 0;
+  border-radius: var(--o-r-card);
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lobos .os-vo-p b {
+  font-weight: 500;
+}
+.lobos .os-vo-p small {
+  color: var(--t2);
+}
+.lobos .os-vo-p:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}

@@ -1,0 +1,82 @@
+{
+  "id": "13-rename-across-files",
+  "kind": "files",
+  "title": "Rename a function everywhere it is used",
+  "prompt": "Rename the function getUser to fetchUser everywhere in src (where it is defined and where it is used).",
+  "fixture": {
+    "files": {
+      "package.json": "{ \"name\": \"u\", \"type\": \"module\", \"private\": true }\n",
+      "src/users.js": "const people = { 1: { name: 'Ada' } };\nexport function getUser(id) {\n  return people[id];\n}\n",
+      "src/app.js": "import { getUser } from './users.js';\n\nexport function greet(id) {\n  return 'Hi ' + getUser(id).name;\n}\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "fileMatches",
+      "path": "src/users.js",
+      "patterns": [
+        "function fetchUser"
+      ],
+      "not": [
+        "getUser"
+      ],
+      "say": "src/users.js should define fetchUser and no longer mention getUser."
+    },
+    {
+      "type": "fileMatches",
+      "path": "src/app.js",
+      "patterns": [
+        "fetchUser"
+      ],
+      "not": [
+        "getUser"
+      ],
+      "say": "src/app.js should use fetchUser and no longer mention getUser."
+    },
+    {
+      "type": "run",
+      "command": [
+        "node",
+        "-e",
+        "import('./src/app.js').then((m) => console.log(m.greet(1)))"
+      ],
+      "stdout": "^Hi Ada\\s*$",
+      "say": "The code should still work: greet(1) should say \"Hi Ada\"."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "edit_file",
+        "args": {
+          "path": "src/users.js",
+          "old_text": "function getUser",
+          "new_text": "function fetchUser"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "src/app.js",
+          "content": "import { fetchUser } from './users.js';\n\nexport function greet(id) {\n  return 'Hi ' + fetchUser(id).name;\n}\n"
+        }
+      },
+      {
+        "say": "Renamed in both files."
+      }
+    ],
+    "fail": [
+      {
+        "call": "edit_file",
+        "args": {
+          "path": "src/users.js",
+          "old_text": "function getUser",
+          "new_text": "function fetchUser"
+        }
+      },
+      {
+        "say": "Renamed in both files."
+      }
+    ]
+  }
+}

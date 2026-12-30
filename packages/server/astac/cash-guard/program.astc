@@ -1,0 +1,148 @@
+// Cash Guard checks every bill before you're asked to pay it. A bill it has
+// doubts about is held, with the reason. It never asks you to pay one that
+// failed a check, and it can't pay more than its limit in one run, whatever
+// anybody approves.
+//
+// bills/*.txt         lines that say Vendor:, Amount:, Account: and Invoice:
+// bills/vendors.csv   who you pay: Figma, $45, ACCT-1  (name, usual amount, account)
+import "astac/text"
+
+type Vendor {
+  usual: Money
+  account: Text
+}
+
+type Bill {
+  file: Text
+  vendor: Text
+  amount: Money
+  account: Text
+  invoice: Text
+}
+
+agent CashGuard {
+  uses files, pay, memory, notify, clock
+  limit spend {{limit}} per run
+  runs "every Friday at 10:00"
+
+  fn main() -> Money {
+    let known = vendors(files.read("bills/vendors.csv") else "")
+    var paid = $0
+    var held: List[Text] = []
+    var seen: List[Text] = []
+    for f in files.list("bills").sort() else [] {
+      if not f.ends_with(".txt") { continue }
+      let bill = read_bill(f, files.read("bills/{f}"))
+      let key = "paid {bill.vendor.lower()} {bill.invoice.lower()}"
+      let before = memory.read(key) else ""
+      if before == f { continue }
+
+      let doubts = check_bill(bill, known, before, seen.contains(key))
+      seen.push(key)
+      if not doubts.is_empty() {
+        held.push("{f}: {doubts.join(", ")}")
+        continue
+      }
+      ask "Pay {bill.vendor} {bill.amount} for invoice {bill.invoice}? It passed every check" {
+        pay.send!(bill.vendor, bill.amount, "Invoice {bill.invoice}")
+        memory.save(key, f)
+        paid += bill.amount
+      }
+    }
+    if not held.is_empty() {
+      let where = "held/{clock.today()}.txt"
+      if not files.exists(where) { files.save(where, held.join("\n")) }
+      notify.tell("{held.len()} held. {held.first()}")
+    }
+    paid
+  }
+}
+
+fn check_bill(bill: Bill, known: Map[Text, Vendor], before: Text, twice: Bool) -> List[Text] {
+  var out: List[Text] = []
+  if bill.amount <= $0 { out.push("there's no amount I can read") }
+  if bill.invoice.is_empty() { out.push("it has no invoice number") }
+  if not before.is_empty() { out.push("invoice {bill.invoice} was already paid, from {before}") }
+  if twice { out.push("the same invoice is here twice") }
+  if not known.has(bill.vendor.lower()) {
+    out.push("{bill.vendor} isn't on your list of vendors")
+    return out
+  }
+  let v = known.get(bill.vendor.lower())
+  if v.account != bill.account {
+    out.push("the account is {bill.account}, and you pay {v.account}. Call them before you change it")
+  }
+  // A quarter more than usual is worth a look.
+  if bill.amount > v.usual + v.usual / 4 {
+    out.push("{bill.amount} is a lot more than the usual {v.usual}")
+  }
+  out
+}
+
+fn read_bill(file: Text, text: Text) -> Bill {
+  Bill {
+    file: file,
+    vendor: field(text, "Vendor"),
+    amount: parse_money(field(text, "Amount")) else $0,
+    account: field(text, "Account"),
+    invoice: field(text, "Invoice")
+  }
+}
+
+fn vendors(csv: Text) -> Map[Text, Vendor] {
+  var out = Map[Text, Vendor]
+  for line in real_lines(csv) {
+    let parts = line.split(",")
+    if parts.len() < 3 { continue }
+    let account = (parts.last() else "").trim()
+    let usual = parse_money(parts.drop(1).take(parts.len() - 2).join(",").trim()) else $0
+    if usual > $0 { out.set(parts[0].trim().lower(), Vendor { usual: usual, account: account }) }
+  }
+  out
+}
+
+fn world() uses trial {
+  trial.file("bills/vendors.csv", "Figma, $45, ACCT-1\nFly.io, $240, ACCT-2")
+}
+
+test "pays a good bill after a yes, once" {
+  world()
+  trial.file("bills/a.txt", "Vendor: Figma\nAmount: $45.00\nAccount: ACCT-1\nInvoice: 118")
+  trial.yes()
+  expect CashGuard.run() == $45
+  expect trial.did("pay.send $45.00 to Figma")
+  expect CashGuard.run() == $0
+}
+
+test "a changed account is held, and never asked about" {
+  world()
+  trial.file("bills/a.txt", "Vendor: Figma\nAmount: $45.00\nAccount: ACCT-9\nInvoice: 118")
+  trial.yes()
+  expect CashGuard.run() == $0
+  expect not trial.did("pay.send")
+  expect trial.did("notify.tell")
+}
+
+test "holds a stranger, a big jump and the same invoice twice" {
+  world()
+  trial.today("2026-12-28")
+  trial.file("bills/a.txt", "Vendor: Nobody\nAmount: $10\nAccount: X\nInvoice: 1")
+  trial.file("bills/b.txt", "Vendor: Fly.io\nAmount: $900\nAccount: ACCT-2\nInvoice: 2")
+  trial.file("bills/c.txt", "Vendor: Figma\nAmount: $45\nAccount: ACCT-1\nInvoice: 3")
+  trial.file("bills/d.txt", "Vendor: Figma\nAmount: $45\nAccount: ACCT-1\nInvoice: 3")
+  trial.no()
+  expect CashGuard.run() == $0
+  let held = trial.read("held/2026-12-28.txt")
+  expect held.contains("Nobody isn't on your list")
+  expect held.contains("a lot more than the usual $240.00")
+  expect held.contains("d.txt: the same invoice is here twice")
+  expect not held.contains("c.txt")
+}
+
+test "an invoice paid from another file is caught" {
+  world()
+  trial.remember("CashGuard", "paid figma 118", "old.txt")
+  trial.file("bills/a.txt", "Vendor: Figma\nAmount: $45\nAccount: ACCT-1\nInvoice: 118")
+  expect CashGuard.run() == $0
+  expect not trial.did("pay.send")
+}

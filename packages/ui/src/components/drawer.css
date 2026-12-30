@@ -1,0 +1,920 @@
+/* The right drawer. Opens over the centre pane; the rail stays put. */
+
+.drawer__scrim {
+  /* The whole window (A-23), the rail included: it was live beside the drawer. */
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  z-index: 30;
+  animation: fade var(--dur-slow) var(--ease);
+}
+
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--drawer-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  z-index: 31;
+  animation: slide-in var(--dur-slow) var(--ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+}
+
+/* On the way out: the same move reversed, a little quicker than the way in,
+   and deaf to the pointer so a click lands on the page it is uncovering. */
+.drawer[data-state='closed'] {
+  animation: slide-out var(--dur) var(--ease-exit) forwards;
+  pointer-events: none;
+}
+
+.drawer__scrim[data-state='closed'] {
+  animation: fade-out var(--dur) var(--ease-exit) forwards;
+  pointer-events: none;
+}
+
+@keyframes slide-out {
+  to {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+}
+
+.drawer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  min-height: var(--header-h);
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-5);
+}
+
+.drawer__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer__title {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.012em;
+  line-height: var(--lh-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer__subtitle {
+  margin: 2px 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer__close {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+
+/* No bottom padding: the sticky footer below provides it, and padding here
+   would leave a strip of content visible under the bar. */
+.drawer__body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--s-5);
+}
+
+/*
+ * The agent drawer's four tabs (A-25). Underlined like a room's tabs, and
+ * held at the top of the scroll so another tab is always one click away.
+ */
+.drawer__tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--s-5);
+  margin: 0 calc(var(--s-5) * -1);
+  padding: 0 var(--s-5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.drawer__tab {
+  position: relative;
+  height: 40px;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.drawer__tab:hover,
+.drawer__tab.is-on {
+  color: var(--text);
+}
+
+.drawer__tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: var(--r-2xs);
+  background: var(--accent);
+}
+
+.drawer__section {
+  padding: var(--s-5) 0;
+}
+
+.drawer__section + .drawer__section {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.drawer__section > .sect-title {
+  margin-bottom: var(--s-4);
+}
+
+/* What was the Activity tab: one line at the top of About, and the way to Spend. */
+.drawer__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* A tab's Advanced heading (Show advanced on): a quiet divider, sentence case. */
+.drawer__adv {
+  margin: var(--s-5) 0 0;
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.drawer__adv + .drawer__section {
+  border-top: 0;
+}
+
+/* Sticks to the bottom of the drawer so Save is always one click away. Solid,
+   not a gradient: content scrolling underneath a translucent bar reads as a
+   rendering fault. */
+.drawer__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-5);
+  padding-bottom: max(var(--s-4), env(safe-area-inset-bottom));
+  margin: var(--s-5) calc(var(--s-5) * -1) 0;
+  border-top: 1px solid var(--border-quiet);
+  background: var(--surface);
+}
+
+.drawer__foot-spacer {
+  flex: 1;
+}
+
+/* "Unsaved changes": why the bar appeared, on the side away from the buttons. */
+.drawer__foot-note {
+  order: 1;
+  margin-left: auto;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Form furniture, shared by the drawer and the settings views       */
+/* ---------------------------------------------------------------- */
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  gap: var(--s-4);
+}
+
+.row-gap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+
+.radios {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radio {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.radio:hover {
+  background: var(--surface-hover);
+}
+
+.radio.is-on {
+  background: var(--accent-quiet);
+}
+
+.radio input {
+  margin: 3px 0 0;
+}
+
+.radio__main {
+  display: block;
+}
+
+.radio__label {
+  display: block;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.radio__blurb {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  line-height: var(--lh-ui);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--h-md);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-control);
+  cursor: pointer;
+  font-size: var(--t-ui);
+}
+
+.check:hover {
+  background: var(--surface-hover);
+}
+
+.check--wide {
+  margin-top: var(--s-2);
+  padding-left: 0;
+}
+
+.check__label {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A status dot, always beside the word it belongs to. */
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  flex: none;
+  background: var(--text-faint);
+}
+
+.dot--ready {
+  background: var(--accent-key);
+}
+
+.dot--error {
+  background: var(--danger);
+}
+
+.dot--unconfigured {
+  background: var(--text-faint);
+  opacity: 0.55;
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.status-line--error {
+  color: var(--danger);
+}
+
+/* A pointer into the OS credential store: a path, so mono. */
+.credential {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Tool names are identifiers: `gmail/search`. Mono earns its place. */
+.tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.tool-list li {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+
+/*
+ * "Where do I get this?", answered next to the field that asks for it.
+ *
+ * Sits under the help text rather than inside it, so the sentence about scope
+ * reads as prose and the page to go to reads as a place you can go.
+ */
+.fieldlink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  text-decoration-color: color-mix(in srgb, var(--accent-key) 45%, transparent);
+}
+
+.fieldlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The catalogue's guess at a tool list, which is not the server's answer. It
+   is quieter than a real one on purpose. */
+.tool-list--sample li {
+  background: none;
+  padding-left: 0;
+  padding-right: var(--s-3);
+  color: var(--text-faint);
+}
+
+/* The connector's own mark beside its description, at the top of the add
+   sheet: the same tile the row you clicked was wearing. */
+.drawer__lede {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-bottom: var(--s-5);
+}
+
+.drawer__prose--tight {
+  margin: 0;
+}
+
+/* A connector in a bot's checklist carries its mark and its state, the same
+   two things the Connectors screen shows. */
+.check--conn {
+  gap: var(--s-2);
+}
+
+.check--conn .state {
+  margin-left: auto;
+}
+
+/* Prose inside a drawer is still prose: it gets the measure. */
+.drawer__prose {
+  margin: 0 0 var(--s-4);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+/* A failure that belongs to the whole form rather than to one field. It sits
+   directly above the button that caused it. */
+.drawer__error {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-quiet);
+}
+
+/* A confirmation replaces the footer it was launched from. */
+.drawer__confirm {
+  position: sticky;
+  bottom: 0;
+  padding: var(--s-4) 0 var(--s-5);
+  background: var(--surface);
+}
+
+/* An instruction is prose, so it is held to the measure like any other. */
+.field--measure {
+  max-width: var(--measure);
+  line-height: var(--lh-body);
+}
+
+/* A field that failed validation, and the sentence saying why. */
+.field.is-bad {
+  border-color: var(--danger-line);
+}
+
+.field.is-bad:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-quiet);
+}
+
+.err {
+  display: block;
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--danger);
+  max-width: var(--measure);
+}
+
+.hint.err {
+  color: var(--danger);
+}
+
+.label__opt {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+/* A value in an args table that is a name rather than an identifier. */
+.args td.args__plain {
+  font-family: var(--font);
+  color: var(--text-muted);
+}
+
+/* Bot names are not identifiers, so they are not mono. */
+.tool-list--plain li {
+  font-family: var(--font);
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone: the drawer is a full-screen sheet                          */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .drawer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    padding-top: env(safe-area-inset-top);
+    z-index: 90;
+    animation: sheet-in var(--dur-slow) var(--ease);
+  }
+
+  .drawer__scrim {
+    position: fixed;
+    z-index: 89;
+  }
+
+  @keyframes sheet-in {
+    from {
+      transform: translateY(16px);
+      opacity: 0;
+    }
+  }
+
+  .drawer[data-state='closed'] {
+    animation-name: sheet-out;
+  }
+
+  @keyframes sheet-out {
+    to {
+      transform: translateY(16px);
+      opacity: 0;
+    }
+  }
+
+  .drawer__head {
+    min-height: 56px;
+  }
+
+  .drawer__close {
+    width: 44px;
+  }
+
+  .check {
+    height: 44px;
+  }
+
+  .radio {
+    padding: var(--s-3) var(--s-2);
+  }
+}
+
+/*
+ * The identity row: the generated mark beside the name it belongs to.
+ *
+ * The monogram field that used to sit here is gone -- the mark is derived from
+ * the bot's id, so there was nothing left to type into it. Showing the mark
+ * instead means the thing being edited has a face on the page rather than an
+ * input that quietly did nothing.
+ */
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+/* The label belongs to the whole row and stays at the left edge with every
+   other label in the form. Putting the mark inside a labelled stack instead
+   indented "Name" past it while "Role" underneath stayed put, and two labels
+   at two different left edges is the kind of thing you feel before you see. */
+
+.identity__name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A column of full-width fields. `.grid-2` pairs them, which is right for two
+   short values and wrong for anything whose text has to stay readable. */
+.stack-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+/* ---------------------------------------------------------------- */
+/* Training: a sub-heading, and the notes list                       */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Training holds three blocks under one heading, so it needs a second level.
+ * Quieter than .sect-title and not uppercase: the section heading is the one
+ * that has to be found while scrolling, and two competing small-caps labels in
+ * a 400px column read as two sections rather than one with parts.
+ */
+.sub-title {
+  margin: var(--s-6) 0 var(--s-3);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.drawer__section > .drawer__prose + .sub-title,
+.drawer__section > .sect-title + .sub-title {
+  margin-top: 0;
+}
+
+/* Each line is one standing instruction, so it gets a row of its own and a way
+   to be struck out. */
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+}
+
+.note:hover {
+  background: var(--surface-hover);
+}
+
+.note__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note__text code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+/* A heading the agent wrote ("What I have learned here"): a label over the
+   notes under it, not a note with Pin and Forget. */
+.note--head {
+  padding-top: var(--s-3);
+}
+
+.note__heading {
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+/* Hidden until the row is hovered or the button is focused: a column of close
+   crosses beside a list of facts reads as a list of errors. Keyboard users
+   never lose it, because :focus-visible brings it back. */
+.note__drop {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.note:hover .note__drop,
+.note__drop:focus-visible {
+  opacity: 1;
+}
+
+.note__pin {
+  flex: none;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* A pinned note always shows it: that is a fact about the note, not a
+   control that appears on hover. */
+.note--pinned .note__pin,
+.note:hover .note__pin,
+.note__pin:focus-visible {
+  opacity: 1;
+}
+
+.note--pinned .note__pin {
+  color: var(--text-muted);
+}
+
+.note__pin:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.memory-preview {
+  margin-top: var(--s-3);
+}
+
+.memory-preview__text {
+  margin: var(--s-2) 0 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note__drop:hover {
+  background: var(--danger-quiet);
+  color: var(--danger);
+}
+
+/* Tool names as words, in pills: "Create issue" rather than `create_issue`. */
+.tool-list--plain li {
+  padding: 3px var(--s-3);
+  border-radius: var(--r-full);
+  font-family: var(--font);
+  font-size: var(--t-sm);
+}
+
+/* The raw facts behind a failed start: folded away, there when asked for. */
+.start-log {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+}
+.start-log > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.start-log > pre {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-3);
+  max-height: 240px;
+  overflow: auto;
+  border-radius: var(--r-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* What to do about a failing connector: one sentence, set apart from what happened. */
+.fix-line {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--warn-quiet);
+  color: var(--text);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+}
+
+.hint--inline {
+  display: inline;
+  margin: 0;
+}
+
+/* An on/off setting: the words on the left, the switch on the right. */
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--surface-wash);
+}
+
+.switch-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switch-row__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.switch-row .hint {
+  margin-top: var(--s-1);
+}
+
+.switch-row .toggle {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The bot's face, as the button that changes it. */
+.identity__face {
+  position: relative;
+  flex: none;
+  border-radius: 30%;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.identity__face:hover {
+  transform: translateY(-1px);
+}
+
+.identity__face:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+.identity__edit {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--text);
+}
+
+/* Choosing a picture: Lob in every colour, the chosen one ringed and ticked. */
+.avpick {
+  margin: var(--s-3) 0 var(--s-4);
+  padding: var(--s-3);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  animation: sel-in var(--dur) var(--ease);
+}
+
+.avpick__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: var(--s-2);
+}
+
+.avpick__choice,
+.avpick__upload {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.avpick__choice:hover {
+  background: var(--surface-hover);
+}
+
+.avpick__choice.is-on {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 2px var(--edge-focus);
+}
+
+.avpick__tick {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.avpick__upload {
+  gap: 2px;
+  align-content: center;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+}
+
+.avpick__upload:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.avpick .hint,
+.avpick .err {
+  margin-top: var(--s-3);
+}
+
+/* The one-time explainer at the top of a bot's Learning section. Quiet: the
+   existing surface and border, never an alert colour. */
+.learn-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3);
+  margin-bottom: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.learn-intro__text {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}

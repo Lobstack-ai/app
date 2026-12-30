@@ -1,0 +1,31 @@
+// RECIPE 11: Change something in a connected app.
+// Learn: anything that isn't only reading is declared with !, and asks.
+app slack {
+  fn post_message!(channel_id: Text, text: Text)
+}
+
+agent Poster {
+  uses slack, files
+
+  fn main(channel: Text) -> Text {
+    let text = (files.read("post.txt") else "").trim()
+    if text.is_empty() { return "nothing to post" }
+    ask "Post this in {channel}?\n\n{text}" {
+      slack.post_message!(channel, text)
+      "posted"
+    } else { "kept" }
+  }
+}
+
+test "posts after a yes" {
+  trial.file("post.txt", "We're live")
+  trial.yes()
+  expect Poster.run("C1") == "posted"
+  expect trial.did("slack.post_message channel_id C1, text We're live")
+}
+
+test "never without one" {
+  trial.file("post.txt", "We're live")
+  expect Poster.run("C1") == "kept"
+  expect not trial.did("slack.post_message")
+}

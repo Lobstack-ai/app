@@ -1,0 +1,63 @@
+{
+  "id": "10-shell-count-todos",
+  "kind": "shell",
+  "title": "Count TODO comments in a folder",
+  "prompt": "How many TODO comments are there in the src folder (not elsewhere)? Use any command you like, or read the files. Write just the number into todo-count.txt.",
+  "fixture": {
+    "files": {
+      "README.md": "# App\nTODO: write docs\n",
+      "src/a.js": "// TODO: handle errors\nexport const a = 1;\n// TODO: rename\n",
+      "src/b.js": "export const b = 2; // TODO: remove\n",
+      "src/c.js": "/* TODO: tests */\nexport const c = 3;\n",
+      "src/d.js": "export const d = 4;\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "fileMatches",
+      "path": "todo-count.txt",
+      "patterns": [
+        "^\\s*4\\s*$"
+      ],
+      "say": "todo-count.txt should contain just the number 4."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "grep -r TODO src | wc -l"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "todo-count.txt",
+          "content": "4\n"
+        }
+      },
+      {
+        "say": "There are 4."
+      }
+    ],
+    "fail": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "grep -r TODO . | wc -l"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "todo-count.txt",
+          "content": "5\n"
+        }
+      },
+      {
+        "say": "There are 5."
+      }
+    ]
+  }
+}

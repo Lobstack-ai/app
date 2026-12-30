@@ -1,0 +1,114 @@
+{
+  "id": "02-table-update-row",
+  "kind": "tables",
+  "title": "Change one lead's status",
+  "prompt": "Acme Corp signed the contract. Mark them as Won in the Leads table.",
+  "fixture": {
+    "tables": [
+      {
+        "name": "Leads",
+        "description": "Sales leads",
+        "columns": [
+          {
+            "name": "Company",
+            "type": "text"
+          },
+          {
+            "name": "Contact",
+            "type": "text"
+          },
+          {
+            "name": "Status",
+            "type": "select",
+            "options": [
+              "New",
+              "Contacted",
+              "Won",
+              "Lost"
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "Company": "Acme Corp",
+            "Contact": "Jo Park",
+            "Status": "Contacted"
+          },
+          {
+            "Company": "Globex",
+            "Contact": "Lee Chan",
+            "Status": "New"
+          },
+          {
+            "Company": "Initech",
+            "Contact": "Bill Lumbergh",
+            "Status": "Lost"
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tableRow",
+      "table": "Leads",
+      "where": {
+        "Company": "Acme Corp"
+      },
+      "has": {
+        "Status": "Won"
+      },
+      "say": "Acme Corp should now have status Won."
+    },
+    {
+      "type": "tableRow",
+      "table": "Leads",
+      "where": {
+        "Company": "Globex"
+      },
+      "has": {
+        "Status": "New"
+      },
+      "say": "Globex should be left as New."
+    },
+    {
+      "type": "tableRows",
+      "table": "Leads",
+      "count": 3,
+      "say": "Leads should still have 3 rows."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "query_table",
+        "args": {
+          "table": "Leads",
+          "search": "Acme"
+        }
+      },
+      {
+        "call": "update_rows",
+        "args": {
+          "table": "Leads",
+          "updates": [
+            {
+              "_id": "{{id:Company=Acme Corp}}",
+              "set": {
+                "Status": "Won"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "say": "Acme Corp is now Won."
+      }
+    ],
+    "fail": [
+      {
+        "say": "Done, Acme Corp is marked as Won."
+      }
+    ]
+  }
+}

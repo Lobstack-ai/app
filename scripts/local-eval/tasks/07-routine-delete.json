@@ -1,0 +1,55 @@
+{
+  "id": "07-routine-delete",
+  "kind": "routines",
+  "title": "Delete one routine and keep another",
+  "prompt": "Delete the routine called \"Old digest\". Keep \"Weekly report\".",
+  "fixture": {
+    "routines": [
+      {
+        "name": "Old digest",
+        "instructionMd": "Post a digest of yesterday.",
+        "scheduleCron": "0 7 * * *"
+      },
+      {
+        "name": "Weekly report",
+        "instructionMd": "Summarise the week.",
+        "scheduleCron": "0 9 * * 1"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "routine",
+      "name": "^old digest$",
+      "absent": true,
+      "say": "Old digest should be gone."
+    },
+    {
+      "type": "routine",
+      "name": "^weekly report$",
+      "say": "Weekly report should still be there."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "delete_routine",
+        "args": {
+          "routine": "Old digest"
+        }
+      },
+      {
+        "say": "Deleted Old digest."
+      }
+    ],
+    "fail": [
+      {
+        "call": "list_routines",
+        "args": {}
+      },
+      {
+        "say": "Deleted Old digest."
+      }
+    ]
+  }
+}

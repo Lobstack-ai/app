@@ -1,0 +1,51 @@
+Region,Account,Owner,Q3 revenue,Change,Notes
+North,Northwind,Eli,90970,-6.4%,
+South,Contoso,Ana,32374,9.6%,"Paid late, reminder sent
+second line of the note"
+North,Fabrikam,Eli,30444,3.5%,Renewal in Q4
+South,Tailspin,Eli,116060,18.6%,
+South,Wingtip,Ana,23590,9.7%,
+North,Adatum,Eli,42296,3.5%,"Paid late, reminder sent
+second line of the note"
+North,Litware,Eli,86573,18.2%,Renewal in Q4
+Central,Proseware,Ana,56381,-8.4%,
+East,Lucerne,Dev,60508,13.2%,"Multi-year, billed annually"
+South,Humongous,Ana,124370,-0.9%,Renewal in Q4
+West,Coho,Chloe,84537,6.3%,"Expansion, ""Pro"" tier"
+East,Alpine,Ben,26120,6.9%,Renewal in Q4
+Central,Fourth Coffee,Eli,133431,-10.5%,
+West,Margie's Travel,Eli,88348,13.7%,"Paid late, reminder sent
+second line of the note"
+West,Blue Yonder,Ana,124070,19.1%,"Expansion, ""Pro"" tier"
+West,Northwind 2,Chloe,23748,14.0%,"Paid late, reminder sent
+second line of the note"
+West,Contoso 2,Chloe,106908,12.7%,
+South,Fabrikam 2,Chloe,51625,-7.7%,
+West,Tailspin 2,Ana,41756,-2.8%,"Multi-year, billed annually"
+South,Wingtip 2,Dev,50459,2.9%,"Expansion, ""Pro"" tier"
+West,Adatum 2,Ben,79723,3.4%,"Expansion, ""Pro"" tier"
+South,Litware 2,Ana,46084,-5.5%,Renewal in Q4
+East,Proseware 2,Ana,132851,9.8%,"Expansion, ""Pro"" tier"
+Central,Lucerne 2,Chloe,45429,7.8%,"Paid late, reminder sent
+second line of the note"
+North,Humongous 2,Dev,40707,19.8%,"Paid late, reminder sent
+second line of the note"
+West,Coho 2,Dev,108407,2.8%,
+West,Alpine 2,Ben,23195,-9.5%,Renewal in Q4
+North,Fourth Coffee 2,Eli,36348,10.2%,
+Central,Margie's Travel 2,Ana,46549,-8.2%,"Expansion, ""Pro"" tier"
+South,Blue Yonder 2,Chloe,26895,-4.3%,"Multi-year, billed annually"
+North,Northwind 3,Dev,96616,1.5%,
+South,Contoso 3,Ana,127491,5.9%,
+Central,Fabrikam 3,Ana,95758,-2.2%,Renewal in Q4
+South,Tailspin 3,Eli,60973,23.2%,"Expansion, ""Pro"" tier"
+East,Wingtip 3,Eli,14776,7.5%,
+Central,Adatum 3,Eli,101930,-5.8%,Renewal in Q4
+South,Litware 3,Ben,136337,11.5%,"Paid late, reminder sent
+second line of the note"
+Central,Proseware 3,Dev,110757,17.7%,Renewal in Q4
+East,Lucerne 3,Dev,99748,-10.9%,
+West,Humongous 3,Chloe,74198,13.6%,"Expansion, ""Pro"" tier"
+West,Coho 3,Ben,101082,-3.8%,Renewal in Q4
+North,Alpine 3,Dev,94209,5.9%,"Paid late, reminder sent
+second line of the note"

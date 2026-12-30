@@ -1,0 +1,52 @@
+{
+  "id": "12-fix-bug",
+  "kind": "files",
+  "title": "Fix a bug in a function",
+  "prompt": "The add function in src/math.js subtracts instead of adding. Fix it.",
+  "fixture": {
+    "files": {
+      "package.json": "{ \"name\": \"m\", \"type\": \"module\", \"private\": true }\n",
+      "src/math.js": "export function add(a, b) {\n  return a - b;\n}\n\nexport function multiply(a, b) {\n  return a * b;\n}\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "run",
+      "command": [
+        "node",
+        "-e",
+        "import('./src/math.js').then((m) => console.log(m.add(2, 3), m.multiply(2, 3)))"
+      ],
+      "stdout": "^5 6\\s*$",
+      "say": "add(2, 3) should give 5, and multiply should still work."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "edit_file",
+        "args": {
+          "path": "src/math.js",
+          "old_text": "return a - b;",
+          "new_text": "return a + b;"
+        }
+      },
+      {
+        "say": "Fixed."
+      }
+    ],
+    "fail": [
+      {
+        "call": "edit_file",
+        "args": {
+          "path": "src/math.js",
+          "old_text": "return a * b;",
+          "new_text": "return a + b;"
+        }
+      },
+      {
+        "say": "Fixed."
+      }
+    ]
+  }
+}

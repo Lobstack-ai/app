@@ -1,0 +1,89 @@
+# Codemagic: the iPhone app (apps/mobile) to TestFlight.
+#
+# Builds start ONLY from a tag `mobile-vX.Y.Z` (git push origin mobile-v0.1.0)
+# or from "Start new build" in the Codemagic web page. Never on a push or a PR,
+# to stay inside the free macOS minutes. The desktop app's release tags (`v*`)
+# do not match, and nothing here runs on GitHub Actions.
+#
+# Before the first build, in Codemagic: Team integrations -> Developer Portal,
+# connected with an App Store Connect API key (App Manager role) and named
+# exactly `Lobstack`. In App Store Connect: the app record for ai.lobstack.app.
+# Codemagic then makes the distribution certificate and the provisioning
+# profile itself (`ios_signing` below) and uploads each build to TestFlight.
+#
+# The Xcode project (apps/mobile/src-tauri/gen/apple) is not in git yet: it
+# needs a Mac to make, so each build makes it first with `tauri ios init`.
+
+workflows:
+  ios-testflight:
+    name: iPhone app to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Lobstack
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'mobile-v*'
+          include: true
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: ai.lobstack.app
+      # The same Node as the repo's CI (.github/workflows/ci.yml); package.json
+      # asks for >=20.11. pnpm comes from package.json's packageManager.
+      node: 22
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: pnpm
+        script: |
+          corepack enable
+          pnpm --version
+      - name: Install packages
+        script: pnpm install --frozen-lockfile
+      - name: Rust for iOS
+        script: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            # Not on the image: install it. Each later step puts ~/.cargo/bin on PATH.
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+      - name: Make the Xcode project
+        working_directory: apps/mobile
+        script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          pnpm tauri ios init --ci
+          # The app icon, into gen/apple/Assets.xcassets.
+          pnpm tauri icon src-tauri/icons/icon.png
+          # ...without an alpha channel, which App Store Connect refuses.
+          node scripts/flatten-ios-icons.mjs
+      - name: Use the signing profiles
+        script: |
+          xcode-project use-profiles \
+            --project "apps/mobile/src-tauri/gen/apple/*.xcodeproj" \
+            --export-options-plist apps/mobile/src-tauri/gen/apple/ExportOptions.plist
+      - name: Build the .ipa
+        working_directory: apps/mobile
+        script: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          # Version (CFBundleShortVersionString) comes from tauri.conf.json;
+          # the build number (CFBundleVersion) is Codemagic's. Not
+          # `--build-number`: in this Tauri CLI that appends to the version
+          # (0.1.0.N), and the App Store allows at most three numbers.
+          pnpm tauri ios build \
+            --ci \
+            --target aarch64 \
+            --export-method app-store-connect \
+            --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD_NUMBER\"}}}"
+    artifacts:
+      - apps/mobile/src-tauri/gen/apple/build/**/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

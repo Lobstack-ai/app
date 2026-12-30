@@ -1,0 +1,1062 @@
+{
+ "about": "Labelled messages for the router eval (E6). Labels follow the policy in core/src/router.ts, written by hand: a slash command is what it says; an explicit hand-off or several steps of substantial work is delegate; a request for a file (document, deck, spreadsheet, design, diagram, app) is create; everything else -- questions, quick tasks, short writing like an email or a reply -- is chat. \"dev\" was used while writing the rules; \"held\" was written at the same time and not looked at while tuning.",
+ "messages": [
+  {
+   "set": "dev",
+   "text": "What's the difference between a payout and a transfer in Stripe?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "can you explain what this error means: ECONNRESET on the webhook worker",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Thanks, that's perfect",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Write a short email to Dana saying the invoice is late and we'll pay Friday",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "how do I make a good pitch deck?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "What's on my calendar tomorrow?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Summarize this thread for me",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "fix the typo in the README title",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Did the nightly build pass?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Reply to Sam and tell him yes, Tuesday works",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "what's 18% of 4.82M",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Is the staging deploy still broken?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Translate this into Spanish: we will ship on Monday",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Give me three subject lines for the launch email",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Who owns the billing service?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Which of these two options would you pick and why?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "ok go ahead",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Rename the branch to deps/fastify-5",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Can you check if the Stripe webhook secret is set in staging?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "What should a board deck for a seed company include?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "remind me what we decided about pricing last week",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Draft a reply to this customer complaint, keep it warm and short",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "why is the test for reply.status failing?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Tweak the second paragraph so it sounds less formal",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "How many open PRs are there on api-gateway?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Write a tagline for the new pricing page",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Look up the current Node LTS version",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Is Fastify 5 compatible with our auth plugin?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Explain the reconciliation numbers in plain English",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "what time is it in Lisbon right now",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Can you shorten this: \"We are pleased to announce that the new version is now available to all customers.\"",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Add Ana to the #ops channel",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Merge the dependabot PR if CI is green",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "what did the morning digest say about refunds?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Could you rephrase that more politely?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Give me a regex that matches ISO dates",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Is there a cheaper model we could use for triage?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "What's in the board memo?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Check whether the payout from Tuesday landed",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Tell me a bit about the Q3 numbers",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Write the commit message for this change",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "List the files changed in the last commit",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Open the PR for the fastify branch",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "How long would it take to migrate to Postgres?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Should we use a doc or a deck for the board update?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Make a deck about our Q3 results for the board",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "dev",
+   "text": "Write a report on last month's churn",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Put together a spreadsheet of every vendor we pay monthly with the amounts",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "dev",
+   "text": "Draw a diagram of how a payout flows from Stripe to the ledger",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "dev",
+   "text": "Build me a little calculator for runway given cash and burn",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "dev",
+   "text": "Design a poster for the team offsite in October",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "dev",
+   "text": "Draft a one-pager on the new pricing for the sales team",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Can you make slides for Friday's all-hands? Five slides, wins and misses",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "dev",
+   "text": "Give me this as a spreadsheet",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "dev",
+   "text": "Turn this into a proper document with headings",
+   "intent": "create",
+   "kind": "document",
+   "attachments": 1
+  },
+  {
+   "set": "dev",
+   "text": "Turn these notes into a presentation",
+   "intent": "create",
+   "kind": "deck",
+   "attachments": 1
+  },
+  {
+   "set": "dev",
+   "text": "Make a flowchart of the approval process",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "dev",
+   "text": "Write up the incident from Tuesday as a postmortem document",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Build an interactive checklist for the launch I can tick off",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "dev",
+   "text": "Make an Instagram post announcing the new feature",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "dev",
+   "text": "Create a budget sheet for Q4 with marketing, hiring and tools",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "dev",
+   "text": "Prepare a brief for the new contractor about the codebase",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Put together a pitch deck for the seed round",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "dev",
+   "text": "Sketch the architecture of the sync service as a diagram",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "dev",
+   "text": "I need a proposal for the Acme renewal as a Word doc",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Write the meeting notes from today's standup as a doc",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Create a certificate for the hackathon winners",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "dev",
+   "text": "Convert this into an Excel file",
+   "intent": "create",
+   "kind": "spreadsheet",
+   "attachments": 1
+  },
+  {
+   "set": "dev",
+   "text": "Make a quiz app to onboard new support hires",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "dev",
+   "text": "Generate a README for the reconcile script",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "dev",
+   "text": "Research our three main competitors' pricing in the background and report back",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Go through every open issue in api-gateway, close the stale ones, then summarize what's left",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Take your time: audit all our connectors for unused scopes and tell me what to remove",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Migrate the remaining routes to Fastify 5, run the tests, then open a PR",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Can you handle the whole vendor reconciliation for September? Let me know when it's done",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Investigate why payouts were late last week, check every webhook log, then write up what you find",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Overnight, triage the support inbox and draft replies for anything urgent",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Refactor the billing module to remove the old invoice path, then update all the call sites and tests",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "By Friday, compile a list of every customer on the legacy plan with their usage and renewal date",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Please take this on: set up the staging environment for the new sync service, configure the secrets and run a smoke test",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Delegate this: collect feedback from the last 30 support tickets and group it by theme",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "1. Pull last quarter's invoices\n2. Match them against payouts\n3. Flag anything that does not reconcile",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "While I'm out, go through the PR backlog and review every PR older than a week",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Upgrade all the dependencies in the monorepo, fix whatever breaks, then open a PR with the changes",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Benchmark the three embedding models on our docs and get back to me with a recommendation",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "Find the invoice from Acme in September",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Can you research what SOC 2 type 2 means for us?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Compare Stripe and Adyen fees for EU cards",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Review this paragraph for tone",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Audit log for yesterday? anything odd?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Write me a haiku about payouts",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Make it shorter",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "make the button text bolder",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "What's a good structure for a postmortem?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Build status?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "/chat what do you think of the new logo?",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "/delegate clean up the stale branches in api-gateway",
+   "intent": "delegate"
+  },
+  {
+   "set": "dev",
+   "text": "/deck Q4 plan for the leadership offsite",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "dev",
+   "text": "Write a thank-you note to the Acme team",
+   "intent": "chat"
+  },
+  {
+   "set": "dev",
+   "text": "Can you write this up as a PDF for the auditors?",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Does the ledger bot have access to the payouts table?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What's the API rate limit for the gateway?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Draft a Slack message telling the team the deploy is delayed",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Can you remind me how the approval rules work?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "what's our MRR right now",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write a reply to Lena thanking her for the intro",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Is this SQL safe to run on production?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Tell me the top three risks in the Fastify upgrade",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "How do I turn on phone approvals?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Which customers churned last month?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Summarize the attached PDF in five bullets",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Can you explain the difference between Deliberate and Deep?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write a LinkedIn post caption about the launch",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What did Ben say about the logs?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Push the branch",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "How much did we spend on the gateway this month?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Proofread this before I send it",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Which bot should handle refunds?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Add a test for the empty payout case",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Give me a one-line description of the reconcile script",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What would you name this feature?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "how should I lay out the slides for the board meeting?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Can you check the spelling in the board memo?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What's blocking the release?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Is there an easier way to export the ledger?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Rewrite the error message to be friendlier",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Remind the team about the offsite",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "How many tickets are open right now?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Give me a quick status on the sync service",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Should the canvas open automatically?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "what's the weather in Berlin",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Explain this stack trace",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write a subject line and a two-sentence intro for the newsletter",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Can you look into why the build is slow?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Update the version number in package.json to 0.12.0",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What are the main sections of a good PRD?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Respond to the customer and say we're on it",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Pick the better of these two logos",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Cancel the routine that runs at 6am",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What changed between version 2 and 3 of the letter?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Thanks! Can you also cc Ana?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Is the April invoice paid?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write a short bio for the conference",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Format this as a bulleted list",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Do we have a policy for refunds over $500?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Tell me what you know about the Acme account",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Explain how the router decides",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write the alt text for the revenue chart",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Which model is Ledger using?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Give me a cron expression for every weekday at 8:45",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Make a 6-slide deck introducing Lobstack to new hires",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "held",
+   "text": "Write a report on September's payout delays",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Create a spreadsheet tracking hiring candidates with stage and owner",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "held",
+   "text": "Make a sequence diagram of the OAuth sign-in",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "held",
+   "text": "Build a tip calculator I can share with the team",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "held",
+   "text": "Design a flyer for the meetup next Thursday",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "held",
+   "text": "Draft a policy document for expense approvals",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Turn the Q3 report into slides",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "held",
+   "text": "Put the vendor list in an Excel sheet",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "held",
+   "text": "Turn these meeting notes into a summary document",
+   "intent": "create",
+   "kind": "document",
+   "attachments": 1
+  },
+  {
+   "set": "held",
+   "text": "Create an org chart for the engineering team",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "held",
+   "text": "Make an interactive dashboard I can filter by region",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "held",
+   "text": "Create a LinkedIn banner for the company page",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "held",
+   "text": "Write a press release for the 0.12 launch",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Build a financial model for next year with three scenarios",
+   "intent": "create",
+   "kind": "spreadsheet"
+  },
+  {
+   "set": "held",
+   "text": "Prepare a handbook for new support hires",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "I need a presentation on our security practices for the Acme call",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "held",
+   "text": "Mock up a landing page for the canvas feature",
+   "intent": "create",
+   "kind": "design"
+  },
+  {
+   "set": "held",
+   "text": "Put this in a doc so I can share it",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Can you make a little game to teach the team our keyboard shortcuts?",
+   "intent": "create",
+   "kind": "app"
+  },
+  {
+   "set": "held",
+   "text": "Draw a mind map of the roadmap themes",
+   "intent": "create",
+   "kind": "diagram"
+  },
+  {
+   "set": "held",
+   "text": "Write a case study about how Northwind uses the ledger bot",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Make a sheet from this CSV with totals per region",
+   "intent": "create",
+   "kind": "spreadsheet",
+   "attachments": 1
+  },
+  {
+   "set": "held",
+   "text": "Create a pitch deck for the AppSumo listing",
+   "intent": "create",
+   "kind": "deck"
+  },
+  {
+   "set": "held",
+   "text": "Generate a runbook for restoring the database",
+   "intent": "create",
+   "kind": "document"
+  },
+  {
+   "set": "held",
+   "text": "Go through all 200 support tickets from last week and tag each one by product area, then report back",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "In the background, research how other agent tools price their team plans and write up what you find",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Audit every bot's permissions, then fix any that can write where they shouldn't",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Take care of the whole Fastify migration and ping me when the PR is up",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Reconcile every payout from Q3 against the bank statements and flag mismatches; no rush",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Investigate the flaky auth tests, find the root cause, fix it, then run the suite fifty times to be sure",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Set up monitoring for the sync service: configure alerts, add a dashboard, then test that alerts fire",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Run with this: clean up the old feature flags across the codebase and remove the dead code",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Compare five vector databases on cost, latency and ops burden, then recommend one, take your time",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Find every place we log personal data, then redact it and add a test for each",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Over the weekend, rewrite the onboarding emails and A/B variants for each plan",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Collect all the customer quotes from Gong calls this month and group them by theme, report back when done",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Port the reconcile script from Python to TypeScript, add tests, then delete the old one",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Handle all of the dependabot PRs: merge the safe ones and list the rest with why",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "Check every link on the docs site, fix the broken ones, and send me a summary when you're done",
+   "intent": "delegate"
+  },
+  {
+   "set": "held",
+   "text": "research says what about four-day weeks?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Quick one: what's our refund window?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "can you just fix the typo in the second paragraph",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Make a note that Ana is out next week",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "What makes a deck good?",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Review the PR Ben opened",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Draft a quick reply saying the report is attached",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Analyze this error for me",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Set up a call with Dana for Thursday",
+   "intent": "chat"
+  },
+  {
+   "set": "held",
+   "text": "Write two sentences on why we chose SQLite",
+   "intent": "chat"
+  }
+ ]
+}

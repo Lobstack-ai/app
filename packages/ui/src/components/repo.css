@@ -1,0 +1,627 @@
+/*
+ * Repositories, as a panel rather than a page.
+ *
+ * These rules moved out of views/views.css when the Repositories screen was
+ * retired. The `.repo-add*` block is unchanged -- it was already right, and
+ * rewriting working CSS during a move is how a move turns into a redesign
+ * nobody asked for. What is new is everything above it: the chip in the thread
+ * header, the panel it opens, and the row, which used to borrow Connectors'
+ * `.conn` classes and now has its own because it grew a job Connectors does
+ * not have -- being chosen.
+ */
+
+/* ── The chip in the thread header ───────────────────────────────────── */
+
+/*
+ * Sits beside the channel chip and is built from the same rule, because it is
+ * the same kind of thing: a small piece of context about where you are, that
+ * happens to be clickable. It is NOT a button-looking button; a repository is
+ * not an action you take, it is a fact about the bot you are talking to.
+ */
+/*
+ * The chip itself now lives in thread.css as `.thread-head__chip--repo`, with
+ * the other four controls in that bar. What stayed here is the one thing that
+ * is genuinely about repositories and not about headers: the failure tone.
+ *
+ * (The block that was here also re-declared `border: 0; background: none;
+ * font: inherit; cursor: pointer` -- all four already done by the global
+ * button reset in base.css -- while its own sibling two files over correctly
+ * relied on that reset. Two conventions in adjacent elements.)
+ */
+.thread-head__chip--repo.is-bad {
+  color: var(--danger);
+}
+
+/* ── The panel ───────────────────────────────────────────────────────── */
+
+/*
+ * Inline, under the header, above the messages -- not a modal and not a
+ * drawer. Binding a repository is a thing you do while reading the thread that
+ * made you want to, so the thread stays on screen underneath it.
+ */
+.thread-repo {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-quiet);
+  max-height: min(60vh, 34rem);
+  /*
+   * The panel is a column and only its list scrolls (.repo-panel__list).
+   * The whole panel used to scroll, so the sentence saying what it is for and
+   * the box for adding another left the screen together as soon as there were
+   * a few repositories.
+   */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.thread-repo[hidden] {
+  display: none;
+}
+
+.repo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--s-4) var(--s-5);
+  /*
+   * `--centre-w` is not defined in tokens.css, or anywhere else, so the 52rem
+   * fallback always applied -- making this panel 6rem wider than the header
+   * whose chip opens it. It hangs off that header; it uses that header's
+   * measure -- and sits on the same centred column, not pinned left of it.
+   */
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+
+/*
+ * The lede and the way out, on one row.
+ *
+ * There was no way out. No close button, no Escape, no click-outside -- the
+ * only exit was the same chip that opened it, which is a thing you have to
+ * remember rather than a thing you can see.
+ */
+.repo-panel__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.repo-panel__lede {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.repo-panel__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  margin-top: calc(var(--s-1) * -1);
+}
+
+.repo-panel__code {
+  gap: var(--s-2);
+}
+
+.repo-panel__tools .repo-panel__close {
+  margin-top: 0;
+}
+
+.repo-panel__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: calc(var(--s-1) * -1);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.repo-panel__close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.repo-panel__loading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.repo-panel__top,
+.repo-panel > .repo-add {
+  flex: none;
+}
+
+/*
+ * The one part that scrolls, on a step of background so it reads as a list
+ * you can move through rather than more of the page. `min-height: 0` is what
+ * lets a flex child be shorter than its content, which is the whole trick.
+ */
+.repo-panel__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-lg);
+  background: var(--surface-wash);
+  padding: var(--s-1) var(--s-2);
+}
+
+.repo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── One repository ──────────────────────────────────────────────────── */
+
+.repo {
+  /*
+   * `--repo-indent` is the tick column plus its gap: the left edge every
+   * secondary line under a row hangs from. It used to be spelled out twice by
+   * hand, and the two spellings disagreed by one space step -- so the URL line
+   * and the detail line under the same row never shared an edge. One name, one
+   * value, and the misalignment cannot come back.
+   *
+   * The row rules are gone too. Three repositories do not need two hairlines
+   * to read as three things, and the house rule is background steps rather
+   * than borders. Padding separates them now.
+   */
+  --repo-indent: calc(16px + var(--s-3));
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  row-gap: 0;
+  padding: var(--s-1) 0;
+  font-size: var(--t-ui);
+}
+
+.repo--confirming {
+  display: block;
+  padding: var(--s-3) 0;
+}
+
+/*
+ * The whole row is the target, because the row IS the choice. A tick box off to
+ * one side would make a 4px control out of a decision that has a 600px row
+ * sitting right there.
+ */
+.repo__choose {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo__choose--static {
+  cursor: default;
+}
+
+button.repo__choose:hover {
+  background: var(--surface-wash);
+}
+
+button.repo__choose:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/*
+ * The tick column is always present, chosen or not. Reserving it means the
+ * names stay on one left edge instead of shifting sideways as you click down
+ * the list, which reads as the page twitching rather than as a choice landing.
+ */
+.repo__tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent-key);
+}
+
+.repo__name {
+  font-weight: var(--w-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-chosen .repo__name {
+  color: var(--accent-key);
+}
+
+.repo__state {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+.repo__state.is-bad {
+  color: var(--danger);
+}
+
+.repo__actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.repo__detail,
+.repo__bots {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--s-2) calc(var(--repo-indent) + var(--s-2));
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.repo__detail.is-bad {
+  color: var(--danger);
+}
+
+/* The host mark sits on the address line, so it reads as "this is on GitHub". */
+.repo__url {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding-left: var(--repo-indent);
+}
+
+.repo__host {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.repo__url-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Adding a repository: one box ─────────────────────────────────────── */
+
+.repo-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-width: 40rem;
+}
+
+.repo-add__lede {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.repo-add__lede code,
+.found__note code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text-muted);
+}
+
+.repo-add__error {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--danger);
+  max-width: var(--measure);
+}
+
+.repo-add__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+/*
+ * The paste box. A pill, taller than a field, with the host's mark on the
+ * left so what was understood is visible before a word is read.
+ */
+.paste {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--h-lg);
+  padding: 0 var(--s-1) 0 var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.paste:hover {
+  border-color: var(--border-strong);
+}
+
+.paste:focus-within {
+  border-color: var(--edge-focus);
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+.paste__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.paste__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-ui);
+  outline: none;
+}
+
+.paste__input::placeholder {
+  color: var(--text-faint);
+}
+
+.paste__clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+}
+
+.paste__clear:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.paste__folder {
+  flex: none;
+  border-radius: var(--r-full);
+}
+
+/* What the box was understood to be: one card, no borders inside it. */
+.found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  animation: found-in var(--dur) var(--ease);
+}
+
+@keyframes found-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.found__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.found__mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--r-md);
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.found__id {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.found__owner {
+  color: var(--text-muted);
+  font-size: var(--t-body);
+}
+
+.found__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+}
+
+.found__host {
+  margin-left: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.found__note {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.found__foot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.found__named {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.found__named .label {
+  margin-bottom: var(--s-1);
+}
+
+.found__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+/* How the app gets in, asked only when the server said it must. */
+.access {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.access .label {
+  margin-bottom: 0;
+}
+
+.access__opt {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-control);
+  background: var(--surface-wash);
+  cursor: pointer;
+  font-size: var(--t-ui);
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.access__opt:hover {
+  background: var(--surface-hover);
+}
+
+.access__opt.is-on {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--edge-on);
+}
+
+.access__opt input {
+  margin-top: 3px;
+}
+
+.access__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+/* ── Phones ──────────────────────────────────────────────────────────── */
+
+@media (max-width: 760px) {
+  .repo-panel {
+    padding: var(--s-3);
+  }
+
+  /* The header is 44px here and the title is already hidden; the name goes
+     too, leaving the glyph and any failure tone, which is the part that has to
+     survive at this width. */
+  .thread-head__chip--repo {
+    max-width: 8rem;
+  }
+
+  /* The folder button keeps its glyph and loses its words. */
+  .paste__folder {
+    padding: 0 var(--s-2);
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+/* ── The offer to set a folder up ─────────────────────────────────────
+ *
+ * Where a red refusal used to be. A folder that is not a repository is not a
+ * mistake -- it is a new project -- so this reads as a next step rather than
+ * as a rejection, and says what it will write before it writes it.
+ */
+.repo-offer {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.repo-offer__what {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.repo-offer__how {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.repo-offer__how code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+.repo-offer__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}

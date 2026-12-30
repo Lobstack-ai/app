@@ -1,0 +1,148 @@
+/*
+ * The Agents and Teams pages (views/Agents.tsx, views/Teams.tsx): a grid of
+ * Lob cards, as on the phone. Tokens only; the one strong word is "waiting on
+ * you", in ink, because that is the state that asks for a person.
+ */
+
+.crew-grid,
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.crew-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.crew-card:hover {
+  border-color: var(--border-strong);
+}
+
+.crew-card__open,
+.team-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  width: 100%;
+  padding: var(--s-5) var(--s-3) var(--s-3);
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.crew-card__open .sigil {
+  margin-bottom: var(--s-2);
+}
+
+.crew-card__name,
+.team-card__name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  line-height: var(--lh-tight);
+}
+
+.crew-card__job,
+.team-card__purpose {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.crew-card__state,
+.team-card__now {
+  margin-top: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.crew-card__state.is-working,
+.team-card__now.is-working {
+  color: var(--text-muted);
+}
+
+.crew-card__state.is-needs_you,
+.team-card__now.is-waiting {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.crew-card__state.is-stuck {
+  color: var(--warn);
+}
+
+.crew-card__more {
+  align-self: center;
+  margin: 0 0 var(--s-3);
+}
+
+.crew-more {
+  margin-top: var(--s-8);
+}
+
+.crew-more__title {
+  margin: 0 0 var(--s-3);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+}
+
+/* A team card is the whole button, left-aligned: a name and a sentence read better from the left. */
+.team-card {
+  align-items: flex-start;
+  height: 100%;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: left;
+}
+
+.team-card:hover {
+  border-color: var(--border-strong);
+}
+
+.team-card .crew-mark {
+  margin-bottom: var(--s-2);
+}
+
+.team-card__meta {
+  margin-top: auto;
+  padding-top: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+/* The crew mark (components/CrewMark.tsx): faces in a tight row, each its own state. */
+.crew-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.crew-mark__more {
+  margin-left: var(--s-1);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}

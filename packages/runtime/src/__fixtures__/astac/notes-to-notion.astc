@@ -1,0 +1,86 @@
+// Drop a text file in the notes folder and it becomes a page in Notion.
+// The first line is the title. Each line after it is a paragraph.
+
+app notion {
+  fn post_search(query: Text, page_size: Int) -> Data
+  fn post_page!(parent: Parent, properties: Properties, children: List[Block])
+}
+
+type Parent { page_id: Text }
+type Properties { title: List[Words] }
+type Words { text: Content }
+type Content { content: Text }
+type Block { type: Text, paragraph: Paragraph }
+type Paragraph { rich_text: List[Words] }
+
+fn home() -> Text { "Notes" }
+
+agent NotesToNotion {
+  uses files, notion
+  runs "when a file is added to notes"
+
+  fn main(path: Text) {
+    let lines = files.read(path).trim().lines()
+    let title = lines.first() else path
+    var body: List[Block] = []
+    // Notion takes a hundred at a time.
+    for i in 1..lines.len() {
+      if not lines[i].trim().is_empty() and body.len() < 100 {
+        body.push(Block { type: "paragraph", paragraph: Paragraph { rich_text: [say(lines[i])] } })
+      }
+    }
+    let under = find_home()
+    if under.is_empty() {
+      print("Share a page called {home()} with Lobstack in Notion, then add the file again.")
+      return
+    }
+    ask "Add \"{title}\" to {home()} in Notion?" {
+      notion.post_page!(Parent { page_id: under }, Properties { title: [say(title)] }, body)
+    }
+  }
+
+  fn say(t: Text) -> Words { Words { text: Content { content: t.take(2000) } } }
+
+  fn find_home() -> Text {
+    for p in notion.post_search(home(), 20).list("results") {
+      if p.text("object") == "page" and title_of(p) == home() { return p.text("id") }
+    }
+    ""
+  }
+
+  fn title_of(p: Data) -> Text {
+    var t = ""
+    let words = p.list("properties.title.title") else []
+    for w in words { t += w.text("plain_text") }
+    t
+  }
+}
+
+fn pages() uses trial {
+  trial.app("notion.post_search", """{"object":"list","results":[
+    {"object":"page","id":"p1","properties":{"title":{"title":[{"plain_text":"Old Notes"}]}}},
+    {"object":"page","id":"p2","properties":{"title":{"title":[{"plain_text":"No"},{"plain_text":"tes"}]}}}]}""")
+}
+
+test "a file becomes a page under Notes" {
+  pages()
+  trial.file("notes/monday.txt", "Monday\n\nShip it.\nThen rest.")
+  trial.yes()
+  NotesToNotion.run("notes/monday.txt")
+  expect trial.did("notion.post_page parent Parent \{ page_id: p2 }")
+}
+
+test "says what to do when there's nowhere to put it" {
+  trial.app("notion.post_search", """{"results":[]}""")
+  trial.file("notes/monday.txt", "Monday")
+  trial.yes()
+  NotesToNotion.run("notes/monday.txt")
+  expect trial.printed("Share a page called Notes")
+}
+
+test "a no adds nothing" {
+  pages()
+  trial.file("notes/monday.txt", "Monday")
+  NotesToNotion.run("notes/monday.txt")
+  expect not trial.did("notion.post_page")
+}

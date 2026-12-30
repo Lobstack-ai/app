@@ -1,0 +1,39 @@
+"""Match Stripe payouts to ledger entries and list what does not match."""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+TOLERANCE = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class Transfer:
+    id: str
+    amount: Decimal
+    currency: str = "USD"
+
+
+def load(path: Path) -> list[Transfer]:
+    with path.open(newline="") as f:
+        return [Transfer(r["id"], Decimal(r["amount"])) for r in csv.DictReader(f)]
+
+
+def unmatched(payouts: list[Transfer], ledger: list[Transfer]) -> list[Transfer]:
+    """Payouts with no ledger entry within a cent of the same amount."""
+    remaining = {t.id: t for t in ledger}
+    missing: list[Transfer] = []
+    for p in payouts:
+        hit = next((l for l in remaining.values() if abs(l.amount - p.amount) <= TOLERANCE), None)
+        if hit is None:
+            missing.append(p)
+        else:
+            del remaining[hit.id]  # each ledger line matches once
+    return missing
+
+
+if __name__ == "__main__":
+    out = unmatched(load(Path("payouts.csv")), load(Path("ledger.csv")))
+    print(f"{len(out)} unmatched transfers, {sum(t.amount for t in out)} total")

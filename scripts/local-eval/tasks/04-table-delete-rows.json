@@ -1,0 +1,120 @@
+{
+  "id": "04-table-delete-rows",
+  "kind": "tables",
+  "title": "Remove the lost leads",
+  "prompt": "Clean up the Leads table: remove every lead whose status is Lost. Leave the others alone.",
+  "fixture": {
+    "tables": [
+      {
+        "name": "Leads",
+        "description": "Sales leads",
+        "columns": [
+          {
+            "name": "Company",
+            "type": "text"
+          },
+          {
+            "name": "Contact",
+            "type": "text"
+          },
+          {
+            "name": "Status",
+            "type": "select",
+            "options": [
+              "New",
+              "Contacted",
+              "Won",
+              "Lost"
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "Company": "Acme Corp",
+            "Contact": "Jo Park",
+            "Status": "Contacted"
+          },
+          {
+            "Company": "Globex",
+            "Contact": "Lee Chan",
+            "Status": "New"
+          },
+          {
+            "Company": "Initech",
+            "Contact": "Bill Lumbergh",
+            "Status": "Lost"
+          },
+          {
+            "Company": "Umbrella",
+            "Contact": "Al Wesker",
+            "Status": "Lost"
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tableRow",
+      "table": "Leads",
+      "where": {
+        "Status": "Lost"
+      },
+      "absent": true,
+      "say": "No lead with status Lost should be left."
+    },
+    {
+      "type": "tableRows",
+      "table": "Leads",
+      "count": 2,
+      "say": "Leads should have 2 rows left (Acme Corp and Globex)."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "query_table",
+        "args": {
+          "table": "Leads",
+          "filters": [
+            {
+              "column": "Status",
+              "op": "is",
+              "value": "Lost"
+            }
+          ]
+        }
+      },
+      {
+        "call": "delete_rows",
+        "args": {
+          "table": "Leads",
+          "ids": "{{ids:Status=Lost}}"
+        }
+      },
+      {
+        "say": "Removed the two lost leads."
+      }
+    ],
+    "fail": [
+      {
+        "call": "query_table",
+        "args": {
+          "table": "Leads"
+        }
+      },
+      {
+        "call": "delete_rows",
+        "args": {
+          "table": "Leads",
+          "ids": [
+            "{{id:Company=Initech}}"
+          ]
+        }
+      },
+      {
+        "say": "Removed the lost leads."
+      }
+    ]
+  }
+}

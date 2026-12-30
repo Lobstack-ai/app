@@ -1,0 +1,72 @@
+// Unanswered looks through a Slack channel for questions nobody replied to,
+// and offers to let the person who asked know they've been seen.
+
+app slack {
+  fn list_channels(limit: Int) -> Data
+  fn get_channel_history(channel_id: Text, limit: Int) -> Data
+  fn reply_to_thread!(channel_id: Text, thread_ts: Text, text: Text)
+}
+
+fn channel() -> Text { "support" }
+
+agent Unanswered {
+  uses slack
+  runs "every weekday at 9:00"
+
+  fn main() {
+    for c in slack.list_channels(200).list("channels") {
+      if c.text("name") == channel() {
+        look_through(c.text("id"))
+        return
+      }
+    }
+    print("There's no channel called #{channel()} that Slack lets me see.")
+  }
+
+  fn look_through(id: Text) {
+    var open = 0
+    for m in slack.get_channel_history(id, 50).list("messages") {
+      let words = m.text("text") else ""
+      let replies = m.int("reply_count") else 0
+      // Slack marks joins, renames and other apps' posts with a subtype.
+      if words.trim().ends_with("?") and replies == 0 and not m.has("subtype") {
+        open += 1
+        ask "Nobody answered this in #{channel()}. Say it's been seen?\n\n{words}" {
+          slack.reply_to_thread!(id, m.text("ts"), "Thanks for asking. Someone will answer this today.")
+        }
+      }
+    }
+    print("{open} without an answer in #{channel()}")
+  }
+}
+
+fn world() uses trial {
+  trial.app("slack.list_channels", """{"ok":true,"channels":[{"id":"C1","name":"general"},{"id":"C2","name":"support"}]}""")
+  trial.app("slack.get_channel_history", """{"ok":true,"messages":[
+    {"user":"U1","text":"How do I reset my key?","ts":"17.1"},
+    {"user":"U2","text":"Is it down?","ts":"17.2","reply_count":3},
+    {"user":"U3","text":"has joined the channel?","ts":"17.3","subtype":"channel_join"},
+    {"user":"U4","text":"All good now.","ts":"17.4"}]}""")
+}
+
+test "replies only to the question nobody answered" {
+  world()
+  trial.yes()
+  Unanswered.run()
+  expect trial.did("slack.reply_to_thread channel_id C2, thread_ts 17.1")
+  expect not trial.did("slack.reply_to_thread channel_id C2, thread_ts 17.2")
+  expect trial.printed("1 without an answer")
+}
+
+test "a no posts nothing" {
+  world()
+  trial.no()
+  Unanswered.run()
+  expect not trial.did("slack.reply_to_thread")
+}
+
+test "says so when the channel isn't there" {
+  trial.app("slack.list_channels", """{"ok":true,"channels":[]}""")
+  Unanswered.run()
+  expect trial.printed("no channel called #support")
+}

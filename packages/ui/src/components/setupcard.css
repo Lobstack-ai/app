@@ -1,0 +1,80 @@
+/*
+ * In-chat setup cards (SetupCard.tsx): an app to connect or give, a skill to
+ * add. Built on the secure-form card (logins.css): the row, the tile, the
+ * title and the quiet sub-line are its classes. What is added here is a body
+ * under the row, for the connect flow, and the yes line once it is done.
+ *
+ * Neutral until the person says yes; then the yes line is gold (`--yes-text`,
+ * the one hue, calm.test.ts). Nothing here is red: a problem is plain text.
+ */
+
+.stc {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.stc__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.stc__body {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--border-quiet);
+  display: grid;
+  gap: var(--s-2);
+}
+
+.stc__body .signin {
+  margin: 0;
+}
+
+.stc__body .stack {
+  margin-bottom: var(--s-2);
+}
+
+.stc__form {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.stc__row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.stc__note,
+.stc__problem {
+  margin: 0;
+}
+
+.stc__problem {
+  color: var(--text);
+}
+
+.stc__wait {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+}
+
+.stc__yes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--yes-text);
+}
+
+.stc--yes .sfc__title {
+  color: var(--text);
+}
+
+/* In the approval inbox the card sits in the inbox's own row. */
+.sfc-list--inbox {
+  margin-top: 0;
+}

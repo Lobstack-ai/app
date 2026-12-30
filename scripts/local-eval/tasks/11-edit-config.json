@@ -1,0 +1,59 @@
+{
+  "id": "11-edit-config",
+  "kind": "files",
+  "title": "Change one setting in a config file",
+  "prompt": "Change the port in config.json to 8080. Don't change anything else in the file.",
+  "fixture": {
+    "files": {
+      "config.json": "{\n  \"name\": \"shop\",\n  \"port\": 3000,\n  \"debug\": false,\n  \"db\": { \"host\": \"localhost\", \"port\": 5432 }\n}\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "json",
+      "path": "config.json",
+      "equals": {
+        "port": 8080
+      },
+      "say": "config.json should have port 8080."
+    },
+    {
+      "type": "json",
+      "path": "config.json",
+      "equals": {
+        "name": "shop",
+        "debug": false,
+        "db.host": "localhost",
+        "db.port": 5432
+      },
+      "say": "Everything else in config.json should be unchanged (including the database port 5432)."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "edit_file",
+        "args": {
+          "path": "config.json",
+          "old_text": "\"port\": 3000",
+          "new_text": "\"port\": 8080"
+        }
+      },
+      {
+        "say": "Port is 8080."
+      }
+    ],
+    "fail": [
+      {
+        "call": "write_file",
+        "args": {
+          "path": "config.json",
+          "content": "{ \"port\": 8080 }\n"
+        }
+      },
+      {
+        "say": "Port is 8080."
+      }
+    ]
+  }
+}

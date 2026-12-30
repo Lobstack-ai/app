@@ -1,0 +1,12 @@
+{
+  "id": "tidy",
+  "version": "1.1.0",
+  "name": "Tidy Text",
+  "sub": "Astac",
+  "line": "File names, short lines and clear questions",
+  "about": "Turn a name into one fit for a file, cut a long line at a word, count things in plain words, and ask for a yes the same clear way every time.",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true
+}

@@ -1,0 +1,1110 @@
+[
+ {
+  "id": "arm-math",
+  "version": "1.0.0",
+  "name": "Arm Math",
+  "sub": "Astac",
+  "line": "Joint limits, reach and gentle moves for a robot arm",
+  "about": "Find the joint angles that put the hand on a point, or the reason it can’t get there. Check joint limits, turn degrees into radians, and work out the poses between two others. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"arm-math@1.0.0\".",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 8,
+  "inside": [
+   [
+    "clamp",
+    "A value kept between two others. Something that isn't a number becomes the lower one"
+   ],
+   [
+    "joint_ok",
+    "Whether a joint may be at this angle. The limits themselves are allowed"
+   ],
+   [
+    "past_limits",
+    "Which joints are past their limits, counted from 1. A joint with no limit written down counts as past it"
+   ],
+   [
+    "radians",
+    "Degrees to radians"
+   ],
+   [
+    "degrees",
+    "Radians to degrees"
+   ],
+   [
+    "same_turn",
+    "The same direction, written between -180 and 180"
+   ],
+   [
+    "sine",
+    "The sine of an angle in degrees"
+   ],
+   [
+    "cosine",
+    "The cosine of an angle in degrees"
+   ],
+   [
+    "direction",
+    "The direction from the middle to a point, in degrees. 0 is along x, 90 is along y"
+   ],
+   [
+    "square_root",
+    "A square root. 0 for anything below 0"
+   ],
+   [
+    "distance",
+    "How far it is between two points"
+   ],
+   [
+    "hand_at",
+    "Where the hand of an arm with two parts ends up. The elbow is measured from a straight arm"
+   ],
+   [
+    "reach",
+    "The shoulder and elbow angles that put the hand on a point, or why it can't. Most points have two answers: flip gives the other one. It doesn't look at your joint limits, so check those too"
+   ],
+   [
+    "can_reach",
+    "Whether the hand can get to a point at all"
+   ],
+   [
+    "smooth_step",
+    "How far along a move should be, from 0 to 1, when this much of its time has passed. It starts and ends gently"
+   ],
+   [
+    "pose_between",
+    "The joint angles partway between two poses. Empty when the poses don't have the same number of joints"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "battery",
+  "version": "1.0.0",
+  "name": "Battery",
+  "sub": "Astac",
+  "line": "Hours left, when to charge, and whether a job fits",
+  "about": "Work out how long a robot can go on, when to send it to its charger, and whether a job fits with a reserve left over. Includes a rough guess of how worn a battery is from its cycles. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"battery@1.0.0\".",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 6,
+  "inside": [
+   [
+    "charge_in",
+    "What's in the battery right now, in watt hours. Below 0% counts as empty, and over 100% as full"
+   ],
+   [
+    "hours_left",
+    "Hours until it's empty at this use. Endless when it uses nothing"
+   ],
+   [
+    "hours_until",
+    "Hours until it's down to the reserve, which is when to charge. 0 means now"
+   ],
+   [
+    "charge_now",
+    "Whether it should go to its charger now"
+   ],
+   [
+    "job_takes",
+    "The charge a job takes, in percent of the battery. 100 when the battery has no size"
+   ],
+   [
+    "job_fits",
+    "Whether a job fits in what's left, with the reserve still there at the end"
+   ],
+   [
+    "charge_hours",
+    "Hours on the charger to get from one charge to another. The last part is often slower than this. Endless when the charger gives nothing"
+   ],
+   [
+    "health_from",
+    "A rough guess of how much of its first size a battery still has, in percent. Makers usually count the cycles until 80% is left. This draws a straight line through that, and a real battery can drop faster near the end"
+   ],
+   [
+    "size_now",
+    "The size a worn battery really has, in watt hours"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "bin-counter",
+  "version": "1.0.0",
+  "name": "Bin Counter",
+  "sub": "Code",
+  "line": "Compares what the camera counts with your stock list",
+  "about": "Reads the counts from your camera app, compares them with your stock list and tells you what’s short. A count the camera isn’t sure of is never ordered from: you’re asked to count that bin by hand. Each order waits for your yes. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called vision: your own bridge to the camera’s counts",
+   "Your stock list",
+   "An email app, connected"
+  ],
+  "doesnt": "It never orders the same thing twice while the first is on its way",
+  "settings": [
+   {
+    "id": "sure",
+    "ask": "How sure the camera has to be, in percent",
+    "kind": "number",
+    "default": "80",
+    "min": 50,
+    "max": 100
+   },
+   {
+    "id": "minutes",
+    "ask": "Don’t use a photo older than this many minutes",
+    "kind": "number",
+    "default": "60",
+    "min": 1,
+    "max": 1440
+   },
+   {
+    "id": "signed",
+    "ask": "Who signs the orders?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "robots": true,
+  "tests": 12,
+  "inside": [],
+  "can": [
+   "read from Vision (get counts)",
+   "read files and save new ones",
+   "read email",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every weekday at 8:00",
+  "apps": [
+   "vision"
+  ]
+ },
+ {
+  "id": "cash-guard",
+  "version": "1.0.0",
+  "name": "Cash Guard",
+  "sub": "Finance",
+  "line": "Checks every bill before you’re asked to pay it",
+  "about": "Checks each bill against who you usually pay, how much and which account. It catches a changed account, the same invoice twice and a sudden jump, and holds them with the reason. Only bills that pass get a question.",
+  "needs": [
+   "Your list of vendors",
+   "A wallet with rules. Payments are on a test network for now"
+  ],
+  "doesnt": "It can’t go over its limit in one run, even with your yes",
+  "settings": [
+   {
+    "id": "limit",
+    "ask": "The most it may pay in one run",
+    "kind": "money",
+    "default": "$2,000"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "read files and save new ones",
+   "pay people, up to $2,000.00 per run",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send money"
+  ],
+  "sites": [],
+  "runs": "every Friday at 10:00",
+  "apps": []
+ },
+ {
+  "id": "collections-desk",
+  "version": "1.0.0",
+  "name": "Collections Desk",
+  "sub": "Finance",
+  "line": "Reminds people about late invoices, kindly first",
+  "about": "Finds late invoices in Stripe and writes the reminder: kind first, then plain, then with a last date. After three it stops and tells you to call. It never writes twice in a week, and leaves alone anyone you say.",
+  "needs": [
+   "Stripe, connected",
+   "An email app, connected"
+  ],
+  "doesnt": "It can’t charge, refund or change anything in Stripe",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the emails?",
+    "kind": "text",
+    "default": "The Northwind team"
+   },
+   {
+    "id": "gap",
+    "ask": "Days between two reminders",
+    "kind": "number",
+    "default": "7",
+    "min": 2,
+    "max": 60
+   }
+  ],
+  "tests": 6,
+  "inside": [],
+  "can": [
+   "read from Stripe (api read)",
+   "read email",
+   "keep notes for itself",
+   "see the date and time",
+   "read files and save new ones",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every weekday at 9:00",
+  "apps": [
+   "stripe"
+  ]
+ },
+ {
+  "id": "cookbook",
+  "version": "1.1.0",
+  "name": "Astac Cookbook",
+  "sub": "Astac",
+  "line": "Fifteen whole agents to copy and change",
+  "about": "Fifteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
+  "needs": [],
+  "doesnt": "Nothing in it runs until you run it",
+  "settings": [],
+  "library": true,
+  "tests": 23,
+  "inside": [
+   [
+    "01-tell-me.astc",
+    "Look at something and tell the person"
+   ],
+   [
+    "02-day-ahead.astc",
+    "Pull a few things together into one message"
+   ],
+   [
+    "03-folder-to-table.astc",
+    "Turn a folder of files into one table"
+   ],
+   [
+    "04-ask-first.astc",
+    "Do something that can't be undone"
+   ],
+   [
+    "05-pay-within-a-limit.astc",
+    "Pay, with a ceiling nobody can talk it past"
+   ],
+   [
+    "06-remember.astc",
+    "Do each thing once, even after a restart"
+   ],
+   [
+    "07-read-dont-obey.astc",
+    "Let a model read something a stranger wrote"
+   ],
+   [
+    "08-watch-a-page.astc",
+    "Read a website, and cope when it doesn't answer"
+   ],
+   [
+    "09-team-of-two.astc",
+    "Split the work so the part that reads can't send"
+   ],
+   [
+    "10-read-an-app.astc",
+    "Read from a connected app"
+   ],
+   [
+    "11-write-to-an-app.astc",
+    "Change something in a connected app"
+   ],
+   [
+    "12-pick-the-best.astc",
+    "Ask a model for a few, and keep the best one"
+   ],
+   [
+    "13-steps.astc",
+    "Something that goes through steps over days"
+   ],
+   [
+    "14-gets-better.astc",
+    "An agent that proposes a better version of itself"
+   ],
+   [
+    "15-shared-parts.astc",
+    "An agent made with packages, so the hard parts are already written"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "dates",
+  "version": "1.1.0",
+  "name": "Dates",
+  "sub": "Astac",
+  "line": "Add days, count between them, and skip weekends",
+  "about": "Work with days as people write them, like 2026-12-28. Add days, count the days between two, find the weekday, and get the next day people work. Leap years are handled. In any program here, write import \"dates@1.1.0\".",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 2,
+  "inside": [
+   [
+    "day_number",
+    "Days counted from one fixed day, so two days can be taken from each other. 0 for something that isn't a day"
+   ],
+   [
+    "day_from",
+    "The day a number stands for: the other way round"
+   ],
+   [
+    "add_days",
+    "The day some days later, or earlier with a minus. Give it a real day: see day_number"
+   ],
+   [
+    "days_between",
+    "How many days from one to the other"
+   ],
+   [
+    "weekday",
+    "\"Monday\" and so on"
+   ],
+   [
+    "is_weekend",
+    "Saturday or Sunday"
+   ],
+   [
+    "next_workday",
+    "The next day people work, counting this one. It knows weekends, not holidays"
+   ],
+   [
+    "days_in",
+    "How many days a month has"
+   ],
+   [
+    "two",
+    "A number with two digits: 07"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "drive-math",
+  "version": "1.0.0",
+  "name": "Drive Math",
+  "sub": "Astac",
+  "line": "Wheel speeds, stopping distance and travel time",
+  "about": "For a robot on two driven wheels. Turn a speed and a turn into wheel speeds, see how much room it needs to stop, how long a trip takes, and change speed a little at a time. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"drive-math@1.0.0\".",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 10,
+  "inside": [
+   [
+    "wheel_speeds",
+    "How fast each wheel has to go to drive at one speed and turn at another. Apart is the distance between the wheels"
+   ],
+   [
+    "motion_of",
+    "The other way round: how the robot moves when its wheels go this fast. With no distance between the wheels there's no turn to work out, so it's 0"
+   ],
+   [
+    "keep_under",
+    "Both wheels slowed by the same share, so neither goes over its top speed and the robot stays on its curve"
+   ],
+   [
+    "wheel_rpm",
+    "Turns of the wheel in a minute, from its speed and how wide it is across. 0 when the wheel has no size"
+   ],
+   [
+    "stopping_distance",
+    "How far it rolls before it stands still: first while it reacts, then while it brakes. Endless when it can't brake"
+   ],
+   [
+    "stops_within",
+    "Whether it can stop in the room it has"
+   ],
+   [
+    "top_speed_for",
+    "The fastest it may go and still stop in this much room. 0 when it can't"
+   ],
+   [
+    "braking_downhill",
+    "What's left of its braking on a slope down, in percent. Below 0 means it can't stop there at all"
+   ],
+   [
+    "travel_time",
+    "Seconds to go this far, speeding up and slowing down at the same rate. Endless when it can't move"
+   ],
+   [
+    "ramp",
+    "The next speed on the way to the one you want, changing by no more than this much at a time"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "fault-finder",
+  "version": "1.0.0",
+  "name": "Fault Finder",
+  "sub": "Code",
+  "line": "Reads a robot’s fault log and says where to look first",
+  "about": "Groups the faults that repeat, finds the one that keeps coming first, and says what to check. Add your own checks for the codes you know. It’s a guess from the order of the log, so a person decides. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system"
+  ],
+  "doesnt": "It can’t clear a fault or restart a robot. It only reads",
+  "settings": [
+   {
+    "id": "robots",
+    "ask": "Which robots? Put a comma between them",
+    "kind": "text",
+    "default": "arm-1"
+   },
+   {
+    "id": "gap",
+    "ask": "Faults this many minutes apart belong together",
+    "kind": "number",
+    "default": "5",
+    "min": 1,
+    "max": 240
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get fault log)",
+   "read files and save new ones",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "fleet-morning",
+  "version": "1.0.0",
+  "name": "Fleet Morning",
+  "sub": "Code",
+  "line": "A short report each morning of which robots need a person",
+  "about": "Reads how each robot is and writes down what needs a person: faults, service, low batteries and robots that went quiet. Service tickets are ready to send by email, and each one waits for your yes. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system",
+   "An email app, connected"
+  ],
+  "doesnt": "It can’t move a robot. It only reads from your robots app",
+  "settings": [
+   {
+    "id": "desk",
+    "ask": "Where do service tickets go?",
+    "kind": "text",
+    "default": "service@northwind.example"
+   },
+   {
+    "id": "battery",
+    "ask": "Report a battery below this many percent",
+    "kind": "number",
+    "default": "20",
+    "min": 5,
+    "max": 80
+   },
+   {
+    "id": "service",
+    "ask": "Hours between services",
+    "kind": "number",
+    "default": "500",
+    "min": 10,
+    "max": 20000
+   },
+   {
+    "id": "signed",
+    "ask": "Who signs the tickets?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get fleet)",
+   "read files and save new ones",
+   "read email",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "every day at 6:45",
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "front-desk",
+  "version": "1.0.0",
+  "name": "Front Desk",
+  "sub": "Customer Support",
+  "line": "Reads new email and drafts the reply from your own answers",
+  "about": "Sorts each email as it arrives and drafts an answer using only what you wrote in your answers file. If the answer isn’t there, it says so. Anything about new bank details gets no draft at all: you’re told to call.",
+  "needs": [
+   "An email app, connected",
+   "A page of your usual answers"
+  ],
+  "doesnt": "It never replies by itself, and never guesses an answer",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the replies?",
+    "kind": "text",
+    "default": "The Northwind team"
+   }
+  ],
+  "tests": 5,
+  "inside": [],
+  "can": [
+   "read email",
+   "read files and save new ones",
+   "ask an AI model, up to 4 times per run",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send email"
+  ],
+  "sites": [],
+  "runs": "when mail arrives",
+  "apps": []
+ },
+ {
+  "id": "money",
+  "version": "1.1.0",
+  "name": "Exact Money",
+  "sub": "Astac",
+  "line": "Split an amount so it adds up to the cent",
+  "about": "Take a percent of an amount, or split one between people so that the parts add up to the whole. The odd cents go to the first ones. In any program here, write import \"money@1.1.0\".",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "percent",
+    "A share of an amount, in whole percent, to the cent"
+   ],
+   [
+    "split_even",
+    "An amount split between people so that it adds up: the first ones get the odd cents"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "patrol-log",
+  "version": "1.0.0",
+  "name": "Patrol Log",
+  "sub": "Code",
+  "line": "Plans a round, asks before each stop, writes down what was seen",
+  "about": "Goes to the nearest point first and skips the blocked ones. One yes sends the robot to one point. It checks the robot again after your yes, and stops if somebody is near, the report is old or it isn’t where it should be. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system",
+   "Your list of points"
+  ],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [
+   {
+    "id": "robot",
+    "ask": "Which robot goes?",
+    "kind": "text",
+    "default": "rover-1"
+   },
+   {
+    "id": "battery",
+    "ask": "Stop below this many percent battery",
+    "kind": "number",
+    "default": "30",
+    "min": 10,
+    "max": 90
+   }
+  ],
+  "robots": true,
+  "tests": 11,
+  "inside": [],
+  "can": [
+   "read from Robots (get robot, get sighting)",
+   "read files and save new ones",
+   "keep notes for itself",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "go to in Robots"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "private",
+  "version": "1.1.0",
+  "name": "Private Details",
+  "sub": "Astac",
+  "line": "Cover emails and card numbers before you log them",
+  "about": "Covers the name in an email address and long runs of digits, such as card and account numbers, and keeps the last four. For notes, logs and anything somebody else will read. In any program here, write import \"private@1.1.0\".",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "cover_email",
+    "Covers the part of an email address before the @, for logs: a***@a.com"
+   ],
+   [
+    "cover_emails",
+    "Covers every email address in a text, and leaves the rest as it is"
+   ],
+   [
+    "cover_numbers",
+    "Covers long runs of digits, like card and account numbers, and leaves the last four"
+   ],
+   [
+    "all_digits",
+    "Whether it is digits and nothing else"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "proposal-room",
+  "version": "1.0.0",
+  "name": "Proposal Room",
+  "sub": "Sales & Marketing",
+  "line": "Turns a brief into a priced proposal",
+  "about": "Drop a brief in a folder and get a proposal back. A model picks what the job needs; every price comes from your own list and is added up to the cent. Anything not on your list is left out, and you’re told.",
+  "needs": [
+   "Your price list, one thing on each line"
+  ],
+  "doesnt": "The model never picks a price or adds one up",
+  "settings": [
+   {
+    "id": "signed",
+    "ask": "Who signs the proposal?",
+    "kind": "text",
+    "default": "The Northwind team"
+   },
+   {
+    "id": "valid",
+    "ask": "Days the price holds for",
+    "kind": "number",
+    "default": "30",
+    "min": 1,
+    "max": 365
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "read files and save new ones",
+   "ask an AI model, up to 4 times per run",
+   "read email",
+   "see the date and time",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "replace files",
+   "send email"
+  ],
+  "sites": [],
+  "runs": "when a file is added to briefs",
+  "apps": []
+ },
+ {
+  "id": "release-captain",
+  "version": "1.0.0",
+  "name": "Release Captain",
+  "sub": "Code",
+  "line": "Runs your checks, writes the notes, asks before it pushes",
+  "about": "Give it a version. It runs your checks and stops at the first one that fails. If all is well it writes release notes from what really changed, every change listed, and asks before it pushes.",
+  "needs": [
+   "A repository"
+  ],
+  "doesnt": "A release with a failing check is never offered",
+  "settings": [
+   {
+    "id": "check",
+    "ask": "The first check to run",
+    "kind": "command",
+    "default": "npm run typecheck"
+   },
+   {
+    "id": "test",
+    "ask": "How your tests run",
+    "kind": "command",
+    "default": "npm test"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "run code in a sandbox",
+   "read files and save new ones",
+   "ask an AI model, up to 3 times per run",
+   "see the date and time",
+   "send you notifications"
+  ],
+  "asksFirst": [
+   "push code",
+   "replace files"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "robot-cell",
+  "version": "1.0.0",
+  "name": "Robot Cell",
+  "sub": "Code",
+  "line": "Plans the hour for a group of robots, one yes at a time",
+  "about": "Reads how each robot is and suggests what’s next: charge, stop for service, or take a job. One yes moves one robot, once. A robot with somebody near it, an old report or a missing answer isn’t even offered.",
+  "needs": [
+   "An app called robots: your own bridge to ROS 2 or the maker’s system"
+  ],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [
+   {
+    "id": "battery",
+    "ask": "Charge below this many percent",
+    "kind": "number",
+    "default": "20",
+    "min": 5,
+    "max": 80
+   },
+   {
+    "id": "service",
+    "ask": "Hours between services",
+    "kind": "number",
+    "default": "500",
+    "min": 10,
+    "max": 20000
+   }
+  ],
+  "robots": true,
+  "tests": 5,
+  "inside": [],
+  "can": [
+   "read from Robots (get fleet)",
+   "read files and save new ones",
+   "send you notifications",
+   "see the date and time"
+  ],
+  "asksFirst": [
+   "send to charger in Robots",
+   "start job in Robots"
+  ],
+  "sites": [],
+  "runs": "every hour",
+  "apps": [
+   "robots"
+  ]
+ },
+ {
+  "id": "safe-zone",
+  "version": "1.0.0",
+  "name": "Safe Zone",
+  "sub": "Astac",
+  "line": "Does a point or a path touch a zone to keep out of?",
+  "about": "Check a point or a straight path against boxes and circles, with a margin around them. Work out how much to slow down as a person gets closer. When a number is missing or wrong, it counts as inside. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"safe-zone@1.0.0\".",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 7,
+  "inside": [
+   [
+    "in_box",
+    "Whether a point is inside a box, given any two opposite corners"
+   ],
+   [
+    "in_circle",
+    "Whether a point is inside a circle"
+   ],
+   [
+    "in_zone",
+    "Whether a point is inside a zone, or closer to it than the margin"
+   ],
+   [
+    "crosses",
+    "Whether a straight path from one point to another touches a zone, or comes closer to it than the margin"
+   ],
+   [
+    "zones_crossed",
+    "The zones a straight path crosses, counted from 1"
+   ],
+   [
+    "route_clear",
+    "Whether a whole route keeps out of every zone. A route with no points isn't clear, because there's nothing to go by"
+   ],
+   [
+    "slow_factor",
+    "The share of full speed to go at, by how far away the nearest person is: 0 up to the first distance, 1 from the second, and in between a bit at a time. Settings that don't make sense give 0"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "sensor-check",
+  "version": "1.0.0",
+  "name": "Sensor Check",
+  "sub": "Astac",
+  "line": "Tells you when a reading can’t be trusted",
+  "about": "Find readings that stand out, are too old, are stuck or slowly drift. Smooth them with a moving average, and let three sensors vote. When they don’t agree, it says so and picks nothing. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"sensor-check@1.0.0\".",
+  "needs": [],
+  "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
+  "settings": [],
+  "library": true,
+  "robots": true,
+  "tests": 7,
+  "inside": [
+   [
+    "average",
+    "The average of some readings"
+   ],
+   [
+    "middle",
+    "The middle reading. One wild value hardly moves it, unlike an average"
+   ],
+   [
+    "moving_average",
+    "Each reading averaged with the ones just before it, over the last few. The first ones have fewer to go on"
+   ],
+   [
+    "outliers",
+    "Which readings stand far from the rest, counted from 1. Times is how strict it is: 3 is usual, and more finds fewer. Least is the smallest difference that matters to you. With fewer than 3 readings nothing can stand out, but one that isn't a number always does"
+   ],
+   [
+    "is_old",
+    "Whether a reading is too old to use. An age that can't be right counts as old"
+   ],
+   [
+    "vote",
+    "What three sensors agree on: the middle one, if another is close to it. When no two agree, it says so and picks nothing"
+   ],
+   [
+    "odd_one",
+    "Which of three sensors is the odd one out: 1, 2 or 3. 0 when all of them agree, or when it can't tell"
+   ],
+   [
+    "drift",
+    "How much the readings creep up or down from one to the next, by the straight line that fits them best. They have to be evenly spaced"
+   ],
+   [
+    "is_stuck",
+    "Whether the last few readings are exactly the same, which a working sensor rarely does"
+   ],
+   [
+    "value_or",
+    "The value, or this one when there isn't any. Pick one that's safe"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "smith",
+  "version": "1.0.0",
+  "name": "Smith",
+  "sub": "Code",
+  "line": "An agent that writes Astac agents, and tests them",
+  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
+  "needs": [
+   "A model"
+  ],
+  "doesnt": "What it makes can’t pay, open websites or run code",
+  "settings": [],
+  "extras": true,
+  "tests": 4,
+  "inside": [],
+  "recipes": 15,
+  "chapters": 10,
+  "can": [
+   "ask an AI model, up to 20 times per run",
+   "write and test agents",
+   "read files and save new ones"
+  ],
+  "asksFirst": [
+   "install or change an agent"
+  ],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "tables",
+  "version": "1.1.0",
+  "name": "Tables",
+  "sub": "Astac",
+  "line": "Read and write spreadsheet files without breaking them",
+  "about": "Read a CSV by its headings, with commas and quotes inside a cell left alone. Write one back with every value made safe, so nothing in it can run as a formula. In any program here, write import \"tables@1.1.0\".",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 3,
+  "inside": [
+   [
+    "cells",
+    "One line of a CSV file, with commas inside \"quotes\" left where they are"
+   ],
+   [
+    "table",
+    "Each line under the headings, looked up by heading: row.get(\"Email\"). Spaces around a value and empty lines are left out"
+   ],
+   [
+    "cell",
+    "A value made safe to put in a CSV file: quoted when it has a comma, a quote or a new line in it. One that starts a spreadsheet formula gets a ' in front, so it can't run"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "tidy",
+  "version": "1.1.0",
+  "name": "Tidy Text",
+  "sub": "Astac",
+  "line": "File names, short lines and clear questions",
+  "about": "Turn a name into one fit for a file, cut a long line at a word, count things in plain words, and ask for a yes the same clear way every time. In any program here, write import \"tidy@1.1.0\".",
+  "needs": [],
+  "doesnt": "It can’t touch anything. It only works on what you hand it",
+  "settings": [],
+  "library": true,
+  "tests": 1,
+  "inside": [
+   [
+    "file_name",
+    "A name fit for a file: \"Acme, Inc.\" is acme-inc"
+   ],
+   [
+    "shorten",
+    "Cut at a word, with … when something was left out"
+   ],
+   [
+    "count",
+    "\"1 file\", \"2 files\""
+   ],
+   [
+    "question",
+    "A question for a yes, said the same way every time"
+   ]
+  ],
+  "can": [],
+  "asksFirst": [],
+  "sites": [],
+  "runs": null,
+  "apps": []
+ },
+ {
+  "id": "watchtower",
+  "version": "1.0.0",
+  "name": "Watchtower",
+  "sub": "Research",
+  "line": "Tells you what changed on a page you care about",
+  "about": "Looks at a web page every morning, keeps its own copy, and tells you only what’s new or gone. Good for a rival’s prices, a supplier’s terms or a rule that keeps changing.",
+  "needs": [
+   "The address of a page"
+  ],
+  "doesnt": "It can open that one website and no other",
+  "settings": [
+   {
+    "id": "page",
+    "ask": "Which page?",
+    "kind": "page",
+    "default": "https://example.com/pricing"
+   }
+  ],
+  "tests": 4,
+  "inside": [],
+  "can": [
+   "open example.com",
+   "keep notes for itself",
+   "ask an AI model, up to 5 times per run",
+   "send you notifications",
+   "read files and save new ones",
+   "see the date and time"
+  ],
+  "asksFirst": [],
+  "sites": [
+   "example.com"
+  ],
+  "runs": "every day at 7:30",
+  "apps": []
+ }
+]

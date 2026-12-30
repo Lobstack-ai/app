@@ -1,0 +1,88 @@
+[package]
+name = "harness-desktop"
+version = "0.14.0"
+description = "Lobstack — the computer where AI does the work and asks first"
+license = "Apache-2.0"
+edition = "2021"
+rust-version = "1.90"
+
+[lib]
+name = "harness_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `tray-icon` is what turns the config's `app.trayIcon` block into a real icon
+# and lets the shell keep running with no window open. The `tray-icon` crate was
+# already in the lock file as an optional transitive dependency of tauri, so this
+# is a feature flip rather than a new resolution. The tray PNG is decoded to raw
+# RGBA by `tauri-codegen` at build time, so `image-png` is not needed at runtime.
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-shell = "2"
+# Without this, a second launch opens a second window attached to the first
+# instance's daemon -- and quitting either one takes the daemon with it. Now a
+# second launch raises the window that already exists. See `run` in src/lib.rs.
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# OS notifications when an agent needs you or finishes while you are elsewhere
+# (UX 19). The window decides when (lib/notify.ts); the plugin only shows them,
+# asks the OS for permission and reports a click back.
+tauri-plugin-notification = "2"
+# The desktop-control kill switch (E8.2): Ctrl+Alt+Esc anywhere stops every
+# bot using the computer, whichever app has focus. Registered in Rust; the
+# window hears it as a DOM event, so the UI needs no Tauri package for it.
+tauri-plugin-global-shortcut = "2"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+base64 = "0.23.1"
+getrandom = "0.3.4"
+# Strips Windows' `\\?\` extended-length prefix from the resource directory.
+# Already in the lock file via tauri; see `resource_dir` in src/lib.rs for what
+# leaving the prefix in place cost.
+dunce = "1"
+
+# SIGTERM, so the daemon's own shutdown handler gets to run before we resort to
+# SIGKILL. `std::process::Child` has no way to send anything but SIGKILL. libc
+# 0.2 was already in the lock file via tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Two things, neither optional on Windows.
+#
+# `Win32_UI_WindowsAndMessaging` is the "it could not start" message box: a GUI
+# binary that fails before its window exists has no console to print to, and an
+# exit code is not an error message.
+#
+# `Win32_System_JobObjects` is how the daemon is made to die with the shell --
+# see `tie_to_this_process` in src/lib.rs. `Win32_System_Threading` comes with
+# it rather than by choice: `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` embeds an
+# `IO_COUNTERS`, which lives behind that feature, so the struct is not compiled
+# at all without it.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  # Hiding the old folder name, a link by then: src/data_folder.rs.
+  "Win32_Storage_FileSystem",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  # Handing a program its own input and output: `alone` in src/stand_in.rs.
+  "Win32_System_Console",
+  # The window's icons at the monitor's size, from the .exe's own icon
+  # resource: `apply_window_icons` and `apply_tray_icon` in src/lib.rs.
+  "Win32_System_LibraryLoader",
+  "Win32_UI_HiDpi",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

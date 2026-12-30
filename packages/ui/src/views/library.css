@@ -1,0 +1,375 @@
+/*
+ * The library: one row of tools, then one list.
+ *
+ * 2026-10-30. The tools used to wrap the two filters onto a line of their
+ * own, and the rows drew format chips over the right end of the title so a
+ * long name ran under "Word" or "Image Image". Now the tools are one row that
+ * gives way in a fixed order as the room shrinks (search drops to its own line
+ * first), and nothing in a row is positioned over anything else.
+ */
+
+.lib-page {
+  container: libpage / inline-size;
+}
+
+/* ---- Tools ------------------------------------------------------- */
+
+.lib-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+.lib-tools__tabs {
+  flex: none;
+}
+
+.lib-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 1 1 14rem;
+  /* "Search by name" whole, never "Search by nar" (the 1280px audit). */
+  min-width: 13rem;
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text-faint);
+}
+
+.lib-search:focus-within {
+  border-color: var(--edge-on);
+}
+
+.lib-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-ui);
+  outline: none;
+}
+
+.lib-tools__filters {
+  display: flex;
+  flex: none;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.lib-tools__filter {
+  width: 10.5rem;
+  min-width: 0;
+}
+
+/* Less room: search takes its own line under the tabs and filters. */
+@container libpage (max-width: 980px) {
+  .lib-tools {
+    flex-wrap: wrap;
+  }
+  .lib-tools__filters {
+    margin-left: auto;
+  }
+  .lib-search {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+/* Least: each part is a full line, the filters sharing theirs. */
+@container libpage (max-width: 560px) {
+  .lib-tools__tabs {
+    flex-basis: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lib-tools__filters {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .lib-tools__filter {
+    flex: 1 1 0;
+    width: auto;
+  }
+}
+
+/* ---- The list ---------------------------------------------------- */
+
+.lib {
+  display: flex;
+  flex-direction: column;
+  /* Sized by the room it has, not the window: the canvas beside it takes half. */
+  container: lib / inline-size;
+}
+
+.lib__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 6.5rem;
+  grid-template-areas: 'main bot thread when';
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 64px;
+  padding: var(--s-2) var(--s-3);
+  margin: 0 calc(-1 * var(--s-3));
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.lib--advanced .lib__row {
+  grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 6.5rem 4.5rem;
+  grid-template-areas: 'main bot thread when size';
+}
+
+/* Rows are separated by space and a hover, not by a rule under each. */
+.lib__row:not(.lib__row--head):hover {
+  background: var(--surface-hover);
+}
+
+.lib__row--head {
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.lib__main {
+  grid-area: main;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-areas:
+    'thumb title'
+    'thumb meta';
+  column-gap: var(--s-3);
+  row-gap: 3px;
+  align-items: center;
+  min-width: 0;
+}
+
+.lib__row--head .lib__main {
+  display: block;
+  padding-left: calc(40px + var(--s-3));
+}
+
+/* The picture: the image itself, or the kind's glyph on a quiet tile. */
+.lib__thumb {
+  grid-area: thumb;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border-quiet);
+  color: var(--text-muted);
+}
+
+.lib__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib__row:hover .lib__thumb:not(.has-image) {
+  color: var(--text);
+}
+
+/*
+ * The title is the row's button, and its hit area is the whole row (the
+ * ::after), so a click anywhere opens the file. The links inside the row sit
+ * above that layer and keep their own clicks.
+ */
+.lib__open {
+  grid-area: title;
+  align-self: end;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.lib__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.lib__open:focus-visible {
+  outline: none;
+}
+
+.lib__open:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--edge-focus);
+}
+
+.lib__meta {
+  grid-area: meta;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.lib__kind {
+  color: var(--text-muted);
+}
+
+.lib__also {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lib__export {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+}
+
+.lib__export:hover {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.lib__file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib__bot {
+  grid-area: bot;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lib__bot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib__thread {
+  grid-area: thread;
+  min-width: 0;
+}
+
+.lib__link {
+  position: relative;
+  z-index: 1;
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.lib__link:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+.lib__when,
+.lib__size {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lib__when {
+  grid-area: when;
+}
+
+.lib__size {
+  grid-area: size;
+}
+
+.lib__row--head .lib__bot,
+.lib__row--head .lib__thread,
+.lib__row--head .lib__when,
+.lib__row--head .lib__size {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+/* The loading rows: the same geometry, in grey. */
+.lib--loading .lib__row:hover {
+  background: transparent;
+}
+
+/* ---- Narrower ---------------------------------------------------- */
+
+/* The conversation goes first: it is one click away in the file anyway. */
+@container lib (max-width: 760px) {
+  .lib__row,
+  .lib--advanced .lib__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) 6rem;
+    grid-template-areas: 'main bot when';
+  }
+  .lib__thread,
+  .lib__size {
+    display: none;
+  }
+}
+
+/* Then the agent is its face (its name is on hover), and the headings go. */
+@container lib (max-width: 540px) {
+  .lib__row,
+  .lib--advanced .lib__row {
+    grid-template-columns: minmax(0, 1fr) 20px 4.5rem;
+    gap: var(--s-3);
+  }
+  .lib__row--head {
+    display: none;
+  }
+  .lib__bot-name {
+    display: none;
+  }
+}
+
+/* Tables, the collection (views/Tables.tsx): its own list and grid under the tabs. */
+.lib-tables__note {
+  margin: 0 0 var(--s-4);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}

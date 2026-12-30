@@ -1,0 +1,49 @@
+{
+  "id": "06-routine-reschedule",
+  "kind": "routines",
+  "title": "Move a routine to another day",
+  "prompt": "Move my \"Weekly report\" routine so it runs on Fridays at 4pm instead.",
+  "fixture": {
+    "routines": [
+      {
+        "name": "Weekly report",
+        "instructionMd": "Summarise the week's leads into a short report.",
+        "scheduleCron": "0 9 * * 1"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "routine",
+      "name": "^weekly report$",
+      "cron": "0 16 * * 5",
+      "say": "Weekly report should now run on Fridays at 4pm (0 16 * * 5)."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "update_routine",
+        "args": {
+          "routine": "Weekly report",
+          "cron": "0 16 * * 5"
+        }
+      },
+      {
+        "say": "Moved it to Fridays at 4pm."
+      }
+    ],
+    "fail": [
+      {
+        "call": "update_routine",
+        "args": {
+          "routine": "Weekly report",
+          "cron": "0 4 * * 5"
+        }
+      },
+      {
+        "say": "Moved it to Fridays at 4pm."
+      }
+    ]
+  }
+}

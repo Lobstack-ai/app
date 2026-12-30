@@ -1,0 +1,314 @@
+/*
+ * Agents, Store and Wallet: only what the design's own rules don't say, for
+ * the things this app has that its prototype didn't.
+ */
+
+/* A field that takes what is left of its row. */
+.lobos .os-grow,
+.lobos .os-once {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--o-r-btn);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  outline: 0;
+}
+.lobos .os-grow:focus {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.lobos .os-once {
+  font-family: var(--mono, monospace);
+}
+/* A mark the design draws for itself, on its own tile. */
+.os-tile {
+  background: var(--ring);
+  color: var(--t1);
+  border-radius: 24%;
+}
+/* Markets' three columns. The design's name for them (`.mk`) is also its menus' keys, so the generated sheet leaves these rules out. */
+.lobos .os-mk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 268px;
+}
+.lobos .os-mk-2 {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+@container win (max-width: 980px) {
+  .lobos .os-mk {
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: auto;
+    overflow: auto;
+    align-content: start;
+  }
+}
+@container win (max-width: 640px) {
+  .lobos .os-mk {
+    display: block;
+  }
+}
+/* A job that says what it does takes two lines in New Agent's list. */
+.lobos .os-job {
+  height: auto;
+  min-height: 54px;
+  padding-block: 9px;
+}
+
+/* ---------- Store ---------- */
+.os-wallpic {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+}
+.os-wallpic > * {
+  width: 100%;
+  height: 100%;
+}
+/* A plain tile for what has no mark of its own. */
+.os-tone {
+  background: var(--ring);
+  color: var(--t1);
+  font-weight: 600;
+}
+.os-tone[data-tone='0'] {
+  background: color-mix(in srgb, var(--blue) 34%, var(--ring));
+}
+.os-tone[data-tone='1'] {
+  background: color-mix(in srgb, var(--ok, var(--blue)) 30%, var(--ring));
+}
+.os-tone[data-tone='2'] {
+  background: color-mix(in srgb, var(--amber) 26%, var(--ring));
+}
+.os-tone[data-tone='3'] {
+  background: color-mix(in srgb, var(--blue) 18%, var(--ring));
+}
+.os-tone[data-tone='4'] {
+  background: color-mix(in srgb, var(--goldtext) 22%, var(--ring));
+}
+.os-tone[data-tone='5'] {
+  background: color-mix(in srgb, var(--t1) 12%, var(--ring));
+}
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+  color: var(--t2);
+}
+.lobos .os-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lobos .os-fields input:not([type='radio']) {
+  width: 100%;
+}
+.lobos .os-words {
+  min-height: 260px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--o-r-group);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  line-height: 1.55;
+  outline: 0;
+  resize: vertical;
+}
+.lobos .os-words:focus {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.lobos .os-log {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lobos .os-says {
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.lobos .os-says,
+.lobos .os-log {
+  line-height: 1.55;
+}
+.lobos .os-over {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.os-code {
+  letter-spacing: 0.12em;
+}
+/* An app's sheet can ask for more than fits on a small screen. */
+.lobos .os-stsheet {
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lobos .os-stsheet > * {
+  flex-shrink: 0;
+}
+.lobos .p-pbar > i[data-over] {
+  background: var(--amber);
+}
+.lobos .p-lline[data-d='in'] {
+  color: var(--t1);
+  background: var(--chip);
+}
+.lobos .p-lline[data-d='out'] {
+  color: var(--t3);
+  text-decoration: line-through;
+}
+/* In the Store an agent is a tile, like everything else there. */
+.lobos .p-st-av .sigil,
+.lobos .p-st-av .sigil__disc {
+  border-radius: inherit !important;
+}
+.lobos .p-st-body > .p-wn-n {
+  display: block;
+  margin-top: 16px;
+}
+/* The jobs a team knows. */
+.lobos .os-pl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.lobos .os-pl-1 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 128px;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--o-r-card);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--t1);
+  font: inherit;
+  text-align: left;
+  text-wrap: pretty;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+.lobos .os-pl-1 > b {
+  font-weight: 500;
+}
+.lobos .os-pl-1 > span:not(.os-pl-f) {
+  color: var(--t2);
+}
+.lobos .os-pl-1:hover {
+  background: var(--chip);
+}
+.lobos .os-pl-1:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.lobos .os-pl-f {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  color: var(--t3);
+}
+.lobos .os-pl-w {
+  display: flex;
+  gap: 4px;
+}
+.lobos .os-pl-none {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.lobos .os-ps-n,
+.lobos .os-ps-a {
+  padding: 0 24px 12px;
+}
+.lobos .os-ps-n {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.lobos .os-ps .os-ps-c {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 10px 40px;
+}
+.lobos .os-ps-l {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+/* A step's words, with what came of it under them. */
+.lobos .os-js {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+}
+/* A team in the Store. */
+.lobos .os-tj-w {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px 20px;
+}
+.lobos .os-tj-a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.lobos .os-tj-r {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lobos .os-tj-r svg {
+  color: var(--t3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.lobos .os-tj-r[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.lobos .os-tj-s {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 16px 16px;
+  list-style: none;
+}
+.lobos .os-tj-s li {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 12px;
+}
+.lobos .os-tj-s b {
+  color: var(--t2);
+  font-weight: 400;
+}
+.lobos .os-tj-s small {
+  display: block;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobos .os-pl-1,
+  .lobos .os-tj-r svg {
+    transition: none;
+  }
+}

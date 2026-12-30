@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="480" height="240">
+  <script>document.title = "svg script ran"</script>
+  <rect x="0" y="0" width="240" height="120" rx="14" fill="#0f172a"/>
+  <circle cx="60" cy="60" r="30" fill="#38bdf8" onload="document.title='onload ran'"/>
+  <path d="M110 80 L130 40 L150 80 Z" fill="#f59e0b"/>
+  <text x="170" y="68" font-family="Helvetica, Arial" font-size="20" fill="#e2e8f0">NW</text>
+</svg>

@@ -1,0 +1,247 @@
+/*
+ * A skill's history, Test this edit, and the replay report (bots that learn,
+ * step 3). Quiet on purpose: these sit under the editor, and the editor is
+ * the thing on this screen. No red -- a worse result or a removed line is
+ * information, not a failure.
+ */
+
+.skill-history,
+.skill-test {
+  display: grid;
+  gap: var(--s-2);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.skill-history__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.skill-history__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.skill-history__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  text-align: left;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.skill-history__row:hover {
+  background: var(--surface-hover);
+}
+
+.skill-history__row--on {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.skill-history__n {
+  font-family: var(--font-mono);
+  color: var(--text-faint);
+}
+
+.skill-history__what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.skill-history__meta {
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.skill-history__detail {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.skill-history__compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.skill-history__against {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 12rem;
+}
+
+/* ---------------- Test this edit ---------------- */
+
+.skill-test__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.skill-test__copy {
+  display: grid;
+  gap: var(--s-1);
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.skill-test__copy .hint {
+  margin: 0;
+}
+
+.skill-test__actions {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+/* ---------------- The report ---------------- */
+
+.replay {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.replay__headline {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+}
+
+.replay .hint {
+  margin: 0;
+}
+
+.replay__cases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-4);
+}
+
+.replay__case {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+}
+
+.replay__case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.replay__prompt {
+  font-weight: var(--w-medium);
+  overflow-wrap: anywhere;
+}
+
+.replay__verdict {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.replay__verdict--better {
+  background: var(--accent-quiet);
+  color: var(--text);
+}
+
+.replay__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.replay__side {
+  margin: 0;
+  display: grid;
+  gap: var(--s-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.replay__out {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  max-height: 16rem;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.replay__checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.replay__checks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+}
+
+.replay__check-name {
+  color: var(--text);
+}
+
+.replay__judge {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* A phone: the two outputs one above the other, each still readable. */
+@media (max-width: 640px) {
+  .replay__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .skill-history__row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .skill-history__meta {
+    grid-column: 2;
+    white-space: normal;
+  }
+}

@@ -1,0 +1,100 @@
+{
+ "agent": "hermes",
+ "recorded": "2026-12-15, the agent's own program answered by scripts/stub-model.mjs (receipt-check.mjs)",
+ "modes": {
+  "availableModes": [
+   {
+    "description": "Ask before edits.",
+    "id": "default",
+    "name": "Default"
+   },
+   {
+    "description": "Auto-allow workspace and /tmp edits; still asks for sensitive paths.",
+    "id": "accept_edits",
+    "name": "Accept Edits"
+   },
+   {
+    "description": "Auto-allow file edits for this session except sensitive paths.",
+    "id": "dont_ask",
+    "name": "Don't Ask"
+   }
+  ],
+  "currentModeId": "default"
+ },
+ "turn": [
+  {
+   "update": {
+    "toolCallId": "tc-413603e5d224",
+    "title": "write: {{cwd}}/hello.txt",
+    "kind": "edit",
+    "content": [
+     {
+      "content": {
+       "text": "Preparing write to {{cwd}}/hello.txt. Approval prompt shows the diff.",
+       "type": "text"
+      },
+      "type": "content"
+     }
+    ],
+    "locations": [
+     {
+      "path": "{{cwd}}/hello.txt"
+     }
+    ],
+    "sessionUpdate": "tool_call"
+   }
+  },
+  {
+   "permission": {
+    "toolCall": {
+     "toolCallId": "edit-approval-1",
+     "kind": "edit",
+     "status": "pending",
+     "title": "Approve edit: {{cwd}}/hello.txt",
+     "content": [
+      {
+       "path": "{{cwd}}/hello.txt",
+       "newText": "hello from the agent\n",
+       "type": "diff"
+      }
+     ],
+     "rawInput": {
+      "tool": "write_file",
+      "arguments": {
+       "path": "{{cwd}}/hello.txt",
+       "content": "hello from the agent\n"
+      }
+     }
+    },
+    "options": [
+     {
+      "optionId": "allow_once",
+      "name": "Allow edit",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "deny",
+      "name": "Deny",
+      "kind": "reject_once"
+     }
+    ]
+   }
+  },
+  {
+   "update": {
+    "content": {
+     "text": "\n\nDone.",
+     "type": "text"
+    },
+    "sessionUpdate": "agent_message_chunk"
+   }
+  },
+  {
+   "update": {
+    "used": 15583,
+    "size": 256000,
+    "sessionUpdate": "usage_update"
+   }
+  }
+ ]
+}

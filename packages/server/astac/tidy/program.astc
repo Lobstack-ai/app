@@ -1,0 +1,41 @@
+package "tidy@1.1.0"
+// Names, short lines and questions.
+
+// A name fit for a file: "Acme, Inc." is acme-inc
+fn file_name(name: Text) -> Text {
+  var out = ""
+  var left = name.trim().lower()
+  while not left.is_empty() {
+    let c = left.take(1)
+    left = left.drop(1)
+    if "abcdefghijklmnopqrstuvwxyz0123456789".contains(c) { out += c } else { if not out.is_empty() and not out.ends_with("-") { out += "-" } }
+  }
+  let clean = if out.ends_with("-") { out.take(out.len() - 1) } else { out }
+  if clean.is_empty() { "untitled" } else { clean }
+}
+
+// Cut at a word, with … when something was left out.
+fn shorten(text: Text, most: Int) -> Text {
+  if text.len() <= most { return text }
+  var out = ""
+  for word in text.split(" ") {
+    if out.len() + word.len() + 2 > most { break }
+    out += if out.is_empty() { word } else { " {word}" }
+  }
+  if out.is_empty() { "{text.take(most - 1)}…" } else { "{out}…" }
+}
+
+// "1 file", "2 files".
+fn count(n: Int, one: Text, many: Text) -> Text { if n == 1 { "1 {one}" } else { "{n} {many}" } }
+
+// A question for a yes, said the same way every time.
+fn question(what: Text, who: Text, detail: List[Text]) -> Text {
+  let more = if detail.is_empty() { "" } else { "\n- {detail.join("\n- ")}" }
+  "{what} {who}?{more}"
+}
+
+test "tidies names and long lines" {
+  expect file_name("Acme, Inc.") == "acme-inc"
+  expect shorten("one two three four", 10) == "one two…"
+  expect count(1, "file", "files") == "1 file"
+}

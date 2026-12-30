@@ -1,0 +1,94 @@
+/*
+ * Settings › Permissions › Without asking (approved design, 2026-12-15):
+ * every standing yes in one list, each with Ask again, then the box of what
+ * always asks. Plain rows on a hairline, not cards: it is a list to read.
+ */
+.wa-lead {
+  margin: calc(var(--s-6) * -1 + var(--s-2)) 0 var(--s-5);
+  max-width: 40rem;
+  font-size: var(--t-body);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.wa {
+  margin: 0 0 var(--s-5);
+}
+
+.wa__title {
+  margin: 0;
+  padding-bottom: 6px;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.wa__empty {
+  margin: 0;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.wa__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wa__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.wa__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.wa__what {
+  font-size: var(--t-table);
+  font-weight: var(--w-medium);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.wa__sub {
+  font-size: var(--t-ui);
+  color: var(--text-faint);
+}
+
+.wa__again {
+  flex-shrink: 0;
+}
+
+.wa-always {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 var(--s-6);
+  padding: 14px var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+}
+
+.wa-always__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.wa-always__line {
+  margin: 0;
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}

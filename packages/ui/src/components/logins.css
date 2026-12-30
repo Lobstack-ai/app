@@ -1,0 +1,265 @@
+/*
+ * Saved logins: the secure-form card in a conversation, the form, and the
+ * list in Settings › Logins.
+ *
+ * Neutral throughout. The card is the person handing the agent something,
+ * not approving an act, so no gold (gold is for approvals, calm.test.ts) and
+ * no lift: it is a quiet bordered row under the run, like the work it is
+ * part of. The approval to sign in is the ApprovalCard, which keeps its own.
+ */
+
+.sfc-list {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  max-width: var(--measure);
+}
+
+.sfc {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.sfc--done {
+  background: transparent;
+  border-color: var(--border-quiet);
+}
+
+.sfc__tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text-muted);
+}
+
+.sfc__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sfc__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  line-height: var(--lh-tight);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.sfc__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 2px 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.sfc--saved .sfc__sub {
+  color: var(--text);
+}
+
+.sfc__reason {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.sfc__actions {
+  display: flex;
+  gap: var(--s-2);
+  flex: none;
+}
+
+/* The form. */
+
+.lgf {
+  display: block;
+}
+
+.lgf__pw {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.lgf__pw .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lgf__eye {
+  flex: none;
+}
+
+.lgf__hint {
+  margin-top: var(--s-1);
+  padding-left: var(--s-1);
+}
+
+.lgf__extra {
+  margin-top: var(--s-4);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.lgf__secret {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.lgf__revealed {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.lgf__agents {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-1);
+}
+
+.lgf__agents li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* Settings › Logins. */
+
+.lgs__bar {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+  margin: var(--s-4) 0 var(--s-3);
+}
+
+.lgs__bar .field {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 22rem;
+}
+
+.lgs__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  max-width: var(--measure);
+}
+
+.lgs__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+
+.lgs__row + .lgs__row {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.lgs__initial {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.lgs__who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lgs__site {
+  display: block;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.lgs__user {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.lgs__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-top: var(--s-1);
+}
+
+.lgs__actions {
+  display: flex;
+  gap: var(--s-1);
+  flex: none;
+}
+
+.lgs__confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lgs__empty {
+  padding: var(--s-6) var(--s-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-lg);
+  max-width: var(--measure);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .sfc {
+    flex-wrap: wrap;
+  }
+  .sfc__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .lgs__row {
+    flex-wrap: wrap;
+  }
+}
+
+.lgf__agents-label {
+  margin-top: var(--s-4);
+}

@@ -1,0 +1,58 @@
+{
+  "name": "agent-harness",
+  "private": true,
+  "version": "0.14.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/**\" run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "dev": "concurrently -n daemon,ui -c cyan,magenta \"pnpm --filter @harness/server dev\" \"pnpm --filter @harness/ui dev\"",
+    "daemon": "pnpm --filter @harness/server dev",
+    "ui": "pnpm --filter @harness/ui dev",
+    "spike": "pnpm --filter @harness/cli spike",
+    "seed": "pnpm --filter @harness/server seed",
+    "lobstack-server": "pnpm --silent --filter @harness/server server-cli",
+    "tauri": "pnpm --filter @harness/desktop tauri",
+    "smoke": "node scripts/smoke.mjs",
+    "sync-product": "node scripts/sync-product.mjs",
+    "signin": "pnpm --filter @harness/browser signin --",
+    "docker:build": "docker build -t agent-harness .",
+    "docker:up": "docker compose up -d --build",
+    "verify": "node scripts/verify.mjs",
+    "perf": "node scripts/perf-baseline.mjs",
+    "perf:check": "node scripts/check-perf.mjs",
+    "check:versions": "node scripts/check-versions.mjs",
+    "set:version": "node scripts/set-version.mjs",
+    "export-catalogs": "node scripts/export-catalogs.mjs",
+    "probe:mcp": "node scripts/probe-mcp-servers.mjs",
+    "flows": "node scripts/record-flows.mjs",
+    "film": "node scripts/record-film.mjs",
+    "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
+    "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
+    "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1",
+    "package:daemon": "node scripts/package-daemon.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "concurrently": "^9.1.2",
+    "developer-icons": "^7.1.0",
+    "sharp": "^0.35.5",
+    "simple-icons": "^16.32.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.12"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild",
+      "koffi"
+    ]
+  }
+}

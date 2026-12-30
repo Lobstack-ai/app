@@ -1,0 +1,787 @@
+/*
+ * Runs and the run timeline.
+ *
+ * Both are ledgers, so numbers are tabular and right-aligned everywhere they
+ * line up, and colour is spent only where the house rules spend it: amber for
+ * a person being needed, red for a failure, a bot's own hue for its identity.
+ */
+
+
+/* ---------------------------------------------------------------- */
+/* Runs                                                              */
+/* ---------------------------------------------------------------- */
+
+.runs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 var(--s-5);
+}
+
+/* `.sel` is full width by default, which in a bar stacks every filter. */
+.runs__bar .sel.runs__filter {
+  flex: none;
+  width: 172px;
+  height: var(--h-sm);
+}
+
+.runs__spacer {
+  flex: 1;
+}
+
+.runs__totals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.runs__grand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.runs__grand-usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+}
+
+.runs__grand-note {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.runs__clients {
+  list-style: none;
+  margin: 0 0 var(--s-6);
+  padding: 0;
+}
+
+.runs__more {
+  display: inline-block;
+  margin-top: var(--s-3);
+}
+
+.runs__none {
+  color: var(--text-faint);
+}
+
+.runs__table {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--t-ui);
+}
+
+.runs__row {
+  display: grid;
+  /* Set by the table for the columns it shows (runColumns in Runs.tsx). */
+  grid-template-columns: var(--runs-cols, minmax(84px, 112px) minmax(96px, 150px) minmax(120px, 1fr) 108px minmax(72px, 112px));
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 40px;
+  padding: var(--s-1) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-top: 1px solid var(--border-quiet);
+  text-align: left;
+  color: var(--text);
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+button.runs__row:hover {
+  background: var(--surface-hover);
+}
+
+.runs__row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The same header as every other table (.table th, UX sweep A-15): Runs
+   alone had small capitals. */
+.runs__row--head {
+  min-height: 32px;
+  border-top: none;
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.runs__when {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.runs__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.runs__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--hue, var(--text-faint));
+}
+
+.runs__prompt {
+  color: var(--text-muted);
+}
+
+.runs__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.runs__cost {
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+@media (max-width: 760px) {
+  .runs__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .runs__row > :not(.runs__prompt):not(.runs__cost) {
+    display: none;
+  }
+  .runs__row--head {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The timeline                                                      */
+/* ---------------------------------------------------------------- */
+
+.tl__bot {
+  color: var(--text);
+}
+
+.page__title .tl__status {
+  margin-left: var(--s-3);
+  vertical-align: middle;
+}
+
+.tl__client {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.tl__sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-5) var(--s-6);
+  margin-bottom: var(--s-8);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.tl__sum-total {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.tl__facts {
+  display: flex;
+  gap: var(--s-6);
+  margin: 0;
+}
+
+.tl__facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tl__facts dt {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.tl__facts dd {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl__sum-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+/* How a price is known: a word, never a colour alone. */
+.tl__basis {
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.tl__basis--metered {
+  color: var(--text-muted);
+}
+
+.tl__basis--unpriced {
+  color: var(--warn);
+}
+
+.tl__run-error {
+  margin: 0 0 var(--s-6);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-quiet);
+  color: var(--danger);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+}
+
+.tl__head,
+.tl__step {
+  display: grid;
+  grid-template-columns: 28px minmax(240px, 1.4fr) minmax(160px, 1fr) 132px 84px;
+  gap: var(--s-4);
+  align-items: center;
+}
+
+.tl__head {
+  padding: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.tl__head > :nth-child(4),
+.tl__head > :nth-child(5) {
+  text-align: right;
+}
+
+.tl {
+  list-style: none;
+  margin: 0 0 var(--s-6);
+  padding: 0;
+}
+
+.tl__step {
+  min-height: 52px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.tl__n {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tl__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tl__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.tl__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.tl__dot--model {
+  background: var(--accent-key);
+}
+
+.tl__dot--tool,
+.tl__dot--handoff {
+  background: var(--text-muted);
+}
+
+.tl__dot--approval {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--wait);
+}
+
+.tl__dot--error {
+  background: var(--danger);
+}
+
+.tl__kind {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  min-width: 70px;
+}
+
+.tl__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl__detail {
+  padding-left: calc(8px + var(--s-2) + 70px + var(--s-2));
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl__error,
+.tl__stopped {
+  padding-left: calc(8px + var(--s-2) + 70px + var(--s-2));
+  font-size: var(--t-sm);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+/* An error is a sentence or two; a stack trace belongs in the thread. */
+.tl__error {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tl__stopped {
+  font-weight: var(--w-medium);
+}
+
+.tl__step.is-failed .tl__name {
+  color: var(--danger);
+}
+
+/* A denial is a person's answer, not a failure: amber, like the ask was. */
+.tl__step.is-denied .tl__name {
+  color: var(--wait);
+}
+
+/* The run's own clock, start to finish, and where on it this step sat. */
+.tl__track {
+  position: relative;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+}
+
+.tl__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.tl__step--model .tl__bar {
+  background: var(--accent-key);
+}
+
+.tl__step--approval .tl__bar {
+  background: var(--wait);
+}
+
+.tl__step.is-failed .tl__bar {
+  background: var(--danger);
+}
+
+.tl__cost,
+.tl__running {
+  font-size: var(--t-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tl__cost {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.tl__running {
+  color: var(--text-muted);
+}
+
+@media (max-width: 900px) {
+  .tl__head {
+    display: none;
+  }
+  .tl__step {
+    grid-template-columns: 24px 1fr 84px;
+  }
+  .tl__track {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .tl__running {
+    display: none;
+  }
+}
+
+/* Simple mode's Activity (UX 15): what got done, by day, and one total. */
+.done__spend {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.done {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: var(--measure);
+}
+
+.done__day + .done__day {
+  margin-top: var(--s-5);
+}
+
+.done__date {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.done__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.done__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: calc(100% + var(--s-2) * 2);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-top: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: none;
+  text-align: left;
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.done__row:hover {
+  background: var(--surface-hover);
+}
+
+.done__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.done__what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.done__meta {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.done__more {
+  margin-top: var(--s-5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .done__row {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* A run's receipt (RunView, approved design 2026-12-15)             */
+/* ---------------------------------------------------------------- */
+
+.rcpt__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-6);
+  padding: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+}
+
+.rcpt__back:hover,
+.rcpt__back:focus-visible {
+  color: var(--text);
+}
+
+.rcpt__label {
+  margin: 0 0 6px;
+  font-size: var(--t-meta);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.rcpt__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-8);
+}
+
+.rcpt__steps {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rcpt__none {
+  flex: 1;
+  margin: 0;
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--border-quiet);
+  color: var(--text-muted);
+}
+
+.rcpt__step {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.rcpt__check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.rcpt__step.is-failed .rcpt__check {
+  color: var(--danger);
+}
+
+.rcpt__what {
+  flex: 1;
+  min-width: 0;
+}
+
+.rcpt__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.rcpt__detail {
+  margin: 2px 0 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.rcpt__said {
+  margin: 6px 0 0;
+  font-size: var(--t-meta);
+  color: var(--text-faint);
+}
+
+/* Who said yes: the one place on the receipt gold is spent. */
+.rcpt__said.is-yes {
+  color: var(--yes-text);
+}
+
+.rcpt__sum {
+  flex: none;
+  width: 280px;
+  padding: 6px var(--s-4) 10px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.rcpt__sum dl {
+  margin: 0;
+}
+
+.rcpt__fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: 10px 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.rcpt__fact dt {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.rcpt__fact dd {
+  margin: 0;
+  color: var(--text);
+  text-align: right;
+}
+
+.rcpt__ran {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rcpt__ran .rt-mark {
+  background: transparent;
+}
+
+/* A team's receipt: each agent on its own line, with its runtime's mark. */
+.rcpt__ran-list {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* Who did a step on a team's receipt, above what they did. */
+.rcpt__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  font-size: var(--t-meta);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.rcpt__who .rt-mark {
+  background: transparent;
+}
+
+.rcpt__who-on {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.rcpt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: var(--s-6);
+}
+
+.rcpt__actions .run__undo {
+  margin: 0;
+}
+
+.rcpt__full {
+  margin-top: var(--s-12);
+}
+
+/* "Copy link" and its "Share this receipt" popover (components/ShareReceipt.tsx). */
+.rshare {
+  position: relative;
+}
+
+.rshare__pop {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  left: 0;
+  z-index: 30;
+  width: min(420px, calc(100vw - 2 * var(--s-6)));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.rshare__title {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.rshare__note {
+  margin: 0;
+  font-size: var(--t-ui);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.rshare__row {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.rshare__link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: var(--h-md);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.rshare__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+@media (max-width: 760px) {
+  .rcpt__body {
+    flex-direction: column;
+  }
+
+  .rcpt__sum {
+    width: 100%;
+  }
+}

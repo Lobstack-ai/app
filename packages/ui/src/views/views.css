@@ -1,0 +1,3180 @@
+/*
+ * The non-thread views: approvals, connectors, routines, spend, settings, and
+ * the first-bot screen.
+ *
+ * Same language as the thread. A page is a title, generous space, and rows --
+ * not a grid of cards, not a wall of bordered boxes, and never a column of
+ * uppercase field names. Prose is held to the measure so a settings note reads
+ * as well as a message does.
+ */
+
+/*
+ * The page scrolls as one, head included.
+ *
+ * The head used to stay put while only the body scrolled, because it was the
+ * only thing saying where you were. The top bar says that now, on every view,
+ * so the title can scroll away with the content and give it the room back --
+ * which is what the Console does.
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * WHY THE PADDING IS A FORMULA.
+ *
+ * A page's content is centred in whatever width the window leaves it, and the
+ * scroll container is the full width, so the scrollbar is at the window's edge
+ * rather than floating 1040px in. That used to be two bugs: `.page__body` had a
+ * max-width and no auto margin, so the content hugged the rail and the right of
+ * a wide window was empty; and it was also the thing that scrolled, so its
+ * scrollbar sat in the middle of the screen.
+ *
+ * `max(gutter, (100% - page-max) / 2)` does both without an inner wrapper in
+ * every view: a percentage in padding is of the containing block's width, so
+ * on a wide window the padding grows to centre a `--page-max` column, and on a
+ * narrow one it bottoms out at the gutter. Head and body use the same formula,
+ * so the title always sits over the content's left edge.
+ */
+.page__head,
+.page__body {
+  padding-left: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+  padding-right: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+}
+
+.page__head {
+  flex: none;
+  /* Less than it was: the top bar above now carries the space a page used to
+     need before its title. */
+  padding-top: var(--s-6);
+  padding-bottom: var(--s-5);
+}
+
+.page__title {
+  margin: 0;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  line-height: var(--lh-tight);
+}
+
+.page__sub {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.page__body {
+  /* At least the rest of the window, so an empty state still centres in it. */
+  flex: 1 0 auto;
+  padding-top: var(--s-2);
+  padding-bottom: var(--s-16);
+  width: 100%;
+}
+
+/* The reading shell: one column at the measure, for a page you read down
+   rather than scan across (Approvals, a first run, the Log In gate). Set on
+   the page so the head narrows with the body and the title stays over the
+   text. The other shell is .page itself. */
+.page--reading {
+  --page-max: var(--measure);
+}
+
+/* Inbox cards carry their own offset in the thread; not here. */
+.page__body--inbox .apr,
+.page__body--inbox .apr--resolved {
+  margin-top: 0;
+  margin-bottom: var(--s-5);
+  max-width: none;
+}
+
+.block {
+  margin-bottom: var(--s-10);
+}
+
+.block:last-of-type {
+  margin-bottom: var(--s-6);
+}
+
+.block__title {
+  margin: 0 0 var(--s-4);
+}
+
+/* A section heading with a control on the other end of it. */
+.block__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.block__bar .block__title {
+  margin: 0;
+}
+
+.block__count {
+  margin-left: var(--s-2);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.block__lede {
+  margin-bottom: var(--s-4);
+}
+
+/*
+ * Search, as furniture rather than as a form.
+ *
+ * Same shape as the command palette's field -- a glyph, then the text, no box
+ * of its own until you are in it -- so the two searches in this app do not look
+ * like two different ideas.
+ */
+.findfield {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 0 1 280px;
+  height: 32px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.findfield:focus-within {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
+.findfield__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  font-family: inherit;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.findfield__input::placeholder {
+  color: var(--text-faint);
+}
+
+/* Safari draws its own clear button on type=search; ours is Escape-free but
+   the native one lands on top of the glyph. */
+.findfield__input::-webkit-search-decoration,
+.findfield__input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* Empty states: centred, calm, and not filled with boxes            */
+/* ---------------------------------------------------------------- */
+
+.empty {
+  max-width: var(--measure);
+  padding: var(--s-10) 0;
+}
+
+/* An empty state that is followed by real content rather than being the whole
+   screen: same words, less air. */
+.empty--tight {
+  padding: var(--s-5) 0 var(--s-8);
+}
+
+/* Which screen this is, before a word is read: the rail's own icon for it, in
+   a quiet tile. Sunken, not raised -- an absence, not a control. */
+.empty__glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border-quiet);
+  color: var(--text-faint);
+}
+
+/* Lob, the mascot, standing where the glyph would (EmptyState `lob`). */
+.empty__mark {
+  margin-bottom: var(--s-4);
+}
+
+.empty__glyph svg {
+  width: 18px;
+  height: 18px;
+}
+
+.empty__action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+
+.empty__lead {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.empty__note {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.empty__note + .empty__note {
+  margin-top: var(--s-4);
+}
+
+/* ---------------------------------------------------------------- */
+/* Approvals: a triage surface                                       */
+/* ---------------------------------------------------------------- */
+
+/*
+ * A run of requests from one bot gets a heading in that bot's colour, so a
+ * queue of nine is read as "three from Ada, six from Iris" before a single
+ * word of it has been read.
+ */
+.inbox-group {
+  margin-bottom: var(--s-6);
+}
+
+.inbox-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) 0;
+  font-size: var(--t-sm);
+}
+
+.inbox-group__name {
+  font-weight: var(--w-medium);
+  color: var(--hue, var(--text));
+}
+
+.inbox-group__count {
+  color: var(--text-faint);
+}
+
+.inbox-group__count::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+/* The shortcut legend, one quiet line under the page's title (UX 23): seen
+   on arrival, not under the last card. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.keys span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.keys kbd + kbd {
+  margin-left: 2px;
+}
+
+/* ---------------------------------------------------------------- */
+/* The audit trail                                                   */
+/* ---------------------------------------------------------------- */
+
+.decided {
+  margin-top: var(--s-8);
+  border-top: 1px solid var(--border-quiet);
+  padding-top: var(--s-4);
+}
+
+/* The toggle is <Collapsible> now -- this block was its fifth hand-rolled
+   copy. `.decided__count` stays: it is also used on the filter label. */
+.decided__count {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.decided__list {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+}
+
+.decided__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  min-height: 34px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+}
+
+.decided__verb {
+  flex: none;
+  width: 72px;
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.decided__verb--granted {
+  color: var(--yes-text);
+}
+
+.decided__verb--denied {
+  color: var(--text-muted);
+}
+
+.decided__verb--expired {
+  color: var(--text-faint);
+}
+
+.decided__what {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The way back to the context of a decision. Quiet until you look for it. */
+.decided__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong);
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}
+
+.decided__open:hover {
+  color: var(--accent-key);
+}
+
+.decided__bot {
+  flex: none;
+  color: var(--hue, var(--text-muted));
+}
+
+.decided__when {
+  flex: none;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/*
+ * The mark on a decision nobody saw.
+ *
+ * Amber rather than red: it is not a failure, and most of these are a routine
+ * doing exactly what it was told at 6am. It is the thing you scan for, which
+ * is a different job from the thing you worry about.
+ */
+.decided__alone {
+  flex: none;
+  padding: 1px var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--warn-quiet);
+  color: var(--warn);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+
+.decided__filter {
+  margin-top: var(--s-3);
+  padding-bottom: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.decided__filter .decided__count {
+  margin-left: var(--s-2);
+}
+
+/* Local rather than the drawer's `.check`: that stylesheet is only loaded when
+   the drawer is, and a checkbox that loses its layout on a screen someone
+   opens at six in the morning is not a trade worth making for one rule. */
+.decided__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  cursor: pointer;
+}
+
+.decided__check:hover {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- */
+/* Tables: rows with air, quiet sentence-case headings               */
+/* ---------------------------------------------------------------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-ui);
+}
+
+.table th {
+  padding: 0 var(--s-4) var(--s-2) 0;
+  text-align: left;
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--s-3) var(--s-4) var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  vertical-align: middle;
+}
+
+.table tr:hover td {
+  background: var(--surface-quiet);
+}
+
+.table__right {
+  text-align: right;
+  padding-right: 0;
+}
+
+.table--dense td {
+  padding: var(--s-2) var(--s-4) var(--s-2) 0;
+}
+
+/* Aligned numbers are tabular. Tabular is a sans feature, not a reason for mono. */
+.table .num,
+.table__right.num {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.cell-model {
+  display: block;
+  font-weight: var(--w-medium);
+}
+
+/* A model id is an identifier. This is one of the few mono spans left. */
+.cell-id {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+/* A short list of prose steps. Numbered because they are alternatives with an
+   order of preference, not a checklist. */
+.ways {
+  margin: var(--s-4) 0 var(--s-6);
+  padding-left: var(--s-5);
+  max-width: var(--measure);
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+.ways li + li {
+  margin-top: var(--s-3);
+}
+
+.ways strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* ---------------------------------------------------------------- */
+/* Routines                                                          */
+/* ---------------------------------------------------------------- */
+
+.rtn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * A row, not a card: name, who runs it, when, the switch, and one action. The
+ * grid is what keeps five different lengths of routine name from turning the
+ * column of switches into a staircase.
+ */
+.rtn {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.4fr) minmax(96px, 0.8fr) minmax(150px, 1.2fr) auto auto auto;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 56px;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.rtn--confirming {
+  display: block;
+  padding: var(--s-3) 0;
+}
+
+.rtn__name {
+  min-width: 0;
+  text-align: left;
+  font-weight: var(--w-medium);
+  color: var(--text);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtn__name:hover {
+  color: var(--accent-key);
+}
+
+.rtn__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--hue, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtn__when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rtn__sched {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtn__runs {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtn__run {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* Toggle                                                            */
+/* ---------------------------------------------------------------- */
+
+.toggle {
+  width: 34px;
+  height: 20px;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  padding: 2px;
+  display: inline-flex;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.toggle__knob {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.toggle.is-on {
+  background: var(--accent-key);
+}
+
+/* In flight. The switch waits for the daemon rather than moving first and
+   snapping back, so it dims to say the press was heard. */
+.toggle.is-busy {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.toggle.is-on .toggle__knob {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+
+/* ---------------------------------------------------------------- */
+/* Connectors                                                        */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The connector mark.
+ *
+ * A tinted tile rather than a bare glyph, for the same reason bots get one: a
+ * list of eleven line icons in the same grey is a list you have to read. The
+ * hue comes from the ten-colour palette keyed by kind, so Postgres is the same
+ * blue in the catalogue, in the installed list and in a bot's checklist, in
+ * every workspace. Quieter than a bot's mark on purpose -- a connector is a
+ * thing you configured, not somebody you talk to.
+ */
+.conn-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--hue) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent);
+  color: var(--hue);
+}
+
+/*
+ * A tile holding a real logo is neutral.
+ *
+ * The hue above exists so eleven grey line icons can be told apart. A vendor
+ * mark arrives already told apart — that is what a logo is for — and putting
+ * a tinted panel behind it puts two colour systems in one 32px square: a
+ * green wash under a four-colour Slack mark, with the wash winning.
+ *
+ * So: the surface, a hairline, and nothing else. The logo is the colour.
+ */
+.conn-tile--brand {
+  background: var(--surface-raised, var(--surface-hover));
+  /* --border, not --border-quiet: on the raised fill the quiet line vanished,
+     so a logo with its own ring looked framed and the rest did not. */
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+}
+
+/* In a tall catalogue row the tile belongs beside the title, not floating in
+   the middle of a paragraph it does not describe. */
+.cat > .conn-tile {
+  align-self: flex-start;
+  margin-top: var(--s-4);
+}
+
+.conn-list,
+.cat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * A connected row says three things, and the second and third used to be
+ * missing: what it is, whether it works, and which bots have it. So it is two
+ * lines rather than one -- the headline and the controls on the first, the
+ * daemon's own sentence and the binding under them -- and a grid rather than a
+ * flex row, because the truncating status column it replaces was hiding the
+ * only part of the row anybody came to read.
+ */
+.conn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  row-gap: var(--s-1);
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.conn > .conn-tile {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+}
+
+.conn--confirming {
+  display: block;
+  padding: var(--s-3) 0;
+}
+
+.conn__name {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+  font-weight: var(--w-medium);
+  border-radius: var(--r-sm);
+}
+
+.conn__name:hover {
+  color: var(--accent-key);
+}
+
+.conn__state {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.conn__actions {
+  grid-column: 4;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* What the daemon last said. It wraps: a failure that has to be read is worth
+   two lines, and one clipped line is worth nothing. */
+.conn__detail {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+/* Not red: the words carry it, and the Fix button sits beside them. */
+.conn__detail.is-bad {
+  color: var(--text);
+}
+
+/* How old the verdict above is. Always shown: a green with no age is the one
+   most likely to be read as current when it is not. */
+.conn__tested {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+/*
+ * The `.repo-add*`, `.repo__url*` and `.field__optional` rules moved to
+ * components/repo.css on 2026-09-25, with the Repositories screen they styled.
+ * Repositories are a panel inside a thread now, not a destination.
+ */
+
+/* Adding a connector gives it to nobody. This is the line that says so. */
+.conn__bots,
+.conn__account {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.conn__tools {
+  grid-column: 2 / -1;
+  margin-top: var(--s-2);
+}
+
+/*
+ * The catalogue is a list of rows, not a grid of cards. The whole row is the
+ * hit target -- clicking anywhere on it opens the add form -- and the button
+ * on the right is there for people who look for a button.
+ */
+.cat {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.cat__hit {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  padding: var(--s-4) var(--s-3);
+  margin-left: calc(var(--s-3) * -1);
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+/*
+ * NO BACKGROUND ON HOVER.
+ *
+ * The row is the hit target, so the row got a tinted panel behind it — and at
+ * this size that reads as a selected card rather than as a pointer resting on
+ * something. Half the catalogue is tall enough that the tint covers a
+ * paragraph of blurb and a row of tool chips, which is a lot of the screen
+ * changing colour to say "your mouse is here".
+ *
+ * The affordance stays, it is just carried by the title: the one word you are
+ * aiming at goes to full ink. Keyboard focus is unaffected — it still draws a
+ * ring, because a ring is the only thing a keyboard user has.
+ */
+.cat__hit:hover .cat__title {
+  color: var(--text);
+}
+.cat__title {
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.cat__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-1);
+}
+
+.cat__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  /* One step back from full ink, so the hover above has somewhere to go.
+     Still comfortably readable — this is the row's heading, not a hint. */
+  color: var(--text-muted);
+}
+
+.cat__blurb {
+  display: block;
+  margin-bottom: var(--s-3);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+  line-height: var(--lh-ui);
+  max-width: var(--measure);
+}
+
+/* What it can do, as words in pills: "Create issue", not `create_issue`. The
+   raw name is the tooltip, for anyone matching it against a run's steps. */
+.cat__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+}
+
+.cat__tools span,
+.conn__tools span {
+  padding: 2px var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-wash);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* Not a tool name, so not mono: it is a count of the ones not shown. */
+.conn__tools .tool-list__more {
+  background: none;
+  font-family: var(--font);
+  padding-left: 0;
+}
+
+.cat__add {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* Spend                                                             */
+/* ---------------------------------------------------------------- */
+
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  margin-bottom: var(--s-10);
+}
+
+.total__usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-display);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--text);
+}
+
+.bars {
+  --bar-cols: minmax(120px, 180px) minmax(80px, 1fr) 11.5rem 3rem 5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bar {
+  display: grid;
+  /* The note column is a fixed width, not `auto`: each row is its own grid,
+     so an `auto` column made every track a different length ("64 runs · 391
+     requests" is wider than "9 runs · 31 requests") and the bars stopped
+     sharing a right edge. */
+  grid-template-columns: var(--bar-cols);
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 44px;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.bar__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A thin sunken track with an accent fill, and nothing else. */
+.bar__track {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  /* A bot's row is drawn in the bot's own colour; a model's has no identity,
+     so it falls back to the accent. */
+  background: var(--hue, var(--accent-key));
+}
+
+/* A clickable spend row: the whole row is the target. It repeats the track's
+   own columns rather than reaching for subgrid, so a clickable row and a plain
+   one line up on every engine. */
+.bar--link {
+  display: block;
+  padding: 0;
+}
+
+.bar__hit {
+  display: grid;
+  grid-template-columns: var(--bar-cols);
+  align-items: center;
+  gap: var(--s-4);
+  /* Wider than the row by the wash's inset on both sides, so the amounts end
+     on the same edge as a plain row's (they sat 16px short). */
+  width: calc(100% + 2 * var(--s-2));
+  min-height: 44px;
+  text-align: left;
+  padding: var(--s-1) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.bar__hit:hover {
+  background: var(--surface-hover);
+}
+
+.total__caveat {
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.total__caveat::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+/* The token table: what a vendor's dashboard counts, in its columns. */
+.usage-table__wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: var(--s-2) var(--s-3);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.usage-table thead th {
+  font-family: var(--font-mono);
+  font-size: var(--t-caps);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.usage-table th[scope='row'],
+.usage-table thead th:first-child {
+  text-align: left;
+  padding-left: 0;
+  font-weight: var(--w-normal);
+  color: var(--text);
+}
+
+.usage-table thead th:first-child {
+  color: var(--text-faint);
+}
+
+/* Flush right, so Cost lines up with the bars' amounts above it. */
+.usage-table th:last-child,
+.usage-table td:last-child {
+  padding-right: 0;
+}
+
+.usage-table tfoot th,
+.usage-table tfoot td {
+  font-weight: var(--w-semi);
+  border-bottom: 0;
+}
+
+.spend__side {
+  margin-top: var(--s-3);
+}
+
+/* ---------------------------------------------------------------- */
+/* Plan and usage (Spend's last block; it was in Settings)            */
+/* ---------------------------------------------------------------- */
+
+/* The same rules as Each agent's rows: a top hairline, 44px, a name on the
+   left and the figure or the button on the right. */
+.plan__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plan__row {
+  display: grid;
+  grid-template-columns: minmax(100px, 170px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  min-height: 44px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.plan__name {
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.plan__line,
+.plan__figures {
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.plan__meter {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.plan__track {
+  flex: 1;
+  min-width: 80px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.plan__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+}
+
+.plan__figures {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plan__end {
+  justify-self: end;
+}
+
+.plan__pct {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.plan__note {
+  margin-top: var(--s-3);
+}
+
+@media (max-width: 760px) {
+  .plan__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan__line,
+  .plan__meter {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Budgets                                                           */
+/* ---------------------------------------------------------------- */
+
+.budgets__lead {
+  margin-bottom: var(--s-4);
+}
+
+/* ---------------------------------------------------------------- */
+/* Savings                                                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Two kinds of figure, one list, and no bar.
+ *
+ * A bar invites comparison against the spend total, and only the `named` rows
+ * belong in that comparison -- a plan-ceiling row is measured against a model
+ * nobody asked for, so its share of anything is meaningless. Each row carries
+ * its own sentence instead, and none of them is tinted as a win.
+ */
+.savings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.saving {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+}
+
+.saving__usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.saving__label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.saving__note {
+  color: var(--text-faint);
+  line-height: var(--lh-ui);
+}
+
+@media (max-width: 760px) {
+  .saving {
+    grid-template-columns: auto 1fr;
+  }
+
+  .saving__note {
+    grid-column: 1 / -1;
+  }
+}
+
+.budgets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.budget {
+  border-top: 1px solid var(--border-quiet);
+}
+
+.budget__hit {
+  display: grid;
+  /* Fixed middle columns: each row is its own grid, and an `auto` one made every track start somewhere else. */
+  grid-template-columns: minmax(100px, 170px) 64px minmax(140px, 1fr) minmax(96px, 128px) 68px;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-radius: var(--r-md);
+  text-align: left;
+  font-size: var(--t-ui);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.budget__hit:hover {
+  background: var(--surface-hover);
+}
+
+.budget__name {
+  min-width: 0;
+  color: var(--hue, var(--text));
+  font-weight: var(--w-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budget .chip {
+  justify-self: start;
+}
+
+.budgets__more {
+  display: inline-block;
+  margin-top: var(--s-3);
+}
+
+.budget__runs {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spend__details {
+  margin-top: var(--s-8);
+}
+
+.budget__figures {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.budget__track {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+/* No cap set: a dashed rule rather than an empty track, so it does not read as
+   "zero spent". */
+.budget__track--none {
+  background: none;
+  border-top: 1px dashed var(--border-strong);
+  height: 0;
+}
+
+.budget__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--hue, var(--accent-key));
+}
+
+.budget__fill.is-near {
+  background: var(--warn);
+}
+
+.budget__fill.is-over {
+  background: var(--danger);
+}
+
+.budget__pct {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bar__note {
+  overflow: hidden;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bar__pct,
+.bar__usd {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  text-align: right;
+}
+
+.bar__pct {
+  color: var(--text-faint);
+}
+
+.bar__usd {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- */
+/* Settings sections                                                 */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Sections are separated by space, not by boxes. --s-8 between them is enough
+ * that the eye groups them without a single rule being drawn.
+ */
+.sect {
+  margin-bottom: var(--s-8);
+}
+
+.sect:last-of-type {
+  margin-bottom: var(--s-10);
+}
+
+.sect > .sect__title {
+  margin-bottom: var(--s-4);
+}
+
+.sect__sub {
+  margin: var(--s-6) 0 var(--s-3);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+/* A name is not a paragraph; it does not need the full measure. */
+.field--short {
+  max-width: 320px;
+}
+
+.field--knowledge {
+  font-size: var(--t-ui);
+}
+
+/* A wide table on a narrow page scrolls itself rather than the page. */
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.table__empty {
+  color: var(--text-faint);
+  padding-top: var(--s-4);
+}
+
+/* A cell that says something in place of figures (an outside agent's prices). */
+.table__muted {
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* Segmented control (the theme switch)                              */
+/* ---------------------------------------------------------------- */
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+}
+
+.segmented__btn {
+  height: var(--h-sm);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.segmented__btn:hover {
+  color: var(--text);
+}
+
+.segmented__btn.is-on {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* A count inside a segment ("Logins 4"): quieter than its label. */
+.segmented__n {
+  margin-left: 6px;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+/*
+ * The sliding pill. Adapted from microkit's sliding tabs (MIT):
+ * https://microkit.co/components/sliding-content-tabs -- redone as one
+ * pseudo-element placed by lib/indicator.ts, so there is no animation library
+ * and the move uses the app's own --dur/--ease. Until it has measured, the
+ * active button paints its own background as above.
+ */
+/* Both are positioned (the nav is sticky) so the offsets are theirs. */
+.segmented {
+  position: relative;
+  isolation: isolate;
+}
+
+.settings__nav {
+  isolation: isolate;
+}
+
+.segmented[data-ind]::before,
+.settings__nav[data-ind]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: var(--ind-w, 0);
+  height: var(--ind-h, 0);
+  transform: translate(var(--ind-x, 0), var(--ind-y, 0));
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+.segmented[data-ind='ready']::before,
+.settings__nav[data-ind='ready']::before {
+  transition: transform var(--dur) var(--ease), width var(--dur) var(--ease),
+    height var(--dur) var(--ease);
+}
+
+.segmented[data-ind] > .segmented__btn.is-on {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* First bot: the calmest screen in the product                      */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The two ways in, side by side and the same size.
+ *
+ * Equal weight is the whole point: the blank path was previously reachable
+ * only by opening a template and deleting its contents, and users concluded
+ * the product had four fixed roles. A card of the same size, listed first,
+ * with a border rather than a fill, says the two are alternatives rather than
+ * a default and an escape hatch. Neither is styled as primary -- a filled
+ * button beside an outlined one would just move the problem.
+ */
+.paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+  margin-bottom: var(--s-8);
+}
+
+.path {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-5);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.path:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.path__name {
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  letter-spacing: -0.012em;
+}
+
+.path__blurb {
+  flex: 1;
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+.path__go {
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--accent-key);
+}
+
+/* The row that gets you back out of the catalogue or the form. Above the
+   content, because it is the undo for the choice that produced it. */
+.first__back {
+  align-items: center;
+  margin-bottom: var(--s-6);
+}
+
+.first__back .hint {
+  margin-top: 0;
+}
+
+/* Back, Next and Change the details, pinned to the bottom of the window so
+   the next step is never below the fold. */
+.first__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  align-items: center;
+  padding: var(--s-4) 0;
+  margin-top: var(--s-6);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+/* "Ledger already does this job." Said before the name, not as a " 2". */
+.first__twin {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.first__twin p {
+  margin: 0 0 var(--s-2);
+}
+
+
+.suggests {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-bottom: var(--s-10);
+}
+
+.suggest {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  column-gap: var(--s-4);
+  row-gap: 2px;
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.suggest:hover {
+  background: var(--surface-hover);
+}
+
+.suggest.is-on {
+  background: var(--accent-quiet);
+}
+
+/* Holds the neutral mark. A suggestion has no id yet, so there is no real
+   sigil to show -- the tile is a placeholder for the one it will get. */
+.suggest__avatar {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+
+.suggest.is-on .suggest__avatar .sigil--blank {
+  background: var(--accent-quiet);
+  box-shadow: inset 0 0 0 1px var(--edge-on);
+  color: var(--accent-key);
+}
+
+.suggest__name {
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+}
+
+.suggest__blurb {
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+  line-height: var(--lh-ui);
+}
+
+/* ---------------------------------------------------------------- */
+/* What do you want help with? (the guided first run)                */
+/* ---------------------------------------------------------------- */
+
+.first__mark {
+  margin-bottom: var(--s-4);
+}
+
+/* The guided steps fit a laptop screen without scrolling to the way out. */
+.first__head--guided {
+  padding-top: var(--s-10);
+  padding-bottom: var(--s-6);
+}
+
+/* The three guided steps, by name. Ink, not a hue: the current one is
+   weight, the done ones are muted, the rest faint. */
+.fsteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.fsteps__step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.fsteps__step.is-done {
+  color: var(--text-muted);
+}
+
+.fsteps__step.is-on {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.fsteps__n {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: var(--t-xs);
+}
+
+.fsteps__step.is-on .fsteps__n {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+
+.jobs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+
+.job:hover {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.job:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+}
+
+.job__ask {
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  letter-spacing: -0.008em;
+}
+
+.job__blurb {
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.jobs__other {
+  align-items: center;
+  margin-bottom: var(--s-8);
+}
+
+.ready__who {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-4);
+}
+
+.ready__name {
+  flex: 1;
+}
+
+.ready__list {
+  list-style: disc;
+  margin: 0 0 var(--s-2);
+  padding-left: var(--s-5);
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+}
+
+.ready__connected {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.ready__connect {
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  .jobs {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone                                                             */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .page__head {
+    padding: var(--s-5) var(--s-4) var(--s-4);
+  }
+
+  .page__body {
+    padding: var(--s-2) var(--s-4) var(--s-16);
+  }
+
+  .table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .bar {
+    grid-template-columns: minmax(0, 1fr) 44px 68px;
+    padding: var(--s-3) 0;
+    row-gap: var(--s-2);
+  }
+
+  .bar__track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .bar__note {
+    display: none;
+  }
+
+  /* Two columns, and everything below the name spans both: the state under the
+     name, then the message -- on a phone it is usually the whole reason you
+     came here -- then who has it, and the actions last, where a thumb is. */
+  .conn {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--s-2);
+  }
+
+  .conn__state {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  .conn__actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    order: 9;
+    justify-content: space-between;
+  }
+
+  .conn__detail,
+  .conn__tested,
+  .conn__bots,
+  .conn__account,
+  .conn__tools {
+    grid-column: 1 / -1;
+  }
+
+  .segmented {
+    width: 100%;
+  }
+
+  .segmented__btn {
+    flex: 1;
+    height: 44px;
+  }
+
+  /* A routine stacks: name and switch on the first line, who and when under
+     it, the actions along the bottom. */
+  .rtn {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--s-2) var(--s-3);
+    padding: var(--s-4) 0;
+  }
+
+  .rtn__name {
+    grid-column: 1;
+    white-space: normal;
+    font-size: var(--t-body);
+  }
+
+  .rtn__bot {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .rtn__when {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .rtn__sched,
+  .rtn__runs {
+    white-space: normal;
+  }
+
+  .rtn__run {
+    grid-column: 1;
+    grid-row: 4;
+    justify-self: start;
+  }
+
+  .rtn .menu {
+    grid-column: 3;
+    grid-row: 4;
+    justify-self: end;
+  }
+
+  .rtn .toggle {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .block__bar {
+    flex-wrap: wrap;
+  }
+
+  .findfield {
+    flex: 1 1 100%;
+    height: 44px;
+  }
+
+  .cat {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-2);
+    padding-bottom: var(--s-4);
+  }
+
+  .cat__hit {
+    margin-left: 0;
+    padding: var(--s-4) 0 var(--s-2);
+  }
+
+  .cat__add {
+    width: 100%;
+  }
+
+  /* The budget row unrolls: name and how far along on the first line, the
+     figures under it, the meter across the bottom. */
+  .budget__hit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-3);
+    padding: var(--s-3) var(--s-2);
+  }
+
+  .budget__name {
+    flex: 1 1 auto;
+  }
+
+  .budget__pct {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .budget__figures,
+  .budget__track {
+    flex-basis: 100%;
+    text-align: left;
+  }
+
+  .bar__hit {
+    grid-template-columns: minmax(0, 1fr) 44px 68px;
+    row-gap: var(--s-2);
+  }
+
+  .bar__hit .bar__track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  /* No keyboard, no legend. */
+  .keys {
+    display: none;
+  }
+
+  .decided__row {
+    flex-wrap: wrap;
+  }
+
+  .decided__what {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+
+  .decided__open {
+    margin-left: auto;
+  }
+
+  .field--short {
+    max-width: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The first-bot screen, and any empty state that behaves like one   */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Centred, generous, and deliberately under-furnished. This is the first
+ * thing a person sees, and the temptation to fill the space with boxes is
+ * exactly what makes a product feel like a control panel.
+ */
+
+.first__head {
+  padding-top: var(--s-16);
+  padding-bottom: var(--s-8);
+}
+
+.first__title {
+  font-size: var(--t-display);
+  letter-spacing: -0.025em;
+}
+
+.first__lead {
+  margin: var(--s-4) 0 0;
+  font-size: var(--t-lg);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.first__body .suggests {
+  margin: 0 calc(var(--s-4) * -1) var(--s-8);
+}
+
+.first__note {
+  margin: 0;
+  font-size: var(--t-ui);
+  line-height: var(--lh-body);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+@media (max-width: 760px) {
+  .first__head {
+    padding-top: var(--s-8);
+  }
+
+  .first__title {
+    font-size: var(--t-xl);
+  }
+
+  .first__lead {
+    font-size: var(--t-body);
+  }
+
+  .first__body .suggests {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  /* Two cards in a 320px column leave no room for the sentence that makes
+     each one a real choice, which is the one thing they cannot lose. */
+  .paths {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The sign-in gate                                                  */
+/* ---------------------------------------------------------------- */
+
+/*
+ * What the engine actually said, quoted rather than paraphrased. "Not signed
+ * in" and "your token expired" and "this host is unreachable" are three
+ * different problems, and a generic message turns all of them into "broken".
+ */
+.gate__said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-8);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--warn-quiet);
+}
+
+.gate__said-label {
+  font-size: var(--t-sm);
+  color: var(--warn);
+}
+
+/* The same quote when the news is good: the provider panel shows what the
+   engine said whether or not it is a complaint, and a warm block for "signed
+   in as dan@northwind.com" would read as a problem. */
+.gate__said--ok {
+  background: var(--surface-sunken);
+}
+
+.gate__said--ok .gate__said-label {
+  color: var(--text-faint);
+}
+
+.gate__said-text {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gate__steps {
+  margin: 0;
+  padding-left: var(--s-5);
+  max-width: var(--measure);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+
+.gate__steps li + li {
+  margin-top: var(--s-5);
+}
+
+.gate__steps strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* A command is something to copy, so it gets its own line and room to be
+   selected without catching the prose around it. */
+.gate__cmd {
+  display: block;
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text);
+  user-select: all;
+  overflow-x: auto;
+}
+
+.gate__actions {
+  display: flex;
+  gap: var(--s-3);
+  margin: var(--s-8) 0 var(--s-6);
+}
+
+/* ------------------------------------------------------------------ */
+/* Skills                                                              */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A skill row is taller than a connector row because it carries a description,
+ * and the description is the part that decides whether the skill ever fires --
+ * hiding it behind a hover would hide the only thing worth reading.
+ */
+.skill {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.skill__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.skill__name {
+  font-weight: var(--w-medium);
+  flex: none;
+  border-radius: var(--r-sm);
+}
+
+.skill__name:hover {
+  color: var(--accent-key);
+}
+
+.skill__slug {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  flex: none;
+}
+
+.skill__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill__desc {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  max-width: 68ch;
+}
+
+.skill__rename {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.skill__rename .stack {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+}
+
+.skill__rename-actions {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+/*
+ * Editing what a skill says.
+ *
+ * `.skill__body` -- the read-only `<pre>` this replaces -- is gone rather than
+ * left behind, because a rule nothing selects is the same drift as a comment
+ * nothing matches. Its monospace-and-sunken treatment is what made a SKILL.md
+ * legible, so the textarea keeps that and does not look like a comment box.
+ *
+ * The actions row pushes right, and the "unsaved changes" note sits at its left
+ * edge, so the thing that tells you there is something to save is adjacent to
+ * the button that saves it.
+ */
+.skill__edit {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.skill__edit .skill__rename-actions {
+  justify-content: flex-end;
+}
+
+.skill__edit .skill__rename-actions .hint {
+  margin: 0 auto 0 0;
+}
+
+.skill__body-edit {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  background: var(--surface-sunken);
+  /* Vertical only. A horizontally resizable field inside a scrolling list drags
+     the list's own layout around with it. */
+  resize: vertical;
+  min-height: 12rem;
+}
+
+/*
+ * The add box is the primary act on this screen, so it is a target rather than
+ * a form: the whole box accepts a drop, and the dashed edge only appears while
+ * something is over it. A permanent dashed border would read as "empty state"
+ * on a screen that is not empty.
+ */
+.skill-add {
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  padding: var(--s-3);
+  background: var(--surface-quiet);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.skill-add.is-dragging {
+  border-style: dashed;
+  border-color: var(--edge-focus);
+  background: var(--surface-sunken);
+}
+
+.skill-add__text {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.55;
+}
+
+.skill-add__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.skill-add__hint {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  max-width: 52ch;
+}
+
+.skill-add__warn {
+  margin: var(--s-3) 0 0;
+  padding-left: var(--s-4);
+  font-size: var(--t-sm);
+  color: var(--warn, var(--text-muted));
+}
+
+/* ---------------------------------------------------------------- */
+/* Channels: members, and the threads in one                         */
+/* ---------------------------------------------------------------- */
+
+.thr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * A thread as a row: what it is about, who is in it, when it last moved. Same
+ * grid discipline as the routine list, for the same reason -- a column of
+ * names of wildly different lengths otherwise turns the dates into a staircase.
+ */
+.thr {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) minmax(120px, 0.9fr) minmax(110px, auto);
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 48px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.thr__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: var(--w-medium);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thr__name:hover {
+  color: var(--accent-key);
+}
+
+.thr__glyph {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* The thread that is already open, so the list says where you came from. */
+.thr.is-open .thr__name {
+  color: var(--accent-key);
+}
+
+.thr__bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--hue, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thr__when {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+/* Phone: the bot and the time fold under the title rather than crushing it. */
+@media (max-width: 760px) {
+  .thr {
+    grid-template-columns: 1fr auto;
+  }
+
+  .thr__name {
+    grid-column: 1 / -1;
+  }
+}
+
+/* "This build is not code-signed — see why". The summary is the sentence;
+   the reason is one click away and never hidden behind an icon. */
+.unsigned summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.unsigned p {
+  margin: var(--s-2) 0 0;
+  max-width: var(--measure);
+}
+
+/* ------------------------------------------------------------------ */
+/* Triggers                                                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The secret, shown once.
+ *
+ * Boxed, because it is the one thing on this screen that cannot be recovered by
+ * coming back -- the visual weight is the warning. `--surface-sunken` rather than
+ * a border, per the house rule that a border is a last resort.
+ */
+.issued {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.issued input {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+
+/*
+ * What arrived.
+ *
+ * Reads as a log, not a table: one line each, the outcome first because that is
+ * what somebody is scanning for, and no column alignment to maintain against
+ * outcome strings that are whole phrases.
+ */
+.deliveries {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-1);
+}
+
+.deliveries__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.deliveries__what {
+  color: var(--text-muted);
+}
+
+/* The one outcome that is not a refusal. */
+.deliveries__what.is-ran {
+  color: var(--text);
+}
+
+.deliveries__meta {
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
+/*
+ * A value in the event read like an instruction.
+ *
+ * The same weight the injection badge carries elsewhere: worth noticing, not
+ * worth alarming about. The value was still checked for shape and capped before
+ * it went anywhere.
+ */
+.deliveries__flag {
+  font-size: var(--t-xs);
+  color: var(--warn);
+}
+
+/* ---------------------------------------------------------------- */
+/* Settings: a list of parts on the left, one part at a time        */
+/* ---------------------------------------------------------------- */
+
+.settings {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  gap: var(--s-10);
+  align-items: start;
+}
+
+.settings__nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings__tab {
+  display: flex;
+  align-items: center;
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-control);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.settings__tab:hover {
+  background: var(--surface-wash);
+  color: var(--text);
+}
+
+.settings__tab.is-on {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+/* The nav's pill is the tab's own shape and ground, not the segmented one. */
+.settings__nav[data-ind]::before {
+  border-radius: var(--r-control);
+  box-shadow: none;
+}
+
+.settings__nav[data-ind] > .settings__tab.is-on {
+  background: transparent;
+}
+
+.settings__tab:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 1px;
+}
+
+.settings__panel {
+  min-width: 0;
+  max-width: var(--measure);
+}
+
+.settings__head {
+  margin-bottom: var(--s-8);
+}
+
+.settings__title {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+
+.settings__blurb {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.settings__panel .sect > .label {
+  margin-bottom: var(--s-2);
+}
+
+/* Name / value pairs, read rather than edited. Two columns while they fit. */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  gap: var(--s-2) var(--s-6);
+  margin: 0;
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  font-size: var(--t-ui);
+}
+
+.facts dt {
+  color: var(--text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.facts dd.mono {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+
+/*
+ * People with access (Settings › Where it runs). One row each, name first,
+ * on the same quiet ground as the facts list below it so the two read as one
+ * page. Tokens are shown once, in mono, and wrap rather than scroll.
+ */
+.people {
+  list-style: none;
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  font-size: var(--t-ui);
+}
+
+.people__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  min-height: 36px;
+  padding: var(--s-2) 0;
+}
+
+.people__row + .people__row {
+  border-top: 1px solid var(--border);
+}
+
+.people__name {
+  min-width: 8rem;
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.people__you {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
+.people__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.people__remove {
+  margin-left: auto;
+}
+
+.people__row--confirming .confirm {
+  flex: 1;
+}
+
+.people__add {
+  margin-top: var(--s-3);
+}
+
+.people__check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0 var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.people__token {
+  margin: var(--s-3) 0;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+.people__token .hint--strong {
+  margin-top: 0;
+}
+
+/* The page's action row is spaced for the end of a section; inside the box and
+   under the list it only needs to sit below what it acts on. */
+.people__token .gate__actions {
+  margin: var(--s-3) 0 0;
+}
+
+.people + .gate__actions,
+.people + .hint + .gate__actions {
+  margin-top: var(--s-4);
+}
+
+.people__token-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+}
+
+.people__token-value {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* The window is too narrow for a side list: the parts become a row of pills. */
+@media (max-width: 1100px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-6);
+  }
+
+  .settings__nav {
+    position: relative;
+    flex-direction: row;
+    gap: var(--s-1);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .settings__tab {
+    flex: none;
+    height: var(--h-sm);
+    border-radius: var(--r-full);
+    background: var(--surface-wash);
+  }
+
+  .settings__nav[data-ind]::before {
+    border-radius: var(--r-full);
+  }
+}
+
+@media (max-width: 560px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .facts dd + dt {
+    margin-top: var(--s-3);
+  }
+}
+
+/* Settings › General › Your logo */
+.logo-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+/* A fixed box the logo is fitted into. It was a grid with `max-height: 100%`
+   on the image, and a grid item's percentage has no definite height to
+   resolve against: Chromium let a wide logo spill past the padding, and
+   WebKit (the macOS app) drew it at its full 900px over the Appearance
+   control. The image now fills the box and `object-fit` shrinks the picture
+   inside it, which every engine agrees on; the box clips whatever is left. */
+.logo-field__preview {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15rem;
+  max-width: 100%;
+  height: 5rem;
+  padding: var(--s-3);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  /* Paper, because that is where the logo will sit. */
+  background: var(--paper);
+}
+
+.logo-field__preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.logo-field__preview.is-empty {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.logo-field__actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+/* Settings › General › Conversations: the two export formats. */
+.export-label {
+  margin-top: var(--s-6);
+}
+
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* ---------------------------------------------------------------- */
+/* Skills: the library                                               */
+/* ---------------------------------------------------------------- */
+
+.skills__tabs {
+  margin-bottom: var(--s-6);
+}
+
+/*
+ * The one place skills are cards rather than rows. A shelf is browsed, not
+ * scanned for a name, and a grid lets a category be seen at a glance; the
+ * card itself is the add box's surface and a hairline, nothing new.
+ */
+.skill-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--s-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+  box-shadow: inset 0 0 0 1px var(--border-quiet);
+}
+
+.skill-card__title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.skill-card__desc {
+  flex: 1;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.skill-card__add {
+  align-self: flex-start;
+  margin-top: var(--s-2);
+}
+
+.skills__lede {
+  margin: 0 0 var(--s-6);
+}
+
+/* A row of category buttons above a long library: connectors, skills. */
+.shelfbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-4);
+}
+.shelfbar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+.shelfbar__btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.shelfbar__btn.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.shelfbar__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+/* Connector shelves: the Browse list, by category. */
+.cat-shelf + .cat-shelf {
+  margin-top: 18px;
+}
+.cat-shelf__title {
+  margin: 0 0 8px;
+}
+
+/* The sign-in gate's mark: Lob over the heading, the one thing on the
+   screen besides the button. */
+.gate__lob {
+  margin-bottom: var(--s-5);
+}
+
+/* Settings › Engine › Web search: one own-key search provider. */
+.searchkey {
+  margin-bottom: var(--s-4);
+}
+
+.searchkey__actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+/* The create screen's "What it works on": one row per connector the job names. */
+.reach {
+  list-style: none;
+  margin: 0 0 var(--s-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.reach__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  min-height: var(--h-md);
+  padding: 0 var(--s-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.reach__name {
+  font-size: var(--t-ui);
+}
+
+/* "What it always asks you first": short lines, no bullets to read past. */
+.asks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+/* ---------------------------------------------------------------- */
+/* Start from a team (NewChannel, agent channels step 9)             */
+/* ---------------------------------------------------------------- */
+
+/* The job card, with the team's agents under its line. */
+.teams {
+  margin-bottom: var(--s-3);
+}
+
+.team-card.is-making {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.team-card:disabled:not(.is-making) {
+  opacity: 0.6;
+}
+
+.team-card__agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+}
+
+.team-card__agent {
+  padding: 1px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.teams__or {
+  margin-top: var(--s-6);
+}
+
+/* "Set up a whole team" under the jobs: a card, quieter than they are. */
+.jobs__team {
+  width: 100%;
+  margin: calc(-1 * var(--s-3)) 0 var(--s-6);
+}
+
+.jobs__team .job__ask {
+  font-size: var(--t-ui);
+}
+
+/* The lead's chip, first, at full ink. */
+.team-card__agent.is-lead {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* ---- An answered card folds away (UX 6) ---------------------------- */
+
+/*
+ * The card (and an agent's group, once its last card is answered) folds from
+ * its height to nothing; ApprovalInbox pins the starting height in pixels so
+ * the transition has two lengths to run between. The margins live inside, so
+ * nothing is left behind to jump when the card finally leaves the list.
+ */
+/* Scrolled to from the command bar: a little air above the card's top edge. */
+.inbox-fold {
+  scroll-margin-top: var(--s-6);
+}
+
+.inbox-fold.is-leaving {
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    height var(--dur-leave) var(--ease-exit),
+    opacity var(--dur-leave) var(--ease-exit);
+}
+
+.inbox-fold__inner {
+  display: flow-root;
+}
+
+.inbox-group.inbox-fold {
+  margin-bottom: 0;
+}
+
+.inbox-group.inbox-fold > .inbox-fold__inner {
+  padding-bottom: var(--s-6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-fold.is-leaving {
+    transition: none;
+  }
+}
+
+/* ---- Approvals, the approved design (2026-12-15) ------------------- */
+
+/* "Waiting for you · 3", "Receipts": small medium labels over each list. */
+.inbox__label {
+  margin: 0 0 var(--s-5);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.inbox__label--gap {
+  margin-top: var(--s-8);
+  margin-bottom: var(--s-4);
+}
+
+/* The margin is inside the fold, so a card leaving takes its gap with it. */
+.inbox-fold__inner > .inbox-card,
+.inbox-fold__inner > .sfc-list--inbox,
+.page__body--inbox > .job {
+  margin-bottom: var(--s-5);
+}
+
+.inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  scroll-margin-top: var(--s-6);
+}
+
+.inbox-card.is-selected:focus-within {
+  border-color: var(--edge-on);
+}
+
+.inbox-card:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+.inbox-card__who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.inbox-card__name {
+  flex: none;
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.inbox-card__meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.inbox-card__what {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.inbox-card__detail {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.inbox-card .apr__warn,
+.inbox-card .apr__notice {
+  margin: 0;
+}
+
+.inbox-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.inbox-card__no {
+  background: transparent;
+}
+
+/* The page's receipts: one row each, opening the receipt. */
+.inbox-receipts__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inbox-receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  width: 100%;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--t-ui);
+  text-align: left;
+}
+
+.inbox-receipt:hover .inbox-receipt__title,
+.inbox-receipt:focus-visible .inbox-receipt__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inbox-receipt__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--w-medium);
+}
+
+.inbox-receipt__who {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  width: 170px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.inbox-receipt__on {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inbox-receipt__who .rt-mark {
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+}
+
+.inbox-receipt__said {
+  flex: none;
+  width: 170px;
+  color: var(--text-faint);
+}
+
+.inbox-receipt__cost {
+  flex: none;
+  width: 100px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .inbox-receipt {
+    flex-wrap: wrap;
+    gap: var(--s-1) var(--s-3);
+  }
+
+  .inbox-receipt__title {
+    flex-basis: 100%;
+  }
+
+  .inbox-receipt__who,
+  .inbox-receipt__said,
+  .inbox-receipt__cost {
+    width: auto;
+  }
+}

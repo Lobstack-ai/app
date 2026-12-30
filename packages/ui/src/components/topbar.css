@@ -1,0 +1,343 @@
+/*
+ * The top bar.
+ *
+ * Pattern: ReUI c-sidebar-1's inset header (https://reui.io/r/c-sidebar-1.json)
+ * -- trigger, breadcrumb, actions -- in this app's own furniture: the 52px
+ * header height the rail head already uses, the chip height the thread bar
+ * already used, and no rule under it. The rail head and this bar share a
+ * bottom edge, so the two columns read as one band across the window.
+ */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  height: var(--header-h);
+  min-width: 0;
+  padding: 0 var(--s-4) 0 var(--s-3);
+  background: var(--bg);
+}
+
+.topbar__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.topbar__icon:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Breadcrumb                                                        */
+/* ---------------------------------------------------------------- */
+
+/* Pattern: ReUI c-breadcrumb-1 (https://reui.io/r/c-breadcrumb-1.json). */
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  /* The trail gives way before the actions do. Without a clip, an item that
+     has reached its min-width keeps going and slides UNDER the action chips:
+     at 1152px a thread's title ran behind "Repository". */
+  overflow: hidden;
+  /* Room inside the clip for a link's focus ring, given back as margin. */
+  padding: 4px;
+  margin: -4px;
+}
+
+.crumbs__list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crumbs__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-width: 0;
+}
+
+/* The trail gives way from the end: the page you are on truncates, and the
+   bot -- the identity, which the thread bar never let shrink -- keeps its name
+   up to the width the old chip had. */
+/*
+ * Who you are talking to and what about are the two names that matter (UX
+ * sweep A-28: "Rep…", "Bump Fas…"). The trail before them -- the workspace,
+ * already named at the top of the sidebar, and the section -- gives way
+ * first: its shrink weight is a thousand times theirs, so it is down to a
+ * few letters before the agent or the title lose one.
+ */
+.crumbs__item:not(.is-last):not(.is-bot) {
+  flex: 0 1000 auto;
+  min-width: 2.5rem;
+}
+
+.crumbs__item:not(.is-last):not(.is-bot) .crumbs__link,
+.crumbs__item:not(.is-last):not(.is-bot) .crumbs__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Narrower than that, with an agent in the trail, the leading crumbs go
+   altogether (the sidebar names both) and the agent's crumb leads. */
+@media (max-width: 1279px) {
+  .crumbs__list:has(.is-bot) .crumbs__item:not(.is-bot):not(.is-last) {
+    display: none;
+  }
+
+  .crumbs__list:has(.is-bot) .crumbs__item.is-bot .crumbs__sep {
+    display: none;
+  }
+}
+
+.crumbs__item.is-last {
+  flex: 0 1 auto;
+  /* Enough of a title to recognise, however many chips the bar carries. */
+  min-width: 6rem;
+}
+
+.crumbs__item.is-bot {
+  flex: 0 1 auto;
+  max-width: 14rem;
+  /* The avatar and a few letters: the bot gives way after the title does. */
+  min-width: 5rem;
+}
+
+.crumbs__sep {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-faint);
+  opacity: 0.7;
+}
+
+.crumbs__link,
+.crumbs__text,
+.crumbs__page {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  font-size: var(--t-ui);
+  font-weight: var(--w-normal);
+  white-space: nowrap;
+}
+
+.crumbs__link {
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.crumbs__link:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.crumbs__page {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* The bot is who you are talking to: the thread bar drew it at full ink as its
+   one identity chip, and the crumb keeps that. */
+.crumbs__item.is-bot .crumbs__link {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* The agent's crumb is two buttons: its mark opens the profile, its name renames it (UX 7). */
+.crumbs__bot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.crumbs__sigil {
+  padding: 0 var(--s-1);
+}
+
+.crumbs__rename {
+  min-width: 0;
+  padding-left: var(--s-1);
+  cursor: text;
+}
+
+.crumbs__edit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.crumbs__input {
+  height: 28px;
+  min-width: 0;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.crumbs__input:focus {
+  outline: none;
+}
+
+.crumbs__input.is-bad {
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.crumbs__err {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  left: 0;
+  z-index: 5;
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+.crumbs__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- */
+/* Actions, and the palette key                                      */
+/* ---------------------------------------------------------------- */
+
+.topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  min-width: 0;
+}
+
+.topbar__actions:empty {
+  display: none;
+}
+
+.topbar__search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  height: 28px;
+  padding: 0 var(--s-1) 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.topbar__search:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* A shortcut beside a tooltip's words. */
+.tip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/*
+ * A middle-width window: the thread's two save chips give up their words
+ * before the title does -- the same trade the phone makes, one band earlier.
+ * 1280, not 1100: at 1152 the words still showed and the title had nowhere
+ * left to go.
+ * Their names stay in `title` and in the button.
+ */
+@media (max-width: 1280px) {
+  .topbar .thread-head__chip--save .thread-head__chip-name {
+    display: none;
+  }
+}
+
+/*
+ * Terminal and Canvas give up their words where Conversations and the
+ * repository chip do (conversations.css): at 1360px, and beside a canvas
+ * (canvas.css). Here rather than there because these two are on every view,
+ * not only a thread's.
+ */
+@media (max-width: 1360px) {
+  .topbar .thread-head__chip--terminal .thread-head__chip-name,
+  .topbar .thread-head__chip--canvas .thread-head__chip-name {
+    display: none;
+  }
+}
+
+/*
+ * In a conversation the bar already carries five chips of its own, and two
+ * more words cost the title about 140px: at 1440 "Bump Fastify to 5 in
+ * api-gateway" was down to its first letter (measured, 2026-10-03). There the
+ * two app-wide chips give up their words first, below 1680px, so the
+ * conversation's own controls and its title keep the room they had.
+ */
+@media (max-width: 1680px) {
+  .topbar:has(.topbar__actions .thread-head__chip) .thread-head__chip--terminal .thread-head__chip-name,
+  .topbar:has(.topbar__actions .thread-head__chip) .thread-head__chip--canvas .thread-head__chip-name {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone                                                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The phone bar above this already names the page and opens the rail, and
+ * there is no keyboard. So the trail drops to the one parent worth a tap -- the
+ * bot, or the channel -- and the bar keeps the page's actions. With neither,
+ * it is not drawn at all.
+ */
+@media (max-width: 760px) {
+  .topbar {
+    height: 44px;
+    padding: 0 var(--s-4);
+  }
+
+  .topbar__rail,
+  .topbar__search,
+  .crumbs__item:not(.is-kept),
+  .crumbs__item.is-kept .crumbs__sep {
+    display: none;
+  }
+
+  .topbar--phone-empty {
+    display: none;
+  }
+}

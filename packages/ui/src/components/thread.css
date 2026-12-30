@@ -1,0 +1,1369 @@
+/*
+ * The centre pane: the conversation, and the space it needs.
+ *
+ * Everything here is sized around one number -- the measure. A paragraph never
+ * runs the full width of a wide monitor, turns are separated by real air rather
+ * than by rules, and the only object that lifts off the page is the pending
+ * approval, because it is the only one asking for a decision.
+ */
+
+/*
+ * The thread's bar is the shared TopBar now (topbar.css): the bot, the channel
+ * and the title are its breadcrumb, and the chips below sit in its actions.
+ */
+
+/*
+ * ONE CHIP.
+ *
+ * This bar had five controls at five different heights -- 30px bot, ~21px
+ * channel, ~21px repo and two 32px buttons -- in three type sizes, three
+ * resting colours and three button idioms (a raw class, a chip class, and
+ * `.btn .btn--quiet` with a local class on top). The channel had no glyph
+ * beside a repo chip styled identically that did. On a phone the two save
+ * buttons grew to 40px inside a 44px bar.
+ *
+ * They are all the same kind of thing: a small control naming something you
+ * can open. So they are one class, at one height, and the differences that
+ * remain are the ones that carry meaning -- the bot is the identity, so it is
+ * the only one at full ink.
+ */
+.thread-head__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.thread-head__chip:hover {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/*
+ * The name inside a chip. Chips shrink before the title does, and a chip that
+ * shrinks has to truncate rather than wrap -- a two-line chip in a 28px bar
+ * is a broken bar.
+ */
+.thread-head__chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The bot is who you are talking to, so it is the one thing here at full
+ * contrast. The -s-2 margin that used to fake optical alignment is gone: the
+ * sigil is 18px in a 28px chip with s-2 padding, which lines the glyph up with
+ * the message avatars below without a negative margin doing it by hand.
+ */
+.thread-head__chip--bot {
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  max-width: 14rem;
+}
+
+/* The repo chip is the only one that toggles something, so it is the only one
+   with a held-open state. */
+.thread-head__chip--repo {
+  max-width: 16rem;
+}
+
+.thread-head__chip--repo.is-open,
+.thread-head__chip.is-on {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+/* A chip that is on still answers the pointer: it is a toggle, and the next
+   click turns it off (2026-11-20). One step darker, as Settings does. */
+.thread-head__chip--repo.is-open:hover,
+.thread-head__chip.is-on:hover {
+  background: color-mix(in oklab, var(--surface-active), var(--text) 9%);
+}
+
+/* The two save controls are chips too. They were `.btn .btn--quiet` with a
+   local class re-normalising the weight the button had just set -- two rules
+   arguing, to arrive at what the chip does once. */
+
+.save-routine {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.save-routine .field {
+  width: 220px;
+  height: 32px;
+  padding: 0 var(--s-3);
+}
+
+.thread-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Keeps the column's centre fixed whether or not a scrollbar is present, so
+     it never drifts a few pixels away from the header and the composer. */
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+  /* Enough clearance that the last thing in the thread -- usually the approval
+     card, which is the tallest -- always scrolls clear of the composer. */
+  padding: var(--s-6) var(--s-6) var(--s-16);
+}
+
+.thread-list {
+  max-width: var(--measure);
+  margin: 0 auto;
+}
+
+/* Turns breathe. This is where the space in the product goes. */
+.thread-block + .thread-block {
+  margin-top: var(--s-8);
+}
+
+/* ---------------------------------------------------------------- */
+/* Turns                                                             */
+/* ---------------------------------------------------------------- */
+
+.msg {
+  display: block;
+  max-width: var(--measure);
+}
+
+/*
+ * Wraps, because a chip must never cost a name.
+ *
+ * There are two chips here now -- `via Ana` on a handoff and `asked Ben` on an
+ * ask -- and at phone width the row ran out of space and broke the AUTHOR
+ * instead, turning "Repo Watcher" into "Repo / Watcher" beside an intact chip.
+ * The name is the more important of the two, so it stays on one line and the
+ * chip takes the second.
+ */
+.msg__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 24px;
+  margin-bottom: var(--s-2);
+}
+
+.msg__author {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.msg--human .msg__author {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+/* Present when you look for it, invisible when you are not. */
+.msg__time {
+  margin-left: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__time,
+.msg:focus-within .msg__time {
+  opacity: 1;
+}
+
+/*
+ * The human turn: a barely-lifted ground and no avatar. Not a bubble -- no
+ * border, no shadow, same left edge as everything else -- and sized to what was
+ * actually said. Six words stretched across the full measure reads as an empty
+ * input field rather than as something a person typed.
+ */
+.msg--human .msg__body {
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-quiet);
+}
+
+.msg--system {
+  padding: var(--s-1) 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.msg__thinking {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+  animation: dot var(--loop-dots) ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: calc(var(--loop-dots) / 8);
+}
+
+.dots i:nth-child(3) {
+  animation-delay: calc(var(--loop-dots) / 4);
+}
+
+@keyframes dot {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Rendered markdown -- the largest, highest-contrast text here      */
+/* ---------------------------------------------------------------- */
+
+.prose {
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p {
+  margin: 0 0 var(--s-4);
+}
+
+/*
+ * A heading scale you can see. It was flat -- h2 through h6 all 15px, the
+ * same as the body -- so a bot's structured answer read as a wall of bold
+ * sentences. Steps now, smaller than a document's (see `.doc`) because a
+ * reply sits in a conversation, not on a page of its own.
+ */
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin: var(--s-6) 0 var(--s-2);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.012em;
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.prose h1 {
+  font-size: var(--t-h1);
+  letter-spacing: -0.02em;
+}
+
+.prose h2 {
+  font-size: var(--t-h2);
+  letter-spacing: -0.016em;
+}
+
+.prose h3 {
+  font-size: var(--t-h3);
+}
+
+.prose h4,
+.prose h5,
+.prose h6 {
+  font-size: var(--t-body);
+  color: var(--text-muted);
+}
+
+.prose li > ul,
+.prose li > ol {
+  margin: var(--s-1) 0 0;
+}
+
+.prose li > p {
+  margin: var(--s-2) 0 0;
+}
+
+.prose :is(th, td).al-left {
+  text-align: left;
+}
+
+.prose :is(th, td).al-center {
+  text-align: center;
+}
+
+.prose :is(th, td).al-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Task items: a box, ticked or not, instead of `[x]`. */
+.prose ul.tasks {
+  list-style: none;
+  padding-left: 0;
+}
+
+.prose li.task {
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+}
+
+.prose .task__box {
+  position: relative;
+  top: 2px;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.prose li.task.is-done .task__box {
+  background: var(--accent-key);
+  box-shadow: none;
+}
+
+.prose li.task.is-done .task__text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-faint);
+}
+
+.prose .md-image a::before {
+  content: '▣ ';
+  color: var(--text-faint);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 var(--s-4);
+  padding-left: 1.35em;
+}
+
+.prose li {
+  margin-bottom: var(--s-1);
+}
+
+.prose li::marker {
+  color: var(--text-faint);
+}
+
+/* Mono earns its place here: this is code. */
+.prose code {
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  overflow-x: auto;
+  font-size: var(--t-sm);
+  line-height: 1.6;
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.prose strong {
+  font-weight: var(--w-semi);
+}
+
+.prose a {
+  color: var(--accent-key);
+}
+
+.prose blockquote {
+  margin: 0 0 var(--s-4);
+  padding-left: var(--s-4);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.prose hr {
+  margin: var(--s-5) 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.prose table {
+  margin: 0 0 var(--s-4);
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+
+.prose th,
+.prose td {
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose thead th {
+  background: var(--surface-quiet);
+  font-weight: var(--w-semi);
+}
+
+.prose del {
+  color: var(--text-faint);
+}
+
+/*
+ * A code block is a card, not a paragraph: it gets a header naming the
+ * language and offering the one thing a reader of code actually wants to do
+ * with it, which is take a copy -- not read it inline, not run it. `<pre>` and
+ * its bar share a border so the block reads as one object with a lid.
+ */
+.code-block {
+  margin: 0 0 var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.code-block__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  background: var(--surface-quiet);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-block__lang {
+  font-size: var(--t-xs);
+  font-family: var(--font-mono);
+  color: var(--text-faint);
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.code-block__copy {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.code-block__copy:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.code-block__copy.is-copied {
+  color: var(--accent-key);
+}
+
+.code-block pre {
+  margin: 0;
+  border-radius: 0;
+}
+
+/* Syntax colouring inside a fenced block. Muted on purpose: this sits inside a
+   chat transcript, not an editor, and a rainbow of saturated tokens would
+   outshout the sentence the code is illustrating. */
+.tok-keyword {
+  color: var(--syn-keyword);
+}
+
+.tok-string {
+  color: var(--syn-string);
+}
+
+.tok-comment {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.tok-number {
+  color: var(--syn-number);
+}
+
+/* A shared code block for panes outside prose. */
+.code {
+  margin: 0;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------- */
+/* Phone                                                             */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  /*
+   * The two save chips go icon-only. Only those two -- the name inside the
+   * bot chip is the one piece of text in this bar that has to survive at
+   * phone width, which is why this targets the modifier and not the shared
+   * `__chip-name`.
+   *
+   * They are also no longer `.btn`, which on a phone grew to 40px inside a
+   * 44px bar under the touch rule in base.css. Two controls taking 40 of 44
+   * available pixels was the whole visual problem at this width.
+   */
+  .thread-head__chip--save .thread-head__chip-name {
+    display: none;
+  }
+
+  .thread-head__chip {
+    height: 32px;
+  }
+
+  .thread-scroll {
+    padding: var(--s-4) var(--s-4) var(--s-12);
+    padding-bottom: calc(var(--s-12) + env(safe-area-inset-bottom));
+  }
+
+  /* No hover on a phone, so the timestamp simply stays. */
+  .msg__time {
+    opacity: 1;
+  }
+
+  .save-routine .field {
+    width: 140px;
+  }
+}
+
+/*
+ * A refused dispatch. Quieter than a bot's turn, louder than a system line.
+ *
+ * It is not a failure and must not read as one: the workspace did exactly what
+ * it was built to do. It is also not nothing, because somebody is waiting for
+ * an answer that is not coming. So it keeps the thread's left edge and the
+ * bot's own mark, and takes a muted ground and a rule rather than a colour.
+ */
+.msg--refused {
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--border);
+  background: var(--surface-quiet);
+  border-radius: var(--r-md);
+}
+
+.msg--refused .msg__author {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.msg--refused__why {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* Attachments on a message                                          */
+/* ---------------------------------------------------------------- */
+
+.msg__attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+
+/*
+ * One row per kind, and `flex-start` on both axes.
+ *
+ * The cross-axis default is `stretch`, which grew the file chip to the height
+ * of the tallest thing beside it: a 260px screenshot next to a CSV turned the
+ * chip into a 260px box with its name floating in the middle of it.
+ */
+.msg__att-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: 100%;
+}
+
+/*
+ * Capped, not scaled to fit.
+ *
+ * A screenshot is usually wider than the measure and a tall phone screenshot
+ * is the awkward case: constraining only the width makes it take over the
+ * thread, so both dimensions are bounded and the aspect ratio is kept.
+ */
+.msg-att-image img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-quiet);
+}
+
+/*
+ * While the bytes are in flight, and when they never arrive.
+ *
+ * A held space rather than a spinner: these load from localhost in a few
+ * milliseconds, and a spinner that flashes for one frame reads as a glitch.
+ * The failed state is a chip, not a torn-page glyph, because it has to say
+ * which file it was.
+ */
+.msg-att-image.is-loading {
+  display: block;
+  width: 160px;
+  height: 104px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-quiet);
+}
+
+.msg-att-image.is-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.msg-att-file {
+  display: inline-flex;  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-quiet);
+  font-size: var(--t-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.msg-att-file:hover {
+  background: var(--surface-hover);
+}
+
+.msg-att-file__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-att-file__size {
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* The offer to save a thread as a skill                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Sits at the foot of the thread, and is the one thing in the list that is
+ * not something anybody said.
+ *
+ * So it does not borrow the message column's shape: it is inset, washed with
+ * the accent at the lowest strength the palette has, and separated by the
+ * same space that divides two turns. A person scanning back through the
+ * conversation should be able to tell it is the app talking without reading
+ * it first.
+ */
+.skill-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-top: var(--s-8);
+  padding: var(--s-4);
+  max-width: var(--measure);
+  border: 1px solid var(--edge-on);
+  border-radius: var(--r-lg);
+  background: var(--accent-wash);
+}
+
+.skill-hint__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-full);
+  background: var(--accent-quiet);
+  color: var(--text);
+}
+
+.skill-hint__say {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.skill-hint__lede {
+  margin: 0;
+  display: block;
+  font-size: var(--t-ui);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.skill-hint__blurb {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.skill-hint__acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* Naming needs the width, so the buttons drop below the field rather than
+   squeezing it to nothing. */
+.skill-hint.is-naming {
+  flex-wrap: wrap;
+}
+
+.skill-hint.is-naming .skill-hint__say {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.skill-hint.is-naming .skill-hint__acts {
+  order: 2;
+  margin-left: auto;
+}
+
+.skill-hint.is-naming .field {
+  width: 100%;
+  margin-top: var(--s-2);
+}
+
+/* At phone width the two buttons belong under the words, full width apart,
+   rather than wrapped into a column beside them. */
+@media (max-width: 560px) {
+  .skill-hint {
+    flex-wrap: wrap;
+  }
+
+  .skill-hint__acts {
+    margin-left: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Artifacts: what a bot put in the thread                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Below the message, not above it.
+ *
+ * An attachment is context FOR a message and sits above it; an artifact is
+ * the message's output and sits under it, the way a signature sits under a
+ * letter. Wider and taller than an attachment chip on purpose -- this is the
+ * thing the run was FOR, and a report a bot spent four minutes on should not
+ * look like a paperclip.
+ */
+.msg__artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.msg-art {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.msg-art:hover {
+  background: var(--surface-active);
+}
+
+.msg-art:active {
+  transform: var(--press-card);
+}
+
+.msg-art__glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.msg-art__text {
+  display: grid;
+  min-width: 0;
+}
+
+.msg-art__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+/* One line. A title that wraps turns a chip into a paragraph. */
+.msg-art__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.msg-art__size {
+  flex: none;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+/* Keep a structured reply as a document. Quiet until the reply is hovered or focused. */
+.msg__keep {
+  display: flex;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* A team's conversation reads as a group chat: Word and PDF wait for the
+   reply to be pointed at, like the thumbs and Mark as Decision. */
+.msg--team .msg__keep {
+  opacity: 0;
+}
+
+.msg:hover .msg__keep,
+.msg__keep:focus-within {
+  opacity: 1;
+}
+
+.msg__keep-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-wash);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.msg__keep-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__keep-btn:disabled {
+  opacity: 0.6;
+}
+
+@media (hover: none) {
+  .msg__keep,
+  .msg--team .msg__keep {
+    opacity: 1;
+  }
+}
+
+/* ── Decisions and focus (E2) ── */
+
+/* Like the time: there when you look for it. */
+.msg__mark {
+  margin-left: auto;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__mark,
+.msg__mark:focus-visible {
+  opacity: 1;
+}
+
+.msg__mark:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Ink, like every other emphasis here: a decision is marked, not coloured. */
+.msg__decision {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.msg.is-focus {
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 var(--s-2) var(--surface-active);
+  background: var(--surface-active);
+  transition: box-shadow var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+/*
+ * The intent chip (RouteChip.tsx): a chip that is also the way to change it.
+ * Quiet on a plain chat, there on hover like Mark as Decision.
+ */
+.msg__route {
+  display: inline-flex;
+}
+
+.msg__route.is-quiet {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__route.is-quiet,
+.msg__route.is-quiet:focus-within {
+  opacity: 1;
+}
+
+.msg__route-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.msg__route-btn:hover,
+.msg__route-btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__route.is-quiet .msg__route-btn {
+  border-color: transparent;
+  color: var(--text-faint);
+}
+
+/*
+ * Who the channel picked to answer (PickLine.tsx): one quiet line under the
+ * person's message. Faint text, the name in ink, Switch as a plain text button.
+ */
+.msg__pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--s-1) 0 0;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  line-height: 1.4;
+}
+
+.msg__pick-who b {
+  color: var(--text-muted);
+  font-weight: var(--w-semi);
+}
+
+.msg__pick-switch {
+  padding: 0;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.msg__pick-switch:hover,
+.msg__pick-switch[aria-expanded='true'] {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* Thumbs on a bot's reply (E7): there on hover, and stay once given. */
+.msg__thumbs {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.msg:hover .msg__thumbs,
+.msg__thumbs:focus-within,
+.msg__thumbs.is-given {
+  opacity: 1;
+}
+
+.msg__thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.msg__thumb:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg__thumb[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-active);
+}
+
+.msg__thumbs + .msg__mark {
+  margin-left: 0;
+}
+
+/* ---------------------------------------------------------------- */
+/* "New reply" (UX 3)                                                */
+/* ---------------------------------------------------------------- */
+
+/*
+ * A reply arrived below while the reader was further up. Sticky inside the
+ * scroller and zero-height, so it floats over the foot of the list without
+ * adding to its height (which would itself move the list).
+ */
+.thread-older {
+  display: block;
+  margin: 0 auto;
+}
+.thread-newpill {
+  position: sticky;
+  bottom: var(--s-3);
+  height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.thread-newpill__btn {
+  transform: translateY(-100%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 30px;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  animation: newpill-in var(--dur) var(--ease);
+}
+
+.thread-newpill__btn:hover,
+.thread-newpill__btn:focus-visible {
+  background: var(--surface-hover);
+}
+
+@keyframes newpill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-newpill__btn {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* The conversation design (approved 2026-12-15, "make it feel like  */
+/* Claude"): one centred column, the person's words in a bubble on   */
+/* the right, the agent's as plain prose under its Lob and name.     */
+/* ---------------------------------------------------------------- */
+
+.thread-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.thread-block + .thread-block {
+  margin-top: 28px;
+}
+
+/* The person: a bubble on the right, sized to what was said, no name. */
+.msg--human {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: none;
+}
+
+.msg--human .msg__author {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* What used to be the name row (the time, a decision, how it was routed): under the bubble, on hover, taking no room. */
+.msg--human .msg__head {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  min-height: 0;
+  margin: 2px 0 0;
+  flex-wrap: nowrap;
+}
+
+.msg--human .msg__time {
+  margin-left: 0;
+}
+
+.msg--human .msg__body {
+  max-width: min(520px, 80%);
+  padding: 12px 16px;
+  border-radius: var(--r-xl);
+  background: var(--surface-raised);
+  line-height: 1.55;
+}
+
+.msg--human .msg__body .prose {
+  line-height: 1.55;
+}
+
+.msg--human .msg__attachments,
+.msg--human .msg__pick,
+.msg--human .relay {
+  align-self: flex-end;
+}
+
+/* The agent: its Lob and its name, then what it did, folded, then what it says. */
+.msg--bot .msg__head {
+  gap: 10px;
+  min-height: 28px;
+  margin-bottom: 14px;
+}
+
+.msg--bot .msg__author {
+  font-size: var(--t-ui);
+}
+
+.msg--bot .prose {
+  line-height: 1.7;
+}
+
+.msg--bot .prose p {
+  margin-bottom: 12px;
+}
+
+/* A file the agent made: a card with what it is and Open. */
+.msg__artifacts {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: 14px;
+}
+
+.msg-artcard {
+  max-width: 420px;
+}
+
+.msg-art {
+  gap: 14px;
+  width: 420px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.msg-art:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.msg-art__glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.msg-art__text {
+  flex: 1;
+}
+
+.msg-art__name {
+  font-size: var(--t-ui);
+}
+
+.msg-art__title {
+  font-size: var(--t-sm);
+}
+
+.msg-art__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.msg-art:hover .msg-art__open {
+  background: var(--surface-hover);
+}
+
+/* A new conversation: the greeting, the box, things to ask, in the middle of the pane. */
+.thread-pane--new {
+  justify-content: center;
+  padding-bottom: 80px;
+}
+
+.thread-pane--new .thread-scroll {
+  flex: none;
+  overflow: visible;
+  padding-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  /* The phone keeps the time out of the conversation's way, as the Phone board does; a team's agents keep theirs. */
+  .msg--human .msg__time,
+  .msg:not(.msg--team) .msg__time {
+    display: none;
+  }
+
+  .msg--human .msg__body {
+    max-width: 80%;
+    padding: 10px 14px;
+  }
+
+  .thread-block + .thread-block {
+    margin-top: 22px;
+  }
+
+  /* On a phone the bar names the agent; the reply starts with what it did (the Phone board). */
+  .msg--bot:not(.msg--team) .msg__head .sigil,
+  .msg--bot:not(.msg--team) .msg__head .msg__author {
+    display: none;
+  }
+
+  .msg--bot:not(.msg--team) .msg__head {
+    min-height: 0;
+    margin-bottom: 0;
+  }
+
+  .msg-art {
+    width: 100%;
+    padding: 12px 14px;
+  }
+
+  .msg-artcard {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .msg-art__open {
+    display: none;
+  }
+
+  .thread-pane--new {
+    padding-bottom: var(--s-6);
+  }
+}

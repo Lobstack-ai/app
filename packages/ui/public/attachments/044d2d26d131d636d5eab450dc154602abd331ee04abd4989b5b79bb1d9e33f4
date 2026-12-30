@@ -1,0 +1,7 @@
+flowchart LR
+  A[Bot opens PR] --> B{Tests pass?}
+  B -- yes --> C[Review by a person]
+  B -- no --> D[Bot fixes and pushes]
+  D --> B
+  C --> E[(Merge to main)]
+  E --> F[Release notes drafted]

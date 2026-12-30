@@ -1,0 +1,29 @@
+package "money@1.1.0"
+// Sums that add up to the cent.
+
+// A share of an amount, in whole percent, to the cent.
+fn percent(of: Money, p: Int) -> Money { of * p / 100 }
+
+// An amount split between people so that it adds up: the first ones get the odd cents.
+fn split_even(total: Money, people: Int) -> List[Money] {
+  var out: List[Money] = []
+  if people < 1 { return out }
+  let each = total / people
+  var left = total - each * people
+  for i in 0..people {
+    if left > $0 {
+      out.push(each + $0.01)
+      left -= $0.01
+    } else {
+      out.push(each)
+    }
+  }
+  out
+}
+
+test "a split adds up" {
+  let s = split_even($10, 3)
+  expect s.sum() == $10
+  expect s[0] == $3.34
+  expect percent($250, 15) == $37.50
+}

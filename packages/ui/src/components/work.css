@@ -1,0 +1,188 @@
+/*
+ * "Who does the work" (WhoDoesTheWork.tsx): the runtime chip beside Send,
+ * its menu, and an agent's Lob wearing the mark of what it runs on.
+ */
+
+/* ---------------------------------------------------------------- */
+/* An agent on a runtime                                             */
+/* ---------------------------------------------------------------- */
+
+.agent-on {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.agent-on__badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  display: flex;
+}
+
+.agent-on__badge .rt-mark {
+  border-radius: var(--r-sm);
+  background: var(--border);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* ---------------------------------------------------------------- */
+/* The chip                                                          */
+/* ---------------------------------------------------------------- */
+
+.work {
+  position: relative;
+  flex: none;
+  align-self: flex-end;
+}
+
+.work__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--s-2) 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.work__chip:hover,
+.work__chip.is-open {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.work__chip .rt-mark {
+  background: transparent;
+}
+
+.work__chip svg:last-child {
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- */
+/* The menu                                                          */
+/* ---------------------------------------------------------------- */
+
+.work__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--s-3));
+  z-index: 40;
+  width: 460px;
+  max-width: calc(100vw - var(--s-8));
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  animation: work-in var(--dur) var(--ease);
+}
+
+.work__menu[data-state='closed'] {
+  animation: work-out var(--dur-fast) var(--ease-exit) forwards;
+  pointer-events: none;
+}
+
+@keyframes work-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes work-out {
+  to {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+.work__title {
+  margin: 0;
+  padding: var(--s-2) var(--s-3) 6px;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.work__sub {
+  margin: 0;
+  padding: 0 var(--s-3) var(--s-2);
+  font-size: var(--t-meta);
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.work__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  padding: 10px var(--s-3);
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.work__row:hover,
+.work__row:focus-visible,
+.work__row.is-on {
+  background: var(--surface-raised);
+}
+
+.work__row .rt-mark {
+  background: var(--surface-raised);
+}
+
+.work__row.is-on .rt-mark,
+.work__row:hover .rt-mark {
+  background: var(--border);
+}
+
+.work__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.work__row-name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.work__line {
+  font-size: var(--t-meta);
+  color: var(--text-faint);
+}
+
+.work__tick {
+  display: flex;
+  color: var(--text);
+}
+
+.work__more {
+  display: block;
+  margin-top: 6px;
+  padding: 10px var(--s-3) 6px;
+  border-top: 1px solid var(--border-quiet);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  text-align: left;
+}
+
+.work__more:hover,
+.work__more:focus-visible {
+  color: var(--text);
+}

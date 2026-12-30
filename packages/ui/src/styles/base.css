@@ -1,0 +1,886 @@
+@import './tokens.css';
+/* The skins: token overrides and signature parts under [data-skin] (skins/registry.ts). */
+@import '../skins/skins.css';
+
+/*
+ * The primitives every screen builds from.
+ *
+ * One sans face carries the interface. Mono is reserved for content that is
+ * genuinely code -- a diff, a shell command, a fenced block, an inline span, a
+ * cron expression -- and appears nowhere else. There are no uppercase labels
+ * in this file, because a product that shouts its own field names at you reads
+ * as a log viewer rather than something you talk to.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
+:focus {
+  outline: none;
+}
+
+/* One focus treatment, everywhere, and always visible against both grounds. */
+:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent-key);
+  /* The accent is ink, which means a link is very nearly the colour of the
+     sentence it sits in and the underline is the only thing marking it. A
+     hairline at 26% -- which is what --accent-line is, and what this used to
+     use -- is not enough to carry that on its own. */
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid var(--border-quiet);
+  margin: var(--s-6) 0;
+}
+
+/* Mono is for code. That is the whole list. */
+code,
+kbd,
+pre,
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Numbers that line up in a column are tabular -- but tabular figures are a
+ * property of the sans face, not a reason to reach for mono. A cost, a token
+ * count and a percentage are all set in Inter.
+ */
+.num,
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- */
+/* State                                                             */
+/* ---------------------------------------------------------------- */
+
+/*
+ * A state is a dot and a word, in that order, in sentence case. The dot never
+ * carries the meaning on its own -- it sits beside the word that does.
+ */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.state__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: currentColor;
+  flex: none;
+}
+
+.state--ok {
+  color: var(--text-muted);
+}
+
+.state--ok .state__dot {
+  background: var(--accent-key);
+}
+
+.state--run {
+  color: var(--text-muted);
+}
+
+.state--run .state__dot {
+  background: var(--accent-key);
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
+}
+
+.state--wait {
+  color: var(--wait);
+}
+
+/* Waiting is a hollow dot whose edge breathes, not a filled amber one. */
+.state--wait .state__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--wait);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
+}
+
+/* Failed is the red, as a solid dot: it has to be the easiest state to spot,
+   not the faintest (a dashed grey edge read as "nothing here"). */
+.state--bad {
+  color: var(--danger);
+}
+
+.state--bad .state__dot {
+  background: var(--danger);
+}
+
+.state--quiet {
+  color: var(--text-faint);
+}
+
+/*
+ * Working: the one loop for "this is happening now" -- a dot, a pip, a step.
+ * Opacity only, slow, and only while the thing runs (every user is a state
+ * class that goes away when the work does). Reduced motion holds it still.
+ */
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/*
+ * "Waiting for you": a white outline that slowly breathes, the website's
+ * waiting state. Opacity rather than size, so nothing around it moves. Used
+ * by every "needs you" pill and dot through `animation: breathe`. Reduced
+ * motion holds it still at full strength.
+ */
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Reduced motion: the same name, holding still at full strength. Redefining
+   the keyframes rather than listing selectors means every "needs you" that
+   uses `breathe` -- now or later -- stops, with nothing to keep in step. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Checkbox, radio, switch                                           */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Drawn on tokens rather than tinted with `accent-color`, which only ever
+ * reached the fill: the box, its edge, its size and its focus ring stayed the
+ * platform's, so the same tick was a different object on Windows, on a Mac and
+ * in a browser. The input is still the native one -- it is focusable, it is
+ * announced, a label click toggles it -- only its paint is ours.
+ */
+input[type='checkbox'],
+input[type='radio'] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+input[type='radio'] {
+  border-radius: var(--r-full);
+}
+
+input[type='checkbox']:hover:not(:disabled),
+input[type='radio']:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1.5px var(--text-faint);
+}
+
+input[type='checkbox']:checked,
+input[type='radio']:checked {
+  background: var(--accent-key);
+  box-shadow: none;
+}
+
+/* The tick: two borders of a rotated box, in the accent's own ink. */
+input[type='checkbox']:not(.switch)::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+input[type='checkbox']:not(.switch):checked::before {
+  transform: rotate(45deg) scale(1);
+}
+
+input[type='radio']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--accent-ink);
+  transform: scale(0);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+input[type='radio']:checked::before {
+  transform: scale(1);
+}
+
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+input[type='checkbox']:focus-visible {
+  border-radius: calc(var(--r-sm) - 2px);
+}
+
+input[type='radio']:focus-visible {
+  border-radius: var(--r-full);
+}
+
+input[type='checkbox']:disabled,
+input[type='radio']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/*
+ * A switch is a checkbox that means "on", not "included": the same native
+ * input with `role="switch"`, drawn as the track and knob `.toggle` already
+ * is, so the two read as one control.
+ */
+input[type='checkbox'].switch {
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  place-items: center start;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  box-shadow: none;
+}
+
+input[type='checkbox'].switch::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+input[type='checkbox'].switch:checked {
+  background: var(--accent-key);
+}
+
+input[type='checkbox'].switch:checked::before {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+
+input[type='checkbox'].switch:focus-visible {
+  border-radius: var(--r-full);
+}
+
+/*
+ * A label that is working. A band of full-strength text passes across the
+ * word, so "Working" reads as happening rather than as a status that happens
+ * to say so. Adapted from amicro's text-shimmer (MIT):
+ * https://github.com/Subhan-code/Amicro--Micro-transitions- (registry/ui/loading/text-shimmer.tsx),
+ * as CSS only. The resting colour is `--shimmer-base`, so a label keeps the
+ * grey it already had. Under reduced motion it is just the word.
+ */
+.shimmer {
+  --shimmer-base: var(--text-faint);
+  background: linear-gradient(
+      100deg,
+      var(--shimmer-base) 0%,
+      var(--shimmer-base) 40%,
+      var(--text) 50%,
+      var(--shimmer-base) 60%,
+      var(--shimmer-base) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer var(--loop-sweep) linear infinite;
+}
+
+@keyframes text-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background: none;
+    color: var(--shimmer-base);
+  }
+}
+
+/* The shared exit for anything that fades on its way out -- scrims, mostly.
+   Each layer's own exit lives beside its entrance; see lib/presence.ts. */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state--run .state__dot {
+    animation: none;
+  }
+}
+
+/* A quiet tag for a fact that is not a state: `read-only`, `routine`, `sse`. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 20px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.chip--ok {
+  background: var(--accent-quiet);
+  color: var(--accent-key);
+}
+
+/* Needs you: a white outline on no fill, breathing. */
+.chip--wait {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--wait-line);
+  color: var(--wait);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
+}
+
+/* Failed: red words on a faint red wash, solid edge. The one place a status
+   is red; never a solid fill, so it stays quieter than an Approve. */
+.chip--bad {
+  background: var(--danger-quiet);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- */
+/* Controls                                                          */
+/* ---------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  height: var(--h-md);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-control);
+  /* A secondary button needs an edge: it has to read as a control on the page
+     ground AND on the raised approval card, and a background step alone cannot
+     do both. This is the one place a hairline is the right answer. */
+  border: 1px solid var(--border);
+  /* The solid raised grey, not --surface-hover: that is a wash now, which
+     would darken the button to its own border's shade on a raised card. */
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+/* A press you can feel. Small: the button should give, not jump. The same
+   give everywhere a control is pressed (--press). */
+.btn:active:not(:disabled) {
+  transform: var(--press);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+.btn:hover {
+  background: var(--surface-active);
+  border-color: var(--border-strong);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.btn--primary {
+  border-color: transparent;
+  background: var(--accent-key);
+  color: var(--accent-ink);
+  font-weight: var(--w-semi);
+}
+
+.btn--primary:hover {
+  border-color: transparent;
+  background: var(--accent-hover);
+}
+
+/* Fading the accent would leave pale ink on a pale ground; go neutral. */
+.btn--primary:disabled {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--text-faint);
+}
+
+.btn--primary:disabled:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+}
+
+.btn--danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--danger);
+}
+
+.btn--danger:hover {
+  border-color: transparent;
+  background: var(--danger-quiet);
+  color: var(--text);
+}
+
+/* No. A ghost in ink-2: saying no is as ordinary as saying yes, so it gets
+   no colour of its own -- and never red. */
+.btn--deny {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn--deny:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/*
+ * Yes. Gold, with dark text on it, and only where a person is approving
+ * something: the approval card's Approve and Allow buttons, a plan's
+ * Approve. calm.test.ts fails if `btn--yes` or `--yes` turns up anywhere
+ * else, because gold that means "primary" would stop meaning "you said so".
+ */
+.btn--yes {
+  border-color: transparent;
+  background: var(--yes);
+  color: var(--yes-ink);
+  font-weight: var(--w-semi);
+}
+
+.btn--yes:hover {
+  border-color: transparent;
+  background: var(--yes-hover);
+}
+
+.btn--yes:disabled,
+.btn--yes:disabled:hover {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text-faint);
+}
+
+/* The second way of saying yes: gold edge, no fill, so the filled button
+   stays the one your eye lands on. */
+.btn--yes-quiet {
+  border-color: color-mix(in srgb, var(--yes) 55%, transparent);
+  color: var(--text);
+}
+
+.btn--yes-quiet:hover {
+  border-color: var(--yes);
+  background: color-mix(in srgb, var(--yes) 10%, transparent);
+}
+
+.btn--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn--quiet:hover {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.btn--tall {
+  height: var(--h-lg);
+  padding: 0 var(--s-5);
+}
+
+/* For a button inside a row of text: a readiness line, a list item. */
+.btn--sm {
+  height: var(--h-sm);
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+}
+
+/*
+ * The box a person types into. Only ever the box: its label is a separate
+ * `.label` above it (see `.stack`). A form once used `<label class="field">`
+ * as the wrapper, which painted the label, the input and the hint as one
+ * bordered slab with browser-default inputs inside it.
+ */
+.field {
+  display: block;
+  width: 100%;
+  min-height: var(--h-md);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.field:hover:not(:disabled):not(:focus-visible) {
+  border-color: var(--border-strong);
+}
+
+.field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The one big input on a screen: a paste box, a name on the first-run page. */
+.field--lg {
+  min-height: var(--h-lg);
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--t-body);
+}
+
+.field::placeholder {
+  color: var(--text-faint);
+}
+
+.field:focus-visible {
+  outline: none;
+  border-color: var(--edge-focus);
+  box-shadow: 0 0 0 2px var(--accent-quiet);
+}
+
+/* Only for content that is genuinely code: a cron expression, a token. */
+.field--mono {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+
+select.field {
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+}
+
+textarea.field {
+  padding: var(--s-3);
+  resize: vertical;
+  line-height: var(--lh-body);
+}
+
+kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: var(--t-xs);
+  line-height: 17px;
+}
+
+/*
+ * The one field convention: `label.stack > span.label + .field`, then a
+ * `p.hint`. The label is the words above the box and `.field` is only ever the
+ * box. Global, because every screen with a form uses it -- it lived in the
+ * drawer's stylesheet and only worked elsewhere because the bundle is one file.
+ */
+.stack {
+  display: block;
+  margin-bottom: var(--s-4);
+}
+
+.stack:last-child {
+  margin-bottom: 0;
+}
+
+/* Field labels and section headings: sentence case, quiet, sans. */
+.label {
+  display: block;
+  margin-bottom: var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+/*
+ * A section heading on a page. One style, used everywhere: `.sect__title` is
+ * the same rule under the name Settings used, so the two can no longer drift
+ * into a 12.5px grey caption on one screen and a 17px heading on the next.
+ */
+.sect-title,
+.sect__title {
+  display: block;
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+/* A link-shaped button: an action inside a sentence. */
+.linkish {
+  color: var(--accent-key);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 2px;
+  font-size: inherit;
+}
+
+.linkish:hover {
+  text-decoration-color: currentColor;
+}
+
+.hint {
+  display: block;
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+  max-width: var(--measure);
+}
+
+.hint--strong {
+  color: var(--text-muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/*
+ * Scrollbars: thin, overlay-looking, and out of the way until wanted.
+ *
+ * WHY THE STANDARD PROPERTIES ARE FENCED OFF. Chromium (WebView2 on Windows)
+ * reads `scrollbar-width` / `scrollbar-color` when they are set and then
+ * IGNORES every `::-webkit-scrollbar` rule -- and its own thin bar on Windows
+ * is the chunky classic one with arrow buttons at both ends (Brandon's
+ * screenshots, 2026-12-08). So the standard pair is only for engines without
+ * the pseudo-elements (Firefox); WebView2 and WebKit get the styled bar below:
+ * no buttons, a transparent track, a thumb that is barely there until the
+ * pointer is over the scroller and darkens under the pointer itself.
+ *
+ * Wheel, keyboard and touch scrolling are untouched: this paints the bar, it
+ * does not change what scrolls.
+ */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  *:hover,
+  *:focus-within {
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-corner {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* A 4px pill inside a 10px gutter: the border is the inset, clipped away. */
+*::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--r-full);
+  min-height: 32px;
+}
+
+*:hover::-webkit-scrollbar-thumb,
+*:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+}
+
+/*
+ * Chromium does not restyle a scrollbar pseudo-element when the only rule
+ * that changes on :hover is the pseudo-element's own -- the thumb would stay
+ * hidden. Any ordinary declaration under the same state makes it recompute
+ * (checked in headless Chromium, 2026-12-08); this one changes nothing else.
+ */
+*:hover,
+*:focus-within {
+  --scroll-shown: 1;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+  border-width: 2px;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-thumb-active);
+  border-width: 2px;
+}
+
+/* High contrast: the system's own bar, in the system's own colours. */
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+
+  *::-webkit-scrollbar-thumb,
+  *:hover::-webkit-scrollbar-thumb {
+    background-color: CanvasText;
+  }
+}
+
+/* Touch: the same design, with targets a thumb can actually hit. */
+@media (max-width: 760px) {
+  .btn {
+    height: 40px;
+    padding: 0 var(--s-5);
+  }
+
+  .btn--tall {
+    height: 44px;
+  }
+
+  .field {
+    padding: var(--s-3) var(--s-4);
+    font-size: var(--t-input); /* iOS zooms anything smaller on focus. */
+  }
+
+  select.field {
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,46 @@
+// RECIPE 13: Something that goes through steps over days.
+// Learn: an enum for where it is, match so no step is forgotten, memory between runs.
+enum Step { New, Asked, Done }
+
+agent Onboard {
+  uses memory, mail, files
+
+  fn main(who: Text) -> Text {
+    match step_of(who) {
+      New {
+        ask "Send {who} the first email, asking for their details?" {
+          mail.send!(who, "Welcome", "Please send us your address and start date.")
+          memory.save("step {who}", "asked")
+          "asked"
+        } else { "waiting for you" }
+      }
+      Asked {
+        if files.exists("details/{who}.txt") {
+          memory.save("step {who}", "done")
+          "done"
+        } else { "waiting for them" }
+      }
+      Done { "done" }
+    }
+  }
+
+  fn step_of(who: Text) -> Step uses memory {
+    match memory.read("step {who}") else "" {
+      "asked" { Step.Asked }
+      "done" { Step.Done }
+      else { Step.New }
+    }
+  }
+}
+
+test "goes from step to step" {
+  trial.yes()
+  expect Onboard.run("ana@a.com") == "asked"
+  expect Onboard.run("ana@a.com") == "waiting for them"
+}
+
+test "finishes when the details are in" {
+  trial.remember("Onboard", "step ana@a.com", "asked")
+  trial.file("details/ana@a.com.txt", "x")
+  expect Onboard.run("ana@a.com") == "done"
+}

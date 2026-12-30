@@ -1,0 +1,88 @@
+/* Taste (TastePanel.tsx): suggestions with their evidence, then what is kept. */
+
+.taste {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.taste__list {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taste__item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--s-3);
+  align-items: center;
+  padding: var(--s-3);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.taste__item.is-proposed {
+  border-style: dashed;
+  border-color: var(--border);
+}
+
+.taste__text {
+  grid-column: 1;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.taste__why {
+  grid-column: 1;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.taste__actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.taste__edit {
+  grid-column: 1;
+}
+
+.taste__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+/* A suggestion's three buttons go under its words: the words are the point. */
+.taste__item.is-proposed {
+  grid-template-columns: 1fr;
+}
+
+.taste__item.is-proposed .taste__actions {
+  grid-column: 1;
+  grid-row: auto;
+  margin-top: var(--s-2);
+}
+
+/* Under a job's review card: the suggestions only, and smaller. */
+.taste__list.is-compact .taste__item {
+  padding: var(--s-2) var(--s-3);
+  background: transparent;
+}
+
+@media (max-width: 760px) {
+  .taste__item {
+    grid-template-columns: 1fr;
+  }
+
+  .taste__actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

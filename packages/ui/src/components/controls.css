@@ -1,0 +1,262 @@
+/*
+ * Three pieces of furniture the secondary views all need, and which the thread
+ * never did: an overflow menu, a confirmation, and a spinner.
+ *
+ * Same language as everything else -- rows, background steps, one accent, and
+ * the only borders are the ones a control genuinely needs to read as a control.
+ */
+
+/* ---------------------------------------------------------------- */
+/* Working state                                                     */
+/* ---------------------------------------------------------------- */
+
+.spin {
+  animation: spin var(--loop-spin) linear infinite;
+  transform-origin: 50% 50%;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A spinner is the state itself, not decoration: under reduced motion it
+   turns slowly rather than freezing mid-turn. The !important is to outrank
+   the blanket reduced-motion rule in base.css, which would stop it. */
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: calc(var(--loop-spin) * 3) !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Overflow menu                                                     */
+/* ---------------------------------------------------------------- */
+
+.menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.menu__btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  flex: none;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.menu__btn:hover,
+.menu__btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.menu__pop {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  z-index: 40;
+  min-width: 168px;
+  padding: var(--s-1);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  /* The hairline is the edge in the dark theme, where the shadow is not seen. */
+  box-shadow: var(--shadow-pop), 0 0 0 1px var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: menu-in var(--dur) var(--ease);
+}
+
+/*
+ * A menu inside a segmented control (Apps' "More") sits in the control's
+ * stacking context: `.segmented` isolates so its sliding pill can sit behind
+ * the buttons. Its z-index then only counts inside the chip bar, and the rows
+ * after the bar paint over it. Lift the control while its menu is mounted.
+ */
+.segmented:has(.menu__pop) {
+  z-index: 40;
+}
+
+.menu__pop--context {
+  position: fixed;
+  top: auto;
+  right: auto;
+  min-width: 180px;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.menu__pop[data-state='closed'] {
+  animation: menu-out var(--dur-fast) var(--ease-exit) forwards;
+  pointer-events: none;
+}
+
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--t-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu__item:hover,
+.menu__item:focus-visible {
+  background: var(--surface-hover);
+}
+
+.menu__item--danger {
+  color: var(--danger);
+}
+
+.menu__item--danger:hover,
+.menu__item--danger:focus-visible {
+  background: var(--danger-quiet);
+}
+
+.menu__glyph {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.menu__item--danger .menu__glyph {
+  color: inherit;
+}
+
+/* ---------------------------------------------------------------- */
+/* Confirmation                                                      */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Destructive actions confirm in place rather than in a modal: the thing you
+ * are about to delete stays on screen behind the sentence about deleting it.
+ */
+.confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-quiet);
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.confirm--plain {
+  background: var(--surface-raised);
+}
+
+.confirm--floating {
+  position: fixed;
+  z-index: 50;
+  width: 280px;
+  /* Floating over the page, a see-through tint let the badges and avatars
+     under it show through: the tint sits on a solid card. */
+  background: linear-gradient(var(--danger-quiet), var(--danger-quiet)), var(--surface-raised);
+  border: 1px solid var(--danger-line);
+  box-shadow: var(--shadow-pop);
+  animation: menu-in var(--dur) var(--ease);
+}
+
+.confirm__text {
+  flex: 1;
+  min-width: 180px;
+  line-height: var(--lh-ui);
+  max-width: var(--measure);
+}
+
+.confirm__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+/* A filled danger button, for the one click that actually destroys something.
+   The quiet `.btn--danger` is for opening this strip, not for confirming it. */
+.btn--danger-solid {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: var(--w-semi);
+}
+
+.btn--danger-solid:hover {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--danger) 88%, var(--press-dark));
+}
+
+/* ---------------------------------------------------------------- */
+/* Saved                                                             */
+/* ---------------------------------------------------------------- */
+
+/* The quiet acknowledgement a field gives when it saves on blur. */
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+  color: var(--accent-key);
+  animation: fade-in var(--dur) var(--ease);
+}
+
+.saved--working {
+  color: var(--text-faint);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .menu__btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .menu__item {
+    height: 44px;
+  }
+
+  .confirm__actions .btn {
+    flex: 1;
+  }
+}
+
+/* A menu that opens under a chip at the start of a line, not a "⋯" at its end. */
+.menu__pop--left {
+  right: auto;
+  left: 0;
+}

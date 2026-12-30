@@ -1,0 +1,28 @@
+{
+  "id": "proposal-room",
+  "version": "1.0.0",
+  "name": "Proposal Room",
+  "sub": "Sales & Marketing",
+  "line": "Turns a brief into a priced proposal",
+  "about": "Drop a brief in a folder and get a proposal back. A model picks what the job needs; every price comes from your own list and is added up to the cent. Anything not on your list is left out, and you’re told.",
+  "needs": [
+    "Your price list, one thing on each line"
+  ],
+  "doesnt": "The model never picks a price or adds one up",
+  "settings": [
+    {
+      "id": "signed",
+      "ask": "Who signs the proposal?",
+      "kind": "text",
+      "default": "The Northwind team"
+    },
+    {
+      "id": "valid",
+      "ask": "Days the price holds for",
+      "kind": "number",
+      "default": "30",
+      "min": 1,
+      "max": 365
+    }
+  ]
+}

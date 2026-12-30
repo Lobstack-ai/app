@@ -1,0 +1,21 @@
+{
+  "id": "front-desk",
+  "version": "1.0.0",
+  "name": "Front Desk",
+  "sub": "Customer Support",
+  "line": "Reads new email and drafts the reply from your own answers",
+  "about": "Sorts each email as it arrives and drafts an answer using only what you wrote in your answers file. If the answer isn’t there, it says so. Anything about new bank details gets no draft at all: you’re told to call.",
+  "needs": [
+    "An email app, connected",
+    "A page of your usual answers"
+  ],
+  "doesnt": "It never replies by itself, and never guesses an answer",
+  "settings": [
+    {
+      "id": "signed",
+      "ask": "Who signs the replies?",
+      "kind": "text",
+      "default": "The Northwind team"
+    }
+  ]
+}

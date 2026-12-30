@@ -1,0 +1,4 @@
+{
+  "_comment": "Written by scripts/windows/build-app.ps1 at build time. The installed app has no other way to find the workspace it must run the daemon from, because it inherits the working directory of whatever launched it.",
+  "workspaceRoot": ""
+}

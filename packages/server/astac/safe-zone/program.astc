@@ -1,0 +1,171 @@
+package "safe-zone@1.0.0"
+// Is a point inside a zone, and does a path cross one?
+// The edge counts as inside. Something that isn't a number counts as inside too.
+// It isn't a safety system. Emergency stops and fences stay in charge.
+
+type Place {
+  x: Float
+  y: Float
+}
+
+// A box is two opposite corners: x, y, x, y. A circle is its middle and how far it reaches: x, y, radius.
+enum Zone {
+  Box(Float, Float, Float, Float)
+  Circle(Float, Float, Float)
+}
+
+// Whether a point is inside a box, given any two opposite corners.
+fn in_box(p: Place, a: Place, b: Place) -> Bool { in_zone(p, Zone.Box(a.x, a.y, b.x, b.y), 0.0) }
+
+// Whether a point is inside a circle.
+fn in_circle(p: Place, middle: Place, radius: Float) -> Bool { in_zone(p, Zone.Circle(middle.x, middle.y, radius), 0.0) }
+
+// Whether a point is inside a zone, or closer to it than the margin.
+fn in_zone(p: Place, zone: Zone, margin: Float) -> Bool { crosses(p, p, zone, margin) }
+
+// Whether a straight path from one point to another touches a zone, or comes closer to it than the margin.
+fn crosses(from: Place, to: Place, zone: Zone, margin: Float) -> Bool {
+  if not sound([from.x, from.y, to.x, to.y, margin]) { return true }
+  let edge = larger(margin, 0.0)
+  match zone {
+    Box(ax, ay, bx, by) {
+      if not sound([ax, ay, bx, by]) { return true }
+      let wide = inside_from_to(from.x, to.x, smaller(ax, bx) - edge, larger(ax, bx) + edge)
+      let tall = inside_from_to(from.y, to.y, smaller(ay, by) - edge, larger(ay, by) + edge)
+      // It crosses when there's a moment that it's between both pairs of sides.
+      larger(wide.x, tall.x) <= smaller(wide.y, tall.y)
+    }
+    Circle(x, y, radius) {
+      if not sound([x, y, radius]) { return true }
+      let room = larger(radius, 0.0) + edge
+      squared_to_path(Place { x: x, y: y }, from, to) <= room * room
+    }
+  }
+}
+
+// The zones a straight path crosses, counted from 1.
+fn zones_crossed(from: Place, to: Place, zones: List[Zone], margin: Float) -> List[Int] {
+  var out: List[Int] = []
+  for i in 0..zones.len() { if crosses(from, to, zones[i], margin) { out.push(i + 1) } }
+  out
+}
+
+// Whether a whole route keeps out of every zone. A route with no points isn't clear, because there's nothing to go by.
+fn route_clear(route: List[Place], zones: List[Zone], margin: Float) -> Bool {
+  if route.is_empty() { return false }
+  var before = route[0]
+  for p in route {
+    if not sound([p.x, p.y]) { return false }
+    if not zones_crossed(before, p, zones, margin).is_empty() { return false }
+    before = p
+  }
+  true
+}
+
+// The share of full speed to go at, by how far away the nearest person is: 0 up to the first distance, 1 from the second, and in between a bit at a time. Settings that don't make sense give 0.
+fn slow_factor(person: Float, stop_at: Float, full_at: Float) -> Float {
+  if not sound([person, stop_at, full_at]) or stop_at < 0.0 or full_at <= stop_at or person <= stop_at { return 0.0 }
+  if person >= full_at { 1.0 } else { (person - stop_at) / (full_at - stop_at) }
+}
+
+fn sound(xs: List[Float]) -> Bool {
+  for x in xs { if x - x != 0.0 { return false } }
+  true
+}
+
+fn larger(a: Float, b: Float) -> Float { if a > b { a } else { b } }
+
+fn smaller(a: Float, b: Float) -> Float { if a < b { a } else { b } }
+
+// When a path going from a to b is between low and high: x is the start and y the end, as shares of the path. Never is 2 to -1.
+
+fn inside_from_to(a: Float, b: Float, low: Float, high: Float) -> Place {
+  if a == b { return if a >= low and a <= high { Place { x: 0.0, y: 1.0 } } else { Place { x: 2.0, y: -1.0 } } }
+  let one = (low - a) / (b - a)
+  let other = (high - a) / (b - a)
+  let start = larger(smaller(one, other), 0.0)
+  let end = smaller(larger(one, other), 1.0)
+  if start > end { Place { x: 2.0, y: -1.0 } } else { Place { x: start, y: end } }
+}
+
+fn squared_to_path(p: Place, from: Place, to: Place) -> Float {
+  let dx = to.x - from.x
+  let dy = to.y - from.y
+  let long = dx * dx + dy * dy
+  let share = if long == 0.0 { 0.0 } else { smaller(larger(((p.x - from.x) * dx + (p.y - from.y) * dy) / long, 0.0), 1.0) }
+  let ex = from.x + dx * share - p.x
+  let ey = from.y + dy * share - p.y
+  ex * ex + ey * ey
+}
+
+fn spot(x: Float, y: Float) -> Place { Place { x: x, y: y } }
+
+test "inside, outside and on the edge of a box" {
+  expect in_box(spot(1.0, 1.0), spot(0.0, 0.0), spot(2.0, 2.0))
+  expect in_box(spot(1.0, 1.0), spot(2.0, 0.0), spot(0.0, 2.0))
+  expect in_box(spot(2.0, 1.0), spot(0.0, 0.0), spot(2.0, 2.0))
+  expect not in_box(spot(2.01, 1.0), spot(0.0, 0.0), spot(2.0, 2.0))
+  expect not in_box(spot(1.0, -0.01), spot(0.0, 0.0), spot(2.0, 2.0))
+}
+
+test "inside, outside and on the edge of a circle" {
+  expect in_circle(spot(3.0, 4.0), spot(0.0, 0.0), 5.0)
+  expect not in_circle(spot(3.0, 4.01), spot(0.0, 0.0), 5.0)
+  expect in_circle(spot(0.0, 0.0), spot(0.0, 0.0), 0.0)
+  expect not in_circle(spot(1.0, 0.0), spot(0.0, 0.0), -5.0)
+}
+
+test "the margin makes a zone bigger, never smaller" {
+  let box = Zone.Box(0.0, 0.0, 2.0, 2.0)
+  expect in_zone(spot(2.4, 1.0), box, 0.5)
+  expect not in_zone(spot(2.6, 1.0), box, 0.5)
+  expect in_zone(spot(1.9, 1.0), box, -1.0)
+  expect in_zone(spot(0.0, 1.4), Zone.Circle(0.0, 0.0, 1.0), 0.5)
+}
+
+test "a path that goes through a zone, past it, and stops before it" {
+  let box = Zone.Box(4.0, -1.0, 6.0, 1.0)
+  expect crosses(spot(0.0, 0.0), spot(10.0, 0.0), box, 0.0)
+  expect crosses(spot(10.0, 0.0), spot(0.0, 0.0), box, 0.0)
+  expect not crosses(spot(0.0, 0.0), spot(3.9, 0.0), box, 0.0)
+  expect not crosses(spot(0.0, 2.0), spot(10.0, 2.0), box, 0.0)
+  expect crosses(spot(0.0, 2.0), spot(10.0, 2.0), box, 1.0)
+  // Past a corner on a slant: both sides are passed, but never at the same time.
+  expect not crosses(spot(2.0, 0.0), spot(5.0, 3.0), box, 0.0)
+  expect crosses(spot(3.0, 0.0), spot(5.0, 2.0), box, 0.0)
+  expect crosses(spot(0.0, 0.0), spot(4.0, 4.0), Zone.Circle(3.0, 1.0, 1.42), 0.0)
+  expect not crosses(spot(0.0, 0.0), spot(4.0, 4.0), Zone.Circle(3.0, 1.0, 1.41), 0.0)
+  expect not crosses(spot(4.0, 4.0), spot(0.0, 0.0), Zone.Circle(1.0, 3.0, 1.41), 0.0)
+  let post = Zone.Circle(5.0, 0.0, 1.0)
+  expect crosses(spot(0.0, 0.5), spot(10.0, 0.5), post, 0.0)
+  expect not crosses(spot(0.0, 1.5), spot(10.0, 1.5), post, 0.0)
+  expect not crosses(spot(0.0, 0.0), spot(3.5, 0.0), post, 0.0)
+}
+
+test "a number that isn't one counts as inside" {
+  let bad = 0.0 / 0.0
+  expect in_zone(spot(bad, 0.0), Zone.Circle(50.0, 50.0, 1.0), 0.0)
+  expect in_zone(spot(0.0, 0.0), Zone.Box(bad, 0.0, 1.0, 1.0), 0.0)
+  expect not route_clear([spot(1.0 / 0.0, 0.0)], [], 0.0)
+}
+
+test "a whole route" {
+  let zones = [Zone.Box(4.0, -1.0, 6.0, 1.0), Zone.Circle(0.0, 10.0, 2.0)]
+  expect route_clear([spot(0.0, 0.0), spot(0.0, 3.0), spot(10.0, 3.0)], zones, 0.5)
+  expect not route_clear([spot(0.0, 0.0), spot(10.0, 0.0)], zones, 0.0)
+  expect not route_clear([spot(5.0, 0.0)], zones, 0.0)
+  expect route_clear([spot(5.0, 0.0)], [], 0.0)
+  expect not route_clear([], zones, 0.0)
+  expect zones_crossed(spot(0.0, 10.0), spot(5.0, 0.0), zones, 0.0) == [1, 2]
+}
+
+test "slower when somebody is closer, and stopped when it can't tell" {
+  expect slow_factor(0.5, 1.0, 3.0) == 0.0
+  expect slow_factor(1.0, 1.0, 3.0) == 0.0
+  expect slow_factor(2.0, 1.0, 3.0) == 0.5
+  expect slow_factor(3.0, 1.0, 3.0) == 1.0
+  expect slow_factor(9.0, 1.0, 3.0) == 1.0
+  expect slow_factor(-1.0, 1.0, 3.0) == 0.0
+  expect slow_factor(9.0, 3.0, 1.0) == 0.0
+  expect slow_factor(0.0 / 0.0, 1.0, 3.0) == 0.0
+}

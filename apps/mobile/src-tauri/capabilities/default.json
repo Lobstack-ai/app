@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "The phone screens need nothing from the native side yet: core:default only. The Secure Enclave, SQLite and push plugins add their own permissions when they land.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

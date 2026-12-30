@@ -1,0 +1,46 @@
+/*
+ * The first agent's introduction (ChatIntro.tsx): ordinary message rows, so it
+ * reads as the conversation it is in, and the one ask card under the turn
+ * that is waiting for an answer.
+ */
+
+.cintro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.cintro__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+/* The agent's next turn arrives the way a message does: a short rise into
+   place, so an answer visibly leads somewhere. Only the newest step; the ones
+   above it are history. */
+.cintro__step:last-child {
+  animation: cintro-in var(--dur-slow) var(--ease);
+}
+
+@keyframes cintro-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.cintro__chip {
+  color: var(--text-faint);
+}
+
+/* The step's question uses the one ask card (AskCard's AskChoices, UX 9), tucked under the turn it answers. */
+.cintro__step > .ask {
+  margin: calc(var(--s-3) * -1) 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cintro__step:last-child {
+    animation: none;
+  }
+}
