@@ -1,12 +1,13 @@
 /**
- * A workspace's rules for its Astac agents, set by a person:
+ * A workspace's rules for every agent in it, set by a person:
  *
  *   <dir>/rules.astc
  *
  * A rule refuses something or has the person asked first. It can't allow
  * anything, so whatever is in this file, no agent can do more than it could
  * without it. The language reads and judges them (`rules.rs` there). What is
- * done with the answer is here and in engine.ts and hands.ts.
+ * done with the answer is in engine.ts and hands.ts for an agent written in
+ * Astac, and at the approval gate (server orchestrator.ts) for any other.
  *
  * The file is looked at each time something is about to happen, not when a run
  * starts: a run can wait for days, and a rule set meanwhile holds it too.
@@ -108,6 +109,7 @@ const WANTS: Record<string, string> = {
   'code.run': 'Run',
   'code.push': 'Push code:',
   'model.answer': 'Ask the model:',
+  'helper.ask': 'Give a job to',
   'notify.tell': 'Tell you:',
 };
 /** One thing an agent does, short enough for a line: "Email ana@oak.com". */
@@ -125,12 +127,17 @@ export interface Who {
 
 /** What the workspace's rules say about one thing, now. The strictest word wins. */
 export function judge(dir: string, act: Act, by: Who): RuleSaid {
+  return judgeAll(dir, [act], by);
+}
+
+/** The same for a request that is several things at once. */
+export function judgeAll(dir: string, acts: readonly Act[], by: Who): RuleSaid {
+  if (!acts.length) return { say: 'fine' };
   let source: string | null;
   try {
     source = rulesText(dir);
     if (source === null) return { say: 'fine' };
-    const mail = alsoMail(act);
-    const r = readRules(source, [act, ...(mail ? [mail] : [])].map((a) => ({ ...a, ...by })));
+    const r = readRules(source, acts.flatMap((act) => [act, alsoMail(act) ?? []].flat()).map((a) => ({ ...a, ...by })));
     if (r.ok) return r.said.find((s) => s.say === 'refuse') ?? r.said.find((s) => s.say === 'ask') ?? { say: 'fine' };
   } catch {
     /* said below */
@@ -192,21 +199,27 @@ const MOST_RUNS = 50;
 /**
  * Try rules on work already done, before they hold anybody. The time in a kept
  * run is when it started, so a rule about the clock is judged by that.
+ * `others`: what agents not written in Astac did, from the app's own record.
  */
-export function tryRules(dir: string, source: string): { runs: number; tried: RuleTried[] } {
+export function tryRules(dir: string, source: string, others: { runs: number; acts: readonly JudgedAct[] } = { runs: 0, acts: [] }): { runs: number; tried: RuleTried[] } {
   const rules = checkRules(source);
-  const acts: JudgedAct[] = [];
-  let runs = 0;
+  const past: JudgedAct[] = [...others.acts];
+  let runs = others.runs;
   const all = Object.keys(countPast(dir)).flatMap((who) => pastRuns(dir, who, MOST_RUNS).map((r) => ({ who, r })));
   for (const { who, r } of all.sort((a, b) => (a.r.at < b.r.at ? 1 : -1))) {
     runs += 1;
     for (const e of r.journal) {
       if (!('do' in e) || !('ok' in e) || !e.ok || e.do.startsWith('workshop.')) continue;
       const act: Act = { do: e.do, args: e.args, ...(e.with ? { with: e.with } : {}) };
-      const mail = alsoMail(act);
-      for (const a of mail ? [act, mail] : [act]) acts.push({ ...a, who, day: r.day, time: r.time });
+      past.push({ ...act, who, day: r.day, time: r.time });
     }
   }
+  const when = (a: JudgedAct): string => `${a.day} ${a.time}`;
+  past.sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
+  const acts = past.flatMap((a) => {
+    const mail = alsoMail(a);
+    return mail ? [a, { ...mail, who: a.who, day: a.day, time: a.time }] : [a];
+  });
   const out = new Map(rules.map((x) => [x.name, { rule: x.name, refused: 0, asked: 0, such: [] as RuleTried['such'] }]));
   for (let i = 0; i < acts.length; i += 500) {
     const some = acts.slice(i, i + 500);

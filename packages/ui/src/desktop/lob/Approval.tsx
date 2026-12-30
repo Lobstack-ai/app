@@ -7,6 +7,7 @@ import { displayChannelName } from '../../lib/channel.js';
 import { queueComposerFill } from '../../lib/composerFill.js';
 import { clockOf as timeOf } from '../../lib/receiptPage.js';
 import { commandWords } from '../../lib/commandWords.js';
+import { ruleAgainst, wantRule, workspaceRuleOf } from '../../lib/workspaceRule.js';
 import { savedRule } from '../../lib/remembered.js';
 import { readLock, useLock } from '../machine.js';
 import { G, p } from '../p.js';
@@ -77,7 +78,50 @@ export function answered(list: readonly Approval[], did: (a: Approval) => string
 }
 const didOf = (a: Approval): string => (a.kind === 'shell' ? commandWords(a.intention) : a.intention);
 
-export function Answered({ list }: { list: readonly Approval[] }): JSX.Element | null {
+/** To the rule itself, in Settings. */
+function SeeTheRule({ name, onGo }: { name: string; onGo?: () => void }): JSX.Element {
+  const actions = useActions();
+  return (
+    <Btn
+      onClick={() => {
+        wantRule(name);
+        onGo?.();
+        actions.store.openSettings('permissions');
+      }}
+    >
+      See the Rule
+    </Btn>
+  );
+}
+
+const stoppedBy = (a: Approval): string | null => (a.state === 'denied' && a.decidedBy === 'policy' ? workspaceRuleOf(a) : null);
+
+/** A rule for every agent stopped it: always its own line, because nobody was asked. */
+export function Stopped({ approval: a, rule }: { approval: Approval; rule: string }): JSX.Element {
+  return (
+    <div className="lob-stop" role="status">
+      <span className={p('two grow')}>
+        <span title={a.intention}>Stopped: {didOf(a)}</span>
+        <small className={p('muted')}>Your rule “{rule}”</small>
+      </span>
+      <SeeTheRule name={rule} />
+    </div>
+  );
+}
+
+export function Answered({ list: all }: { list: readonly Approval[] }): JSX.Element | null {
+  return (
+    <>
+      {all.map((a) => {
+        const rule = stoppedBy(a);
+        return rule ? <Stopped key={a.id} approval={a} rule={rule} /> : null;
+      })}
+      <AnsweredRest list={all.filter((a) => !stoppedBy(a))} />
+    </>
+  );
+}
+
+function AnsweredRest({ list }: { list: readonly Approval[] }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   if (list.length === 0) return null;
   const icon = <G i={list.every((a) => a.state === 'denied') ? 'x' : 'check'} s={14} />;
@@ -281,6 +325,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
     void send(always && !edited ? 'approve_for_session' : 'approve_once', what);
   };
 
+  const against = said ? ruleAgainst(said) : null;
   const canEdit = it.edit !== null || (it.words !== null && it.head.includes('sends as you'));
   const label = [it.head.replace(' · ', '. '), `from ${name}`, it.warn, it.amount, it.title, it.words].filter(Boolean).join('. ');
   const change = canEdit || it.next !== null;
@@ -361,9 +406,20 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
       {sheet && !sheet.ok ? <PrintOff gone={!sheet.printer} name={it.head.replace(/^Print on /, '')} onTurnOn={() => void actions.ask('machine.printer', { id: sheet.printer, what: 'agents' }).then((now) => now && readPaper())} onMyself={openSheet} /> : null}
       {pays ? <SpaceOver approval={a} /> : null}
       {refusal ? <Note>{refusal}</Note> : null}
-      {said ? <Note>{said}</Note> : null}
+      {against ? (
+        <div className="lob-stop" role="status">
+          <span className={p('two grow')}>
+            <span>This can’t be approved now</span>
+            <small className={p('muted')}>Your rule “{against}” is against it</small>
+          </span>
+          {/* The rule may be changed there, so the way to say yes is back after it. */}
+          <SeeTheRule name={against} onGo={() => setSaid(null)} />
+        </div>
+      ) : said ? (
+        <Note>{said}</Note>
+      ) : null}
       <div className={p('row g8 apr-f')} style={pays ? { marginTop: 14 } : undefined}>
-        <button type="button" className={p('btn gold')} disabled={busy || refusal !== null || (isPrint && sheet?.ok !== true) || (code.length > 0 && code.length < 3)} data-act="approve" onClick={() => yes()}>
+        {against ? null : <button type="button" className={p('btn gold')} disabled={busy || refusal !== null || (isPrint && sheet?.ok !== true) || (code.length > 0 && code.length < 3)} data-act="approve" onClick={() => yes()}>
           {pin ? (
             <>
               <G i="key" s={14} />
@@ -374,8 +430,8 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
           ) : (
             it.yes
           )}
-        </button>
-        {a.target.startsWith('trigger:new:') ? (
+        </button>}
+        {a.target.startsWith('trigger:new:') && !against ? (
           <Btn disabled={busy || refusal !== null} onClick={() => yes('turn_on')}>
             Approve and Turn It On
           </Btn>
@@ -386,7 +442,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
           </Btn>
         ) : null}
         {change ? (
-          <Btn data-act="edit" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+          <Btn data-act="edit" aria-pressed={editing} onClick={() => (setEditing(!editing), setSaid(null))}>
             {editing ? (canEdit ? 'Save' : 'Done') : 'Edit'}
           </Btn>
         ) : null}

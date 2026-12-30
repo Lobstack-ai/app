@@ -1571,7 +1571,7 @@ export interface MethodParams {
   'store.astac': { id: string; settings?: Record<string, string>; go?: boolean };
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
-  /** The rules that hold this workspace's Astac agents (server/src/rpcAstacRules.ts). Owner only, all of these. */
+  /** The rules that hold every agent in this workspace (server/src/rpcAstacRules.ts). Owner only, all of these. */
   'astacRules.get': Record<string, never>;
   /** Write one from a sentence, with a model. Nothing is turned on. `instead`: the rule it would replace. */
   'astacRules.write': { say: string; instead?: string };

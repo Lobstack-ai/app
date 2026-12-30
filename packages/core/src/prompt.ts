@@ -775,8 +775,9 @@ export type PolicyOutcome =
   /** `ruleId`: an approval rule said to ask, so "allow for this session" would not be read and is not offered. */
   /** `taint`: the run read outside content first (taint.ts); the card says so in this one line. */
   /** `hard`: one of the three things that always ask (hardAsks.ts); nothing could have let it through. */
-  | { action: 'ask'; ruleId?: string; taint?: string; hard?: HardAsk }
-  | { action: 'auto_deny'; reason: string; ruleId?: string };
+  /** `workspaceRule`: a rule that holds every agent here said so, by its name (runtime astac/rules.ts). */
+  | { action: 'ask'; ruleId?: string; taint?: string; hard?: HardAsk; workspaceRule?: string }
+  | { action: 'auto_deny'; reason: string; ruleId?: string; workspaceRule?: string };
 
 /** The MCP server name of every bot's built-in web tools (server/connectors/manager.ts). */
 export const BROWSER_SERVER = 'browser';

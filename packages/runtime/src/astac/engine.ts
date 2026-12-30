@@ -378,7 +378,7 @@ class AstacSession implements RuntimeSession {
     const detail = [
       ...(at.allows.length ? [`A yes lets it ${at.allows.join(', ')}.`] : []),
       ...at.acts.map((a) => `- ${a.words}`),
-      ...(at.acts.length && !at.all ? ['It may do more than this. Each one asks you again.'] : []),
+      ...(!at.all ? ['It may do more than this. Each one asks you again.'] : []),
       ...(at.stops ? [`Even with a yes it would stop: ${at.stops}`] : []),
     ].join('\n');
     const d = await this.ask({

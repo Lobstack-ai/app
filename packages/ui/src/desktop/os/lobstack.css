@@ -567,6 +567,21 @@
 .lobos #win-lob .p-th {
   margin: 0;
 }
+.lob-stop {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: var(--o-r-sm);
+  background: var(--chip);
+}
+.lob-stop + .lob-stop,
+.p-apr .lob-stop {
+  margin-top: 10px;
+}
+.p-apr .lob-stop + .p-apr-f {
+  margin-top: 16px !important;
+}
 .lob-did > button {
   display: inline-flex;
   align-items: center;

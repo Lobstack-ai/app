@@ -20,6 +20,7 @@ Installing always asks a person. "Never ask" and "always allow" don't apply to i
 | `code` | Commands in the agent's repository |
 | `files` | The agent's repository, or a folder of its own |
 | `model` | One question to the workspace's AI account, with no tools |
+| `helper` | Another agent here, such as Claude, Codex or Copilot. See below |
 | `notify`, `print` | The agent's message in the conversation |
 | `runs "every day at 9:00"` | A schedule, in your time zone |
 | `runs "when a file is added to in"`, `"when a row is added to Leads"`, `"when mail arrives"`, `"when https://… changes"` | An event, listed with your others. A file starts it within seconds, mail within a minute or so, and a page is looked at every 15 minutes |
@@ -31,6 +32,19 @@ Not yet: `calendar`. A program that uses one is told so in plain words, and can 
 A program lists the actions it uses. At install each one is matched with the real app: it has to exist, take what the program gives it, and be marked `!` unless it only reads. An app counts as only reading when its own server says so, or when we've read its code (`REVIEWED_READS` in `connectors/catalog.ts`). If an app changes what an action takes afterwards, the program stops using it until you install it again.
 
 `describe_app` shows an agent what a connected app offers, written as Astac.
+
+A package can use a connected app too. The card lists every action it declares next to the program's own, and each one is matched the same way.
+
+## Helpers
+
+A program can give a job to an agent that isn't a program: `helpers "Codex"`, then `helper.ask("Codex", "…")`. The card names each helper, and says it works with its own permissions. That card is the yes, so handing over a job doesn't ask again, unless the agent is set to always ask or a rule says otherwise.
+
+- The helper works in a conversation of its own, where you can follow it. In a channel it answers there, and only agents in that channel can be asked.
+- Its approvals are its own. It counts as having read another agent's words, so anything it sends or deletes asks you.
+- With nobody watching the program, nobody is watching the helper either.
+- The program waits up to 30 minutes. After that it's told the helper is still working, and the answer stays in the helper's conversation.
+- A program is held to the agent it was installed with. Another agent that later takes the same name isn't asked.
+- A program can't be a helper.
 
 ## Events
 
@@ -52,8 +66,26 @@ An agent that improves others can try a version with `workshop.rehearse`. It hea
 
 When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
 
+## Rules for every agent
+
+A person can set rules for the whole workspace, in Settings, What Agents Can Do. They are written in Astac and kept in `rules.astc`. A rule can stop something or have the person asked first. It can't allow anything.
+
+They hold every agent, not only the ones written in Astac:
+
+- **A program** is held where it acts, before its question is put to anybody.
+- **Any other agent**, Claude and Codex included, is held at the approval gate. `packages/server/src/agentActs.ts` says what it asks for in the rules' words: an app's action, a file, a command, a page, a payment or a job for another agent.
+
+A rule outranks "Never ask", "Always allow" and anything the agent has earned. It is looked at again when a person says yes, because a card can wait for days and its words can be changed. If the rules can't be read, whatever they might be about is stopped.
+
+What a rule can't see:
+
+- **Inside a command.** A rule about email doesn't know that a command sends one. A rule about `code.run` can stop or ask about the command itself.
+- **What an outside agent only reads** with its own tools, and what an agent on the Copilot engine only reads with the app's.
+- **Clicks and typing** on a web page or the person's screen. Those have their own approvals.
+- **Money moved inside an app**, such as a refund in PayPal, when the rule is about `pay`. A rule about that app sees it, and it always asks.
+
 ## In the code
 
 - `packages/runtime/src/astac/` runs programs. `language.ts` wraps the language's WebAssembly build, `hands.ts` maps each action to the app's tools, and `apps.ts` matches connected apps, `runFile.ts` keeps a run on disk while it goes, and `engine.ts` is the loop.
-- `packages/server/src/astacTools.ts` is the guide, the checker, installing, and setting up what starts it. `astacRuns.ts` carries runs on after a restart.
+- `packages/server/src/astacTools.ts` is the guide, the checker, installing, and setting up what starts it. `astacRuns.ts` carries runs on after a restart, and `astacHelper.ts` hands a job to a helper.
 - To bring in a new version of the language: `node scripts/sync-astac.mjs ../astac`.
