@@ -411,6 +411,92 @@ test "t" { expect 1 == 1 }`;
   });
 });
 
+describe('helpers', () => {
+  const ASKS = (who = 'Ops', job = 'Check the list') => `agent Morning {
+  uses helper
+  helpers "${who}"
+  fn main() -> Text {
+    let said = helper.ask("${who}", "${job}") else return "Nobody did it"
+    "It said: {said}"
+  }
+}
+test "t" { expect Morning.run() == "Nobody did it" }`;
+  const go = async (over: Record<string, unknown> = {}, channelId = kit.store.channels.dmFor(morning().id, 'Morning').id): Promise<string> => {
+    const thread = kit.store.threads.create({ channelId, botId: morning().id, title: 't' });
+    const { runId } = await kit.orchestrator.startRun({ threadId: thread.id, botId: morning().id, prompt: 'go', ...over });
+    await kit.orchestrator.waitFor(runId);
+    return kit.store.messages.get(kit.store.runs.require(runId).messageId)!.bodyMd;
+  };
+  const jobs = () => kit.store.threads.listByChannel(kit.store.channels.dmFor(ops.id, 'Ops').id).flatMap((t) => kit.store.runs.listByThread(t.id));
+
+  it('the card names who it can ask, and that they have their own permissions', async () => {
+    const text = await card({ program: ASKS(), why: 'x' });
+    expect(text).toContain('give work to Ops, with its own permissions');
+    expect(text).toContain('Ops works with its own permissions and asks you itself');
+    await expect(card({ program: ASKS('Codex'), why: 'x' })).rejects.toThrow('There’s no agent called Codex here. It can ask: ');
+  });
+
+  it('gives the job, waits, and gets the answer, with no card of its own', async () => {
+    await install({ program: ASKS(), why: 'x' });
+    const said = await go();
+    const [job, ...more] = jobs();
+    expect(more).toEqual([]);
+    expect(job).toMatchObject({ status: 'done', prompt: 'Check the list' });
+    expect(said).toBe(`It said: ${kit.store.messages.get(job!.messageId)!.bodyMd.trim()}`);
+    expect(kit.store.approvals.listPending()).toEqual([]);
+  });
+
+  it('an agent set to always ask still asks, and a rule on it can say no', async () => {
+    await install({ program: ASKS(), why: 'x' });
+    kit.store.bots.update(morning().id, { approvalPolicy: 'ask_always' });
+    const said = go();
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    expect(jobs()).toEqual([]);
+    expect(kit.store.approvals.listPending()).toMatchObject([{ intention: 'Give a job to Ops', detail: 'Check the list' }]);
+    await kit.orchestrator.decideApproval(kit.store.approvals.listPending()[0]!.id, 'approve_once');
+    expect(await said).toMatch(/^It said: /);
+    kit.store.bots.update(morning().id, { approvalPolicy: 'auto', approvalRules: [{ id: 'r', kind: 'custom_tool', decision: 'deny' }] as never });
+    expect(await go()).toContain('You said no to helper.ask');
+    expect(jobs()).toHaveLength(1);
+  });
+
+  it('nobody watching stays nobody watching', async () => {
+    await install({ program: ASKS(), why: 'x' });
+    const seen: unknown[] = [];
+    const start = kit.orchestrator.startRun.bind(kit.orchestrator);
+    kit.orchestrator.startRun = async (i) => (seen.push([i.botId, i.unattended ?? false, i.initiator ?? null]), start(i));
+    await go({ unattended: true });
+    expect(seen).toContainEqual([ops.id, true, 'handoff']);
+  });
+
+  it('asks the agent it was installed with, not another that takes its name later', async () => {
+    await install({ program: ASKS(), why: 'x' });
+    kit.store.bots.update(ops.id, { name: 'Old Ops' });
+    const other = kit.store.bots.create({ name: 'Ops', role: '', systemPrompt: '' });
+    expect(await go()).toMatch(/^It said: /);
+    expect(jobs()).toHaveLength(1);
+    expect(kit.store.channels.list().filter((c) => c.kind === 'dm' && c.memberBotIds.includes(other.id))).toEqual([]);
+    kit.store.bots.update(ops.id, { archived: true });
+    expect(await go()).toBe('Nobody did it');
+  });
+
+  it('a program can’t be a helper, and a rule can keep a job from one', async () => {
+    await install({ program: TELL().replaceAll('Morning', 'Clock'), why: 'x' });
+    await expect(card({ program: ASKS('Clock'), why: 'x' })).rejects.toThrow('Clock is a program');
+    await install({ program: ASKS('Ops', 'Delete the old lists'), why: 'x' });
+    astac.keepRules(dir, 'rule "Nobody deletes" {\n on helper.ask(name, job)\n refuse when job.lower().contains("delete")\n}');
+    expect(await go()).toBe('Nobody did it');
+    expect(jobs()).toEqual([]);
+  });
+
+  it('in a channel, only somebody who is in it', async () => {
+    await install({ program: ASKS(), why: 'x' });
+    const make = (memberBotIds: string[]) => kit.store.channels.create({ name: `room-${memberBotIds.length}`, kind: 'channel', memberBotIds } as never);
+    expect(await go({}, make([morning().id]).id)).toBe('Nobody did it');
+    expect(await go({}, make([morning().id, ops.id]).id)).toMatch(/^It said: /);
+  });
+});
+
 describe('connected apps', () => {
   const POST = `app slack {
   fn list_channels(limit: Int) -> Data
@@ -440,6 +526,38 @@ test "t" { expect 1 == 1 }`;
     await install({ program: POST, why: 'x', accounts: { slack: 'acme' } });
     expect(morning().connectorIds).toEqual([one.id]);
     expect(astac.settingsOf(dir, 'Morning').apps!.slack!.post_message).toMatchObject({ server: 'slack', tool: 'slack_post_message' });
+  });
+
+  it('a package that uses an app brings its actions to the card, and they are matched like the program’s own', async () => {
+    appTools = () => slack;
+    connect('slack', 'Acme');
+    const pack = `package "channels@1.0.0"
+// Slack channels.
+
+app slack {
+  fn post_message!(channel_id: Text, text: Text)
+}
+
+// Posts it.
+fn post!(to: Text, words: Text) uses slack { slack.post_message!(to, words) }
+
+test "t" { expect 1 == 1 }
+`;
+    const own = new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, connectors: { appTools: async (id) => appTools(id) }, now: () => clock.now, packages: [[`${astac.PACKAGES}channels@1.0.0.astc`, pack]] }).map((t) => [t.name, t]));
+    const program = `import "channels@1.0.0" uses slack
+agent Morning {
+  uses slack
+  fn main() { ask "Post?" { post!("C1", "Hi") } }
+}
+test "t" { expect 1 == 1 }`;
+    const tool = own.get('install_astac_program')!;
+    const detail = String(await tool.detailFor!({ program, why: 'x' }));
+    expect(detail).toContain('post message in Slack');
+    expect(detail).toContain('slack is your connection “Acme”');
+    await tool.handler({ program, why: 'x' }, { detail });
+    expect(astac.settingsOf(dir, 'Morning').apps!.slack!.post_message).toMatchObject({ tool: 'slack_post_message' });
+    appTools = () => slack.slice(0, 1);
+    await expect(Promise.resolve(tool.detailFor!({ program, why: 'x' }))).rejects.toThrow('no action called post_message');
   });
 
   it('believes “it only reads” from an app in the catalogue, and never from a server somebody typed in', async () => {

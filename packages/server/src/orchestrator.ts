@@ -111,6 +111,7 @@ import {
   type PastRunsView,
   astacProgram,
   isAstacInstall,
+  isToolOff,
   astacRunsDays,
   botRuntime,
   MAIN_SPACE,
@@ -144,12 +145,13 @@ import { carryOnRuns, originOf } from './astacRuns.js';
 import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
 import { SHELF } from './storeAstac.js';
+import { buildHelperTool, isJob } from './astacHelper.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney, publishesPublicly } from './connectors/catalog.js';
 import type { TeammateDispatcher } from './dispatch.js';
-import { buildLocalTools } from './localTools.js';
+import { buildLocalTools, type LocalToolContext } from './localTools.js';
 import { buildSkipStepTool, type WorkflowHooks } from './workflows.js';
 import type { TriggerToolHost } from './triggers/tools.js';
 import type { Renderer } from '@harness/browser/render';
@@ -3013,6 +3015,7 @@ export class Orchestrator {
     const desktopOffered = desktopAvailable && (desktopGrant !== null || active.askedForScreen);
     if (desktopOffered) void this.desktop?.prime(bot.id);
     const runsOn = active.way?.engineModel ?? engineModel(bot);
+    let startHandoffRun!: LocalToolContext['startHandoffRun'];
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
@@ -3062,7 +3065,7 @@ export class Orchestrator {
         current().askedHuman = question;
         current().askChoices = choices;
       },
-      startHandoffRun: (h) => {
+      startHandoffRun: (startHandoffRun = (h) => {
         const run = current();
         return this.handoff({
           ...h,
@@ -3078,7 +3081,7 @@ export class Orchestrator {
           client: run.client,
           takeRunSlot,
         });
-      },
+      }),
       /*
        * `split_work`'s waiting half.
        *
@@ -3294,7 +3297,10 @@ export class Orchestrator {
     const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors, project: worktree?.path ?? null }));
     if (astacProgram(botRuntime(bot))) {
-      localTools.push(buildWebSendTool());
+      localTools.push(
+        buildWebSendTool(),
+        buildHelperTool({ store: this.store, bot, threadId: thread.id, start: startHandoffRun, wait: (runId, ms) => this.awaitRuns([runId], ms).then(([r]) => r) }),
+      );
       // One that writes others finds these the way it finds everything else: in its folder.
       astac.stock(programs, SHELF);
     }
@@ -4278,7 +4284,7 @@ export class Orchestrator {
      * Either can still be refused by a rule, or by nobody watching.
      */
     if (outcome.action === 'auto_approve' && this.mustAsk(bot.id, active, ask)) return { action: 'ask' };
-    return astacProgram(botRuntime(bot)) ? this.programPolicy(outcome, active, ask, again) : outcome;
+    return astacProgram(botRuntime(bot)) ? this.programPolicy(bot, outcome, active, ask, again) : outcome;
   }
 
   /**
@@ -4289,10 +4295,20 @@ export class Orchestrator {
    * other agent would be refused. Nothing here can turn a card into a yes.
    * A question of its own (`ask`) waits the same way. A rule that says no, a
    * tool that is off, and installing stay refused.
+   *
+   * A job for a helper is the one thing that goes ahead: the install card named
+   * the helper and said it has its own permissions, and that was the yes. What
+   * the helper then does is judged as its own, starting out marked as having
+   * read a teammate's words, so anything it sends or deletes asks. An agent set
+   * to always ask, or a rule about this, still decides.
    */
-  private programPolicy(outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
+  private programPolicy(bot: Bot, outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
     if (outcome.action === 'auto_approve' && ((ask.kind === 'mcp' && !ask.readOnly) || ask.mustAsk)) return { action: 'ask' };
-    if (outcome.action !== 'auto_deny' || !active.unattended || !(['mcp', 'write'].includes(ask.kind) || (ask.kind === 'setup' && !isAstacInstall(ask)))) return outcome;
+    const job = isJob(ask);
+    if (job && (active.approvalPolicy ?? bot.approvalPolicy) !== 'ask_always' && (matchApprovalRule(bot.approvalRules, ask)?.decision ?? 'allow') === 'allow' && !isToolOff(bot.toolsOff, ask)) {
+      return { action: 'auto_approve', reason: 'You said yes to this helper when you installed the program.' };
+    }
+    if (outcome.action !== 'auto_deny' || !active.unattended || !(job || ['mcp', 'write'].includes(ask.kind) || (ask.kind === 'setup' && !isAstacInstall(ask)))) return outcome;
     const there = again(false);
     return there.action === 'auto_deny' ? outcome : { action: 'ask' };
   }

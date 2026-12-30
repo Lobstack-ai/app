@@ -198,6 +198,8 @@ export class Hands {
       }
       case 'model.answer':
         return this.d.model(a(0), a(1));
+      case 'helper.ask':
+        return this.help(a(0), a(1));
       case 'workshop.rehearse':
         return this.rehearsal(a(0), a(1));
       case 'web.send':
@@ -208,6 +210,17 @@ export class Hands {
         if (what.startsWith('calendar.')) throw new Miss('Lobstack isn’t connected to a calendar yet.');
         throw new Miss(`Lobstack doesn’t know how to do ${what} yet.`);
     }
+  }
+
+  /**
+   * A job for another agent. It works in a conversation of its own, with its
+   * own tools and its own approvals; the program gets the words it ends with.
+   */
+  private async help(who: string, job: string): Promise<string | null> {
+    const id = this.d.settings.helpers?.[who.trim().toLowerCase()];
+    if (!id) throw new Miss(`${this.d.name} was installed without ${who}. Install it again.`);
+    const said = await this.gated('give_job', { agent_id: id, name: who, job });
+    return said === null ? null : text(field(said, 'answer')).slice(0, MAX_READ);
   }
 
   /** A tool of the app's, through the gate. */

@@ -71,6 +71,8 @@ export interface AgentPowers {
   can: string[];
   asksFirst: string[];
   sites: string[];
+  /** Agents outside the program it may give a job to, by name. */
+  helpers: string[];
   limit: string | null;
   team: string[];
   /** Its schedule as written: "every Friday at 16:00". */

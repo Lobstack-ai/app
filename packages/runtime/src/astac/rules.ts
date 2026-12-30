@@ -108,6 +108,7 @@ const WANTS: Record<string, string> = {
   'code.run': 'Run',
   'code.push': 'Push code:',
   'model.answer': 'Ask the model:',
+  'helper.ask': 'Give a job to',
   'notify.tell': 'Tell you:',
 };
 /** One thing an agent does, short enough for a line: "Email ana@oak.com". */

@@ -20,6 +20,7 @@ Installing always asks a person. "Never ask" and "always allow" don't apply to i
 | `code` | Commands in the agent's repository |
 | `files` | The agent's repository, or a folder of its own |
 | `model` | One question to the workspace's AI account, with no tools |
+| `helper` | Another agent here, such as Claude, Codex or Copilot. See below |
 | `notify`, `print` | The agent's message in the conversation |
 | `runs "every day at 9:00"` | A schedule, in your time zone |
 | `runs "when a file is added to in"`, `"when a row is added to Leads"`, `"when mail arrives"`, `"when https://… changes"` | An event, listed with your others. A file starts it within seconds, mail within a minute or so, and a page is looked at every 15 minutes |
@@ -31,6 +32,19 @@ Not yet: `calendar`. A program that uses one is told so in plain words, and can 
 A program lists the actions it uses. At install each one is matched with the real app: it has to exist, take what the program gives it, and be marked `!` unless it only reads. An app counts as only reading when its own server says so, or when we've read its code (`REVIEWED_READS` in `connectors/catalog.ts`). If an app changes what an action takes afterwards, the program stops using it until you install it again.
 
 `describe_app` shows an agent what a connected app offers, written as Astac.
+
+A package can use a connected app too. The card lists every action it declares next to the program's own, and each one is matched the same way.
+
+## Helpers
+
+A program can give a job to an agent that isn't a program: `helpers "Codex"`, then `helper.ask("Codex", "…")`. The card names each helper, and says it works with its own permissions. That card is the yes, so handing over a job doesn't ask again, unless the agent is set to always ask or a rule says otherwise.
+
+- The helper works in a conversation of its own, where you can follow it. In a channel it answers there, and only agents in that channel can be asked.
+- Its approvals are its own. It counts as having read another agent's words, so anything it sends or deletes asks you.
+- With nobody watching the program, nobody is watching the helper either.
+- The program waits up to 30 minutes. After that it's told the helper is still working, and the answer stays in the helper's conversation.
+- A program is held to the agent it was installed with. Another agent that later takes the same name isn't asked.
+- A program can't be a helper.
 
 ## Events
 
@@ -55,5 +69,5 @@ When a program asks, the card you see is the action itself, such as the real ema
 ## In the code
 
 - `packages/runtime/src/astac/` runs programs. `language.ts` wraps the language's WebAssembly build, `hands.ts` maps each action to the app's tools, and `apps.ts` matches connected apps, `runFile.ts` keeps a run on disk while it goes, and `engine.ts` is the loop.
-- `packages/server/src/astacTools.ts` is the guide, the checker, installing, and setting up what starts it. `astacRuns.ts` carries runs on after a restart.
+- `packages/server/src/astacTools.ts` is the guide, the checker, installing, and setting up what starts it. `astacRuns.ts` carries runs on after a restart, and `astacHelper.ts` hands a job to a helper.
 - To bring in a new version of the language: `node scripts/sync-astac.mjs ../astac`.
