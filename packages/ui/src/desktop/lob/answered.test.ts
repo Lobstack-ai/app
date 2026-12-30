@@ -14,6 +14,8 @@ describe('what was already answered', () => {
     expect(answered([a('granted'), a('granted'), a('denied')], did)).toBe('You said yes twice and no once');
     expect(answered([a('denied'), a('denied')], did)).toBe('You said no twice');
     expect(answered([a('granted'), a('granted', 'policy'), a('expired')], did)).toBe('You said yes once, your rules allowed one and one went unanswered');
+    expect(answered([a('denied', 'policy')], did)).toBe('Your rules said no: Read the README');
+    expect(answered([a('denied', 'policy'), a('granted')], did)).toBe('You said yes once and your rules stopped one');
   });
 });
 describe('one agent, still talking', () => {

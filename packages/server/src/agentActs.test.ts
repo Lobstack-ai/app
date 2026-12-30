@@ -170,6 +170,13 @@ describe('a workspace’s rules, on an agent that isn’t a program', () => {
     expect(store.approvals.get(rows[0]!.id)!.state).toBe('denied');
   });
 
+  it('the rule behind "Ask Me Before Commands" is one the language reads, and it holds', async () => {
+    store.bots.update(botId, { approvalPolicy: 'auto' });
+    astac.keepRules(rulesAt, 'rule "Ask me before any command runs" {\n  on code.run\n  ask always\n}');
+    const { rows } = await run('approve the push');
+    expect(rows[0]).toMatchObject({ kind: 'shell', state: 'pending' });
+  });
+
   it('rules nobody can read stop what they might have been about', async () => {
     writeFileSync(join(rulesAt, 'rules.astc'), 'rule {');
     store.bots.update(botId, { approvalPolicy: 'auto' });

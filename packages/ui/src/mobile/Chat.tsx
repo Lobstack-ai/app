@@ -289,7 +289,8 @@ function Reply({ id, before, run }: { id: Id; before: Id | undefined; run: Run |
 /** A request you have answered, where it was asked. */
 function Answered({ approval }: { approval: Approval }): JSX.Element {
   const nav = useNav();
-  const [words] = SAID[approval.state === 'granted' ? 'yes' : 'no'];
+  const own = approval.decidedBy === 'policy';
+  const [words] = SAID[approval.state === 'granted' ? (own ? 'alone' : 'yes') : own ? 'blocked' : 'no'];
   return (
     <div className={m('m blk')}>
       <button type="button" className={`${m('box ag-ans')} mob-wide`} onClick={() => nav.open({ name: 'receipt', id: approval.runId })}>
