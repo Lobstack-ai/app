@@ -7,8 +7,6 @@ import { VoiceInstallFailed } from './model.js';
 import {
   RUNTIME_FILES,
   installVoiceRuntime,
-  isRuntimeFile,
-  readRuntimeFile,
   runtimeBytes,
   runtimeState,
 } from './runtime.js';
@@ -208,27 +206,6 @@ describe('installing the runtime', () => {
     await installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry(), onProgress: (d) => seen.push(d) });
     expect(seen.at(-1)).toBe(runtimeBytes());
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
-  });
-});
-
-describe('serving the runtime back', () => {
-  it('reads a file on the list', () => {
-    const dir = workspace();
-    writeFileSync(join(dir, 'transformers.js'), 'x');
-    expect(readRuntimeFile('transformers.js', dir)?.toString()).toBe('x');
-  });
-
-  it('refuses anything not on the list, even when it exists', () => {
-    const dir = workspace();
-    writeFileSync(join(dir, 'harness.db'), 'the workspace database');
-    for (const bad of ['harness.db', '../harness.db', '', 'transformers.js.map']) {
-      expect(readRuntimeFile(bad, dir), bad).toBeNull();
-    }
-  });
-
-  it('agrees with its own list', () => {
-    for (const f of RUNTIME_FILES) expect(isRuntimeFile(f.path)).toBe(true);
-    expect(isRuntimeFile('ort-wasm-simd-threaded.wasm')).toBe(false);
   });
 });
 

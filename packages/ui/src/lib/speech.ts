@@ -59,6 +59,12 @@ export async function prepareEars(on: (done: number, total: number) => void): Pr
   }
 }
 
+/** Writes a recording down, on this computer. */
+export async function hear(audio: string): Promise<string> {
+  if (!actions) throw new Error('Lobstack isn’t ready to listen yet. Try again in a moment.');
+  return (await actions.transport.request('speech.hear', { audio })).text;
+}
+
 /** Which voice says something, and how: the agent's own, else yours. */
 export function voiceFor(botId?: string | null): string {
   const { who, each } = voicePrefs.get();

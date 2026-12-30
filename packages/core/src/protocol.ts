@@ -231,7 +231,7 @@ import type {
  *
  * 28: a team's jobs (`channel.update` plays, `relay.start` channelId, play and
  * capUsd), alarms an agent or the person sets (`alarm.*`, `agent.told`), and
- * the voice that reads things out (`speech.*`).
+ * the voice that reads things out and what writes down yours (`speech.*`).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
@@ -1422,6 +1422,8 @@ export interface MethodParams {
   'speech.remove': Record<string, never>;
   /** A one-time address, `/speech/<id>`, that streams these words as 16-bit mono sound. */
   'speech.say': { text: string; voice?: string; pace?: SpeechPace };
+  /** Writes down a recording, on this computer: 16-bit mono sound at HEAR_RATE, in base64. No text when no words were in it. */
+  'speech.hear': { audio: string };
   'alarm.list': Record<string, never>;
   'alarm.set': { label: string; at: string; repeat?: AlarmRepeat };
   /** Turn one off, for good. */
@@ -2617,6 +2619,7 @@ export interface MethodResults {
   'speech.install': SpeechView;
   'speech.remove': SpeechView;
   'speech.say': { id: string; rate: number };
+  'speech.hear': { text: string };
   'alarm.list': { alarms: Alarm[] };
   'alarm.set': Alarm;
   'alarm.stop': { ok: true };

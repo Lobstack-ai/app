@@ -493,6 +493,7 @@
     "space.reopen",
     "space.save",
     "speech.get",
+    "speech.hear",
     "speech.install",
     "speech.remove",
     "speech.say",

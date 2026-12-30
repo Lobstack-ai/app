@@ -1,3 +1,5 @@
+import { HEAR_RATE } from '@harness/core';
+
 /**
  * Holding a button down and getting audio out of it.
  *
@@ -5,13 +7,12 @@
  * and it hands back mono 16kHz samples — which is what a speech model wants
  * and what nothing else in the browser produces without being asked.
  *
- * WHY 16kHz MONO FLOAT, CONVERTED HERE
+ * WHY NOT A RECORDER
  *
- * `MediaRecorder` gives WebM/Opus at whatever rate the device likes, usually
- * 48kHz stereo. Whisper wants 16kHz mono `Float32Array`. Somebody has to do
- * that conversion and it may as well be the file that already has an
- * `AudioContext` open, rather than the transcription code, which would
- * otherwise have to know about container formats to do its job.
+ * `MediaRecorder` was here, and what it recorded was opened again to get at the
+ * sound. A Mac's window records a kind of MP4 it then can't open, and the
+ * Linux one has no recorder at all, so the microphone failed on both. The
+ * sound is taken as it is instead, and brought to the 16kHz a speech model takes.
  *
  * WHY THE PERMISSION STATES ARE SEPARATE FROM THE FAILURE STATES
  *
@@ -22,8 +23,8 @@
  * this that gets built by accident.
  */
 
-/** 16kHz, because that is the rate Whisper's feature extractor expects. */
-export const TARGET_SAMPLE_RATE = 16_000;
+/** The rate the listening takes. */
+export const TARGET_SAMPLE_RATE = HEAR_RATE;
 
 /**
  * Shorter than this and it is a mis-click, not speech.
@@ -73,11 +74,16 @@ export interface Recording {
   ms: number;
 }
 
+/** What is being heard. */
+export interface Capture {
+  /** Stops, and gives back all of it: one channel, at the microphone's own rate. */
+  end: () => Promise<{ sound: Float32Array; rate: number }>;
+}
+
 /** The browser pieces this needs, injected so the whole thing is testable. */
 export interface RecorderEnv {
   getUserMedia: (c: MediaStreamConstraints) => Promise<MediaStream>;
-  Recorder: typeof MediaRecorder;
-  decode: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
+  capture: (stream: MediaStream) => Promise<Capture>;
   now: () => number;
 }
 
@@ -90,22 +96,52 @@ export interface RecorderEnv {
  */
 export function browserEnv(): RecorderEnv | null {
   const media = globalThis.navigator?.mediaDevices;
-  if (!media?.getUserMedia || typeof MediaRecorder === 'undefined') return null;
+  if (!media?.getUserMedia || typeof AudioContext === 'undefined') return null;
+  return { getUserMedia: (c) => media.getUserMedia(c), capture, now: () => Date.now() };
+}
+
+/** About a twelfth of a second at a time. */
+const PIECE = 4096;
+/** A sound system that has gone to sleep never hands over the last piece, and what came before it is still good. */
+const LAST_MS = 500;
+/*
+ * A script processor, not a worklet, on purpose. A worklet is a file the
+ * browser fetches by a way of its own, past what serves the installed app's
+ * pages, and there it was not found. This needs no file, and every window has it.
+ */
+async function capture(stream: MediaStream): Promise<Capture> {
+  const ctx = new AudioContext();
+  void ctx.resume().catch(() => undefined);
+  const parts: Float32Array[] = [];
+  let n = 0;
+  let last: (() => void) | null = null;
+  const tap = ctx.createScriptProcessor(PIECE, 1, 1);
+  tap.onaudioprocess = ({ inputBuffer }) => {
+    if (n < (MAX_SPEECH_MS / 1000) * ctx.sampleRate) {
+      parts.push(inputBuffer.getChannelData(0).slice());
+      n += inputBuffer.length;
+    }
+    last?.();
+  };
+  /* To the speakers, where it says nothing: it runs only when it leads there. */
+  ctx.createMediaStreamSource(stream).connect(tap).connect(ctx.destination);
   return {
-    getUserMedia: (c) => media.getUserMedia(c),
-    Recorder: MediaRecorder,
-    decode: async (bytes) => {
-      // Constructed per decode and closed after: a page that opens an
-      // AudioContext and keeps it holds an audio device awake, which on a
-      // laptop is a battery complaint nobody traces back here.
-      const ctx = new AudioContext();
-      try {
-        return await ctx.decodeAudioData(bytes);
-      } finally {
-        void ctx.close();
+    end: async () => {
+      await new Promise<void>((ok) => {
+        last = ok;
+        setTimeout(ok, LAST_MS);
+      });
+      tap.onaudioprocess = null;
+      tap.disconnect();
+      void ctx.close().catch(() => undefined);
+      const sound = new Float32Array(n);
+      let at = 0;
+      for (const x of parts) {
+        sound.set(x, at);
+        at += x.length;
       }
+      return { sound, rate: ctx.sampleRate };
     },
-    now: () => Date.now(),
   };
 }
 
@@ -136,16 +172,6 @@ export async function startRecording(env: RecorderEnv | null = browserEnv()): Pr
     throw new RecordingFailed(permissionReason(err));
   }
 
-  const recorder = new env.Recorder(stream);
-  const chunks: Blob[] = [];
-  const startedAt = env.now();
-  let settled = false;
-
-  recorder.ondataavailable = (e: BlobEvent) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  };
-  recorder.start();
-
   /*
    * Every exit releases the stream.
    *
@@ -157,45 +183,43 @@ export async function startRecording(env: RecorderEnv | null = browserEnv()): Pr
   const release = (): void => {
     for (const track of stream.getTracks()) track.stop();
   };
-
-  const ceiling = setTimeout(() => {
-    if (recorder.state === 'recording') recorder.stop();
-  }, MAX_SPEECH_MS);
+  let heard: Capture;
+  try {
+    heard = await env.capture(stream);
+  } catch {
+    release();
+    throw new RecordingFailed('failed');
+  }
+  const startedAt = env.now();
+  let settled = false;
+  const ceiling = setTimeout(release, MAX_SPEECH_MS);
 
   return {
     cancel: () => {
       if (settled) return;
       settled = true;
       clearTimeout(ceiling);
-      if (recorder.state !== 'inactive') recorder.stop();
       release();
+      void heard.end().catch(() => undefined);
     },
     stop: async () => {
       if (settled) throw new RecordingFailed('failed');
       settled = true;
       clearTimeout(ceiling);
-
       const ms = env.now() - startedAt;
-      const done = new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve();
-      });
-      if (recorder.state !== 'inactive') recorder.stop();
-      await done;
-      release();
-
+      let got: { sound: Float32Array; rate: number };
+      try {
+        got = await heard.end();
+      } catch {
+        throw new RecordingFailed('failed');
+      } finally {
+        release();
+      }
       // Checked after the stream is released, so a tap still turns the
       // microphone off before it reports that it heard nothing.
       if (ms < MIN_SPEECH_MS) throw new RecordingFailed('too-short');
-      if (chunks.length === 0) throw new RecordingFailed('failed');
-
-      const bytes = await new Blob(chunks).arrayBuffer();
-      let audio: AudioBuffer;
-      try {
-        audio = await env.decode(bytes);
-      } catch {
-        throw new RecordingFailed('failed');
-      }
-      return { samples: toMono16k(audio), ms };
+      if (got.sound.length === 0) throw new RecordingFailed('failed');
+      return { samples: to16k(got.sound, got.rate), ms };
     },
   };
 }
@@ -215,40 +239,19 @@ function permissionReason(err: unknown): RecorderError {
 }
 
 /**
- * Down to mono, then down to 16kHz.
- *
- * Channels are averaged rather than the first one taken: on a stereo capture
- * where the person sat nearer one microphone, keeping only the left channel
- * can halve the level or drop the voice entirely.
- *
- * The resample is linear interpolation, which is not the best available and is
- * the right trade here: the alternative is an OfflineAudioContext render,
- * which is a second decode of the whole clip to remove aliasing that a speech
- * model trained on telephone audio is not sensitive to.
+ * Down to 16kHz. Each sample is the average of the ones it stands for: taking
+ * one in three folds the hiss of an "s" or a "th" down into the words.
  */
-export function toMono16k(audio: AudioBuffer): Float32Array {
-  const channels = audio.numberOfChannels;
-  const source = audio.getChannelData(0);
-  const mono = new Float32Array(source.length);
-  mono.set(source);
-  for (let c = 1; c < channels; c += 1) {
-    const next = audio.getChannelData(c);
-    for (let i = 0; i < mono.length; i += 1) mono[i] = (mono[i] ?? 0) + (next[i] ?? 0);
-  }
-  if (channels > 1) {
-    for (let i = 0; i < mono.length; i += 1) mono[i] = (mono[i] ?? 0) / channels;
-  }
-
-  if (audio.sampleRate === TARGET_SAMPLE_RATE) return mono;
-
-  const ratio = audio.sampleRate / TARGET_SAMPLE_RATE;
-  const out = new Float32Array(Math.max(1, Math.floor(mono.length / ratio)));
+export function to16k(sound: Float32Array, rate: number): Float32Array {
+  if (rate === TARGET_SAMPLE_RATE) return sound;
+  const ratio = rate / TARGET_SAMPLE_RATE;
+  const out = new Float32Array(Math.max(1, Math.floor(sound.length / ratio)));
   for (let i = 0; i < out.length; i += 1) {
-    const at = i * ratio;
-    const low = Math.floor(at);
-    const high = Math.min(low + 1, mono.length - 1);
-    const t = at - low;
-    out[i] = (mono[low] ?? 0) * (1 - t) + (mono[high] ?? 0) * t;
+    const from = Math.floor(i * ratio);
+    const to = Math.min(sound.length, Math.max(from + 1, Math.floor((i + 1) * ratio)));
+    let sum = 0;
+    for (let k = from; k < to; k += 1) sum += sound[k]!;
+    out[i] = sum / (to - from);
   }
   return out;
 }
