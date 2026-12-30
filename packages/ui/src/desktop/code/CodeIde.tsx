@@ -660,7 +660,7 @@ export function CodeIde({ place, front, trouble = null, onPlace, reveal }: IdePr
   const whereRows = (): Item[] => [
     { label: '✓ This Computer', note: 'Free', run: () => s.note(s.root ? s.root.root : 'Runs on this computer') },
     { label: 'Lobstack Computer', note: 'Not connected', run: () => s.note('No Lobstack Computer is connected, so this project runs here') },
-    { label: 'Lobstack Cloud', note: 'Not open yet', run: () => s.note('Projects can’t run in Lobstack Cloud yet, so this one runs here') },
+    { label: 'Lobstack Cloud', note: 'Not for projects yet', run: () => s.note('Projects can’t run in Lobstack Cloud yet, so this one runs here') },
   ];
   const bellRows = (): Item[] => {
     const here = new Set(state.bots.filter((x) => x.repoId === place?.repoId).map((x) => x.id));

@@ -24,11 +24,13 @@ const SAYS: Record<Rest, { title: string; lead: string; button: string }> = {
   },
   signed_out: {
     title: 'You’re Signed Out',
-    lead: 'Your agents carry on. Open this computer again from your Lobstack account.',
-    button: 'Open My Account',
+    lead: 'Your agents carry on. Log in to Lobstack to open this computer again.',
+    button: 'Log In',
   },
 };
 export const ACCOUNT_URL = 'https://www.lobstack.ai/dashboard/computers';
+/** Logs them in if it has to, then opens the computer. */
+const OPEN_URL = 'https://www.lobstack.ai/cloud';
 
 export function Resting({ why, go = (to) => (to ? globalThis.location.assign(to) : globalThis.location.reload()) }: { why: Rest; go?: (to: string | null) => void }): JSX.Element {
   const says = SAYS[why];
@@ -41,7 +43,7 @@ export function Resting({ why, go = (to) => (to ? globalThis.location.assign(to)
         <h1 id="os-resting-t">{says.title}</h1>
         <p id="os-resting-l" className={p('muted')}>{says.lead}</p>
         <div ref={button}>
-          <Btn kind="white" onClick={() => go(why === 'asleep' ? null : ACCOUNT_URL)}>{says.button}</Btn>
+          <Btn kind="white" onClick={() => go(why === 'asleep' ? null : why === 'capped' ? ACCOUNT_URL : OPEN_URL)}>{says.button}</Btn>
         </div>
       </div></div>
     </div>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
@@ -10,7 +10,8 @@ import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher } from './dispatch.js';
 import { Orchestrator } from './orchestrator.js';
 import { Scheduler } from './routines.js';
-import { dispatch, signOutLobstack, type RpcDeps } from './rpc.js';
+import { dispatch, moveIntoCloud, signOutLobstack, type RpcDeps } from './rpc.js';
+import { moveInOnce, type CloudWelcome } from './cloud.js';
 import { RuntimeHost } from './runtimeHost.js';
 import { openFileVault } from './vault.js';
 import { loadConfig } from './config.js';
@@ -340,3 +341,98 @@ async function thisDeviceWarm(): Promise<void> {
   const { thisDevice } = await import('./device.js');
   await thisDevice().warm();
 }
+
+/** Lobstack Cloud: seeing and making the one computer, and what a new one does the first time it starts. */
+describe('a cloud computer', () => {
+  const COMPUTER = { id: 'c1', name: 'Office', address: 'quiet-otter-48213.lobstack.cloud', state: 'new', paused: null };
+  /** lobstack.ai's cloud routes, answering in turn. */
+  const site = (...answers: Array<[status: number, body: unknown] | 'offline'>) => {
+    const sent: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = [];
+    const fetch = (async (url: string, init: RequestInit) => {
+      sent.push({ method: init.method ?? 'GET', path: new URL(url).pathname, body: init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null });
+      const a = answers.shift();
+      if (!a || a === 'offline') throw new TypeError('fetch failed');
+      return Response.json(a[1], { status: a[0] });
+    }) as unknown as typeof globalThis.fetch;
+    h.deps.account = new AccountService({ site: async () => ({ baseUrl: BASE, apiKey: h.key }), onChange: () => undefined, onRevoked: async () => undefined, fetch });
+    return { sent, fetch };
+  };
+  const offer = { available: true, computer: null, firstCapUsd: 10, pricePerHour: 0.1 };
+
+  it('says what one would cost, or why there is none to have', async () => {
+    const openUrl = `${BASE}/cloud`;
+    for (const [answer, want] of [
+      [[200, offer], { status: 'ready', computer: null, offer: { pricePerHour: 0.1, capUsd: 10 } }],
+      [[200, { available: false, computer: null }], { status: 'unavailable', computer: null, offer: null }],
+      [[503, { error: 'x', code: 'CLOUD_NOT_READY' }], { status: 'unavailable', computer: null, offer: null }],
+      [[404, {}], { status: 'unavailable', computer: null, offer: null }],
+      [[200, { available: true, computer: null }], { status: 'unavailable', computer: null, offer: null }],
+      [[401, { code: 'key_expired' }], { status: 'again', computer: null, offer: null }],
+      ['offline', { status: 'offline', computer: null, offer: null }],
+      [[200, { available: true, computer: COMPUTER }], { status: 'ready', computer: COMPUTER, offer: null }],
+    ] as const) {
+      site(answer as never);
+      expect(await h.call('cloud.get')).toEqual({ ...want, openUrl });
+    }
+  });
+
+  it('is made with its name and the picked agents’ rules, and no key of theirs', async () => {
+    const rae = h.store.bots.create({ name: 'Rae', role: 'Mail', systemPrompt: 'Answer the mail.' });
+    h.store.bots.create({ name: 'Sol', role: 'Home', systemPrompt: 'Stay home.' });
+    const s = site([201, { id: 'c1' }], [200, { available: true, computer: COMPUTER }]);
+    expect(await h.call('cloud.create', { name: ' Office ', botIds: [rae.id] })).toMatchObject({ status: 'ready', computer: { state: 'new' } });
+    expect(s.sent[0]).toMatchObject({ method: 'POST', path: '/api/v1/cloud/computers', body: { name: 'Office' } });
+    const agents = String(s.sent[0]!.body!.agents);
+    expect(agents).toContain('Answer the mail.');
+    expect(agents).not.toContain('Stay home.');
+    expect(agents).not.toContain(h.key);
+  });
+
+  it('one that was made though the answer was lost is found, and a refusal is said', async () => {
+    site('offline', [200, { available: true, computer: COMPUTER }]);
+    expect(await h.call('cloud.create', { name: 'Office' })).toMatchObject({ computer: { id: 'c1' } });
+    site([409, { error: 'You already have one.', code: 'CLOUD_HAS_ONE' }], [200, { available: true, computer: COMPUTER }]);
+    expect(await h.call('cloud.create', { name: 'Office' })).toMatchObject({ computer: { id: 'c1' } });
+    site([403, { error: 'Only owners can.', code: 'POLICY_KEY_CREATORS' }]);
+    await expect(h.call('cloud.create', { name: 'Office' })).rejects.toThrow('Only owners can.');
+    site('offline', 'offline');
+    await expect(h.call('cloud.create', { name: 'Office' })).rejects.toThrow(/Can’t reach Lobstack/);
+    await expect(h.call('cloud.create', { name: ' ' })).rejects.toThrow(/name/);
+  });
+
+  it('the first start brings the login, the name and the agents, once', async () => {
+    h.store.bots.create({ name: 'Rae', role: 'Mail', systemPrompt: 'Answer the mail.' });
+    const { text } = await h.call<{ text: string }>('pack.export', { knowledge: false });
+    const there = await makeHarness();
+    await writeCredential(there.deps.vault, 'lobstack', '', BASE);
+    const names: string[] = [];
+    const done: boolean[] = [];
+    there.deps.workspaces = { active: () => ({ id: 'w1' }), rename: (_id: string, name: string) => void names.push(name) } as unknown as RpcDeps['workspaces'];
+    there.deps.setup = { finish: () => void done.push(true) } as unknown as RpcDeps['setup'];
+    const marker = join(there.dir, 'me', 'first');
+    const settings = { alarmUrl: `${BASE}/api/cloud/alarm`, alarmKey: 'k'.repeat(43) };
+    const key = `lsk_live_${'a'.repeat(56)}`;
+    const s = site('offline', [200, { name: 'Office', login: { apiKey: key, orgName: 'Reef Co' }, agents: text }], [200, { ok: true }]);
+    const first = moveInOnce(settings, marker, (it: CloudWelcome) => moveIntoCloud(there.deps, it), s.fetch, 1);
+    expect(first.busy()).toBe(true);
+    await first.over;
+    expect(first.busy()).toBe(false);
+    expect(s.sent.map((r) => [r.path, r.body])).toEqual([['/api/cloud/welcome', {}], ['/api/cloud/welcome', {}], ['/api/cloud/welcome', { done: true }]]);
+    expect(await readCredential(there.deps.vault, 'lobstack')).toBe(key);
+    expect([names, done, there.store.bots.list().map((b) => b.name)]).toEqual([['Office'], [true], ['Rae']]);
+    expect(existsSync(marker)).toBe(true);
+    /* The next start asks nothing. */
+    await moveInOnce(settings, marker, async () => { throw new Error('again'); }, s.fetch, 1).over;
+    expect(s.sent).toHaveLength(3);
+    there.scheduler.stop();
+    there.store.close();
+    rmSync(there.dir, { recursive: true, force: true });
+  });
+
+  it('with nothing waiting it starts as any other, and does not mark it done', async () => {
+    const marker = join(h.dir, 'first');
+    const s = site([404, { code: 'CLOUD_NOTHING_WAITING' }]);
+    await moveInOnce({ alarmUrl: `${BASE}/api/cloud/alarm`, alarmKey: 'k' }, marker, async () => { throw new Error('nothing to move'); }, s.fetch, 1).over;
+    expect([s.sent.length, existsSync(marker)]).toEqual([1, false]);
+  });
+});
