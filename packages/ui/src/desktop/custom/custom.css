@@ -811,6 +811,31 @@
   box-shadow: none;
 }
 
+/* A code brought back from a company's page. */
+.os-lfbring {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+}
+.p-lf-page .os-lfbring > .p-btn {
+  height: 36px;
+  margin: 0;
+}
+.os-lfbring input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: inherit;
+  font: inherit;
+}
+
 /* Models and Plans: the providers fold out of one row, and a plan's own details out of its row. */
 .lobos .os-providers {
   display: block;

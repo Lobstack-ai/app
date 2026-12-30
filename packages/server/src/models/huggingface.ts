@@ -48,7 +48,11 @@ async function token(body: Record<string, string>, f: typeof fetch, now: number)
   });
   if (res.status === 400 || res.status === 401) throw new LoggedOut(`Hugging Face wouldn’t give Lobstack a key (${res.status}). Log in again.`);
   if (!res.ok) throw new Error(`Hugging Face answered ${res.status}. Try again in a minute.`);
-  const j = (await res.json()) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+  return keyFrom(await res.json(), now);
+}
+
+function keyFrom(body: unknown, now: number): HfLogin {
+  const j = body as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
   if (typeof j.access_token !== 'string' || !j.access_token) throw new Error('Hugging Face gave no key. Start again.');
   const lasts = typeof j.expires_in === 'number' && j.expires_in > 0 ? j.expires_in * 1000 : LASTS_MS;
   return { key: j.access_token, login: { refresh: typeof j.refresh_token === 'string' && j.refresh_token ? j.refresh_token : null, until: now + lasts, lasts } };
@@ -68,6 +72,38 @@ export async function huggingFaceLogin(o: { signal: AbortSignal; onUrl: (url: st
     },
   });
   return token({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier }, o.fetchImpl, o.now());
+}
+
+/**
+ * The same from another computer: a code to type on Hugging Face's page. It is
+ * good for five minutes, so a new one comes when it runs out.
+ */
+export async function huggingFaceCode(o: { signal: AbortSignal; onCode: (url: string, code: string) => void; fetchImpl: typeof fetch; now: () => number; wait?: (ms: number) => Promise<void> }): Promise<HfLogin> {
+  const wait = o.wait ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms).unref()));
+  const post = (path: string, body: Record<string, string>): Promise<Response> =>
+    o.fetchImpl(`${HUGGING_FACE}${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: CLIENT_ID, ...body }), redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  for (let codes = 0; codes < 3 && !o.signal.aborted; codes += 1) {
+    const res = await post('/oauth/device', { scope: SCOPES });
+    const d = (res.ok ? await res.json() : {}) as { device_code?: unknown; user_code?: unknown; verification_uri?: unknown; expires_in?: unknown; interval?: unknown };
+    const url = String(d.verification_uri ?? '');
+    if (typeof d.device_code !== 'string' || typeof d.user_code !== 'string' || !/^https:\/\/(?:hf\.co|huggingface\.co)\//.test(url)) throw new Error(`Hugging Face gave no code (${res.status}). Try again in a minute.`);
+    o.onCode(url, d.user_code);
+    const until = o.now() + (typeof d.expires_in === 'number' ? d.expires_in : 300) * 1000;
+    let every = (typeof d.interval === 'number' && d.interval > 0 ? d.interval : 5) * 1000;
+    while (o.now() < until && !o.signal.aborted) {
+      await wait(every);
+      if (o.signal.aborted) break;
+      const r = await post('/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: d.device_code });
+      if (r.ok) return keyFrom(await r.json(), o.now());
+      const why = ((await r.json().catch(() => ({}))) as { error?: unknown }).error;
+      if (why === 'authorization_pending') continue;
+      if (why === 'slow_down') every += 5000;
+      else if (why === 'access_denied') throw new Error('Hugging Face wasn’t allowed.');
+      else if (why === 'expired_token') break;
+      else throw new Error(`Hugging Face wouldn’t give Lobstack a key (${r.status}). Start again.`);
+    }
+  }
+  throw new Error(o.signal.aborted ? 'Cancelled.' : 'Hugging Face didn’t hear back in time. Start again.');
 }
 
 /** A new key for one that is running out. Throws `LoggedOut` when the person has to log in again. */

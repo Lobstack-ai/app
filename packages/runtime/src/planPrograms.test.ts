@@ -8,7 +8,7 @@ import type { AcpAgentLaunch } from './acp.js';
 import { OutsideAgentCatalog } from './acpAgents.js';
 import { resolveCopilotCli } from './copilot.js';
 import { catchPage, isPageOf } from './loginPage.js';
-import { ClaudeProgram, copilotExe, CopilotProgram, GrokProgram, KimiProgram, kimiRegion, type LoginStep } from './planPrograms.js';
+import { ClaudeProgram, CodexProgram, copilotExe, CopilotProgram, GrokProgram, KimiProgram, kimiRegion, type LoginStep } from './planPrograms.js';
 
 const posixOnly = it.skipIf(process.platform === 'win32');
 
@@ -31,6 +31,45 @@ describe('the log-in page is found out, so LobstackOS can show it', () => {
       { url: 'https://claude.com/cai/oauth/authorize?a=1&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback&b=2', code: null },
     ]);
     expect(readdirSync(join(dir, 'work')), 'the address is gone once it is read').toEqual([]);
+  });
+
+  posixOnly('from another computer, Claude Code gives a page that ends with a code, and gets the code back', async () => {
+    const { launch, dir } = program(`[ "$2 $3 $4" = "auth login --claudeai" ] || exit 3
+printf 'Opening browser to sign in…\\nIf the browser didn’t open, visit: https://claude.ai/oauth/authorize?code=true&a=1\\n'
+printf 'Paste code here if prompted > '
+read code; [ "$code" = short ] && { printf "That doesn't look like the full code. Copy all of it, including the # in the middle.\\\\n"; read code; }; echo "$code" > "$HOME/code"; [ "$code" = "abc#def" ] || { echo "That code wasn't accepted" >&2; exit 1; }`);
+    const env = { ...process.env, HOME: dir };
+    const go = async (...codes: string[]): Promise<LoginStep[]> => {
+      const steps: LoginStep[] = [];
+      await new ClaudeProgram({ launch: async () => launch, env, workDir: join(dir, 'work') }).login((s) => steps.push(s), new AbortController().signal, { away: true, code: async () => codes.shift()! });
+      return steps;
+    };
+    expect(await go('abc# def')).toEqual([
+      { url: null, code: null },
+      { url: 'https://claude.ai/oauth/authorize?code=true&a=1', code: null, paste: true },
+    ]);
+    expect(readFileSync(join(dir, 'code'), 'utf8').trim()).toBe('abc#def');
+    /* Half a code: it says so and waits for the rest, and isn't started again. */
+    expect((await go('short', 'abc#def')).slice(1)).toEqual([
+      { url: 'https://claude.ai/oauth/authorize?code=true&a=1', code: null, paste: true },
+      { url: 'https://claude.ai/oauth/authorize?code=true&a=1', code: null, paste: true, note: expect.stringContaining('isn’t the whole code') },
+    ]);
+    await expect(go('nope')).rejects.toThrow('Claude didn’t accept that code');
+  });
+
+  posixOnly('from another computer, Codex gives a code to type on its page', async () => {
+    const { launch } = program(`while read line; do
+  id=$(echo "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
+  case "$line" in
+    *account/login/start*) echo "$line" | grep -q chatgptDeviceCode || exit 3
+      echo "{\\"id\\":$id,\\"result\\":{\\"type\\":\\"chatgptDeviceCode\\",\\"loginId\\":\\"l1\\",\\"verificationUrl\\":\\"https://auth.openai.com/codex/device\\",\\"userCode\\":\\"ABCD-12345\\"}}"
+      echo '{"method":"account/login/completed","params":{"loginId":"l1","success":true,"error":null}}' ;;
+    *) [ -n "$id" ] && echo "{\\"id\\":$id,\\"result\\":{}}" ;;
+  esac
+done`);
+    const steps: LoginStep[] = [];
+    await new CodexProgram({ launch: async () => ({ ...launch, program: launch.command }), env: process.env }).login((s) => steps.push(s), new AbortController().signal, { away: true, code: () => new Promise(() => undefined) });
+    expect(steps.at(-1)).toEqual({ url: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' });
   });
 
   posixOnly('a page that isn’t the company’s own is never shown, and the login starts again in the person’s browser', async () => {

@@ -359,6 +359,7 @@
     "phone.telegramConnect",
     "phone.telegramRemove",
     "plan.cancel",
+    "plan.code",
     "plan.finish",
     "plan.key",
     "plan.logout",

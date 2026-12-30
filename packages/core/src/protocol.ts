@@ -2041,7 +2041,10 @@ export interface MethodParams {
   /** A key for a company in the catalog. Empty: forget it. */
   'models.sellerKey': { seller: string; key: string };
   /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
-  'plan.start': { plan: PlanId };
+  /** `away`: the window is on another computer, so a page can't come back to this one by itself. */
+  'plan.start': { plan: PlanId; away?: boolean };
+  /** The code the company's page ended with (`PlanProgress.paste`). */
+  'plan.code': { plan: PlanId; code: string };
   'plan.cancel': { plan: PlanId };
   /** The person allowed it: keep it, and give it to these agents. */
   'plan.finish': { plan: PlanId; agents: Id[]; capUsd?: number; keepPrivate?: boolean };
@@ -2854,6 +2857,7 @@ export interface MethodResults {
   'models.offers': { model: CatalogModel; offers: CatalogOffer[] };
   'models.sellerKey': ModelsView;
   'plan.start': PlanProgress;
+  'plan.code': { ok: true };
   'plan.cancel': { ok: true };
   'plan.finish': ModelsView;
   'plan.key': ModelsView;

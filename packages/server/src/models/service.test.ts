@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { AgentRuntime, Bot, ModelDescriptor, PlanId, PlanProgress, RuntimeEvent, RuntimeEventHandler, StartSessionSpec, WayStop } from '@harness/core';
-import type { AcpAgentLaunch, PlanProgram, ProgramFacts } from '@harness/runtime';
+import type { AcpAgentLaunch, LoginFrom, PlanProgram, ProgramFacts } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -92,9 +92,9 @@ interface Kit {
   seen: Array<{ engine: string; spec: StartSessionSpec; prompt: string; model: string | undefined }>;
   behave: Record<string, Behave>;
   steps: PlanProgress[];
-  programs: { facts: ProgramFacts; loggedOut: number; logins: number };
+  programs: { facts: ProgramFacts; loggedOut: number; logins: number; from: LoginFrom | undefined; brought: string | null };
   net: { spentMonth: number; keyOk: boolean; openList: boolean; answer?: (url: string, init?: RequestInit) => Response | null };
-  flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
+  flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean; share: number };
   dir: string;
   local: string[];
   coming: { at: { name: string; percent: number } | null };
@@ -110,9 +110,9 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const seen: Kit['seen'] = [];
   const behave: Kit['behave'] = {};
   const steps: PlanProgress[] = [];
-  const programs = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
+  const programs: Kit['programs'] = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0, from: undefined, brought: null };
   const net: Kit['net'] = { spentMonth: 1.25, keyOk: true, openList: false };
-  const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
+  const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true, share: 0 };
   const local: string[] = [];
   const coming: Kit['coming'] = { at: null };
   const engine = (name: string, kind: AgentRuntime['engine'], offers: string[]) => fakeEngine(name, kind, offers, seen, () => behave[name] ?? {});
@@ -144,14 +144,19 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   }) as unknown as typeof fetch;
   const program: PlanProgram = {
     facts: async () => programs.facts,
-    login: async (onStep) => {
+    login: async (onStep, _signal, from) => {
       programs.logins += 1;
+      programs.from = from;
       onStep({ url: null, code: null });
+      if (from?.away) {
+        onStep({ url: 'https://claude.ai/oauth/authorize?a=1', code: null, paste: true });
+        programs.brought = await from.code();
+      }
       programs.facts = { ...LOGGED_IN };
     },
     logout: async () => void (programs.loggedOut += 1),
   };
-  const launch = async (runtime: string): Promise<AcpAgentLaunch | null> => (runtime === 'acp:claude-code' ? { id: 'claude-code', name: 'Claude Code (your login)', command: 'x', args: [], installed: flags.installed, install: { sizeMb: 440, what: 'it', run: async () => undefined } } : null);
+  const launch = async (runtime: string): Promise<AcpAgentLaunch | null> => (runtime === 'acp:claude-code' ? { id: 'claude-code', name: 'Claude Code (your login)', command: 'x', args: [], installed: flags.installed, install: { sizeMb: 440, what: 'it', run: async () => undefined, share: async () => flags.share } } : null);
   const service = new ModelsService({
     state: new StateFile(join(dir, 'plans.json')),
     list,
@@ -163,7 +168,14 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     gatewayOn: async () => flags.gateway,
     program: (p: PlanId) => (p === 'claude' ? program : null),
     launch,
-    install: async () => void (flags.installed = true),
+    lookMs: 2,
+    install: async () => {
+      for (const at of [0.25, 0.25, 0.7, 1]) {
+        flags.share = at;
+        await tick(20);
+      }
+      flags.installed = true;
+    },
     local: { chosen: () => ({ alias: local[0] ?? null, backend: null }), backends: async () => ['vulkan', 'cpu'], runOn: async () => undefined, ollama: async () => [], coming: async () => coming.at },
     emit: { changed: () => undefined, step: (p) => void steps.push(p) },
     fetchImpl,
@@ -274,7 +286,10 @@ describe('connecting a plan', () => {
     k.programs.facts = { ...LOGGED_IN, loggedIn: false };
     k.service.connectPlan('claude');
     for (let i = 0; i < 50 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
-    expect(k.steps.map((s) => s.state)).toEqual(['installing', 'checking', 'waiting', 'checking', 'ready']);
+    expect(k.steps.map((s) => s.state).filter((s, i, all) => s !== all[i - 1])).toEqual(['installing', 'checking', 'waiting', 'checking', 'ready']);
+    /* How much is here, said once for each change, and never all of it before it is. */
+    expect(k.steps.filter((s) => s.state === 'installing').map((s) => s.progress)).toEqual([null, 0.25, 0.7, 0.99]);
+    expect(k.steps.filter((s) => s.state !== 'installing').every((s) => s.progress === null)).toBe(true);
     await k.service.cancel('claude');
     expect(k.steps.at(-1)!.state).toBe('cancelled');
     expect(k.programs.loggedOut).toBe(1);
@@ -294,6 +309,65 @@ describe('connecting a plan', () => {
     const last = Math.max(...k.steps.map((s) => s.n));
     expect(k.service.connectPlan('openrouter').n).toBeGreaterThan(last);
     await k.service.cancel('openrouter');
+  });
+
+  it('from another computer, Claude’s page ends with a code that is brought back', async () => {
+    const k = await kit();
+    k.programs.facts = { ...LOGGED_IN, loggedIn: false };
+    expect(() => k.service.code('claude', 'abc#def')).toThrow('That log in has ended');
+    k.service.connectPlan('claude', true);
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.paste; i++) await tick();
+    expect(k.steps.at(-1)).toMatchObject({ state: 'waiting', url: 'https://claude.ai/oauth/authorize?a=1', paste: true });
+    for (const bad of ['', '  ', 'a\nb', 'x'.repeat(2001), null]) expect(() => k.service.code('claude', bad)).toThrow('doesn’t look like the code');
+    expect(() => k.service.code('openai', 'abc#def')).toThrow('That log in has ended');
+    k.service.code('claude', ' abc#def ');
+    /* Taken once, and the place for it goes away. */
+    expect(k.steps.at(-1)).toMatchObject({ state: 'checking' });
+    expect(k.steps.at(-1)!.paste).toBeUndefined();
+    expect(() => k.service.code('claude', 'abc#def')).toThrow('That log in has ended');
+    for (let i = 0; i < 100 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
+    expect(k.steps.at(-1)!.state).toBe('ready');
+    expect(k.programs.brought).toBe('abc#def');
+    expect(JSON.stringify(k.steps)).not.toContain('abc#def');
+  });
+
+  it('on the computer itself nothing asks for a code', async () => {
+    const k = await kit();
+    k.programs.facts = { ...LOGGED_IN, loggedIn: false };
+    k.service.connectPlan('claude');
+    for (let i = 0; i < 100 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
+    expect(k.programs.from).toMatchObject({ away: false });
+    expect(k.steps.some((s) => s.paste)).toBe(false);
+  });
+
+  it('from another computer, OpenRouter’s page is given no address, and its code is brought back', async () => {
+    const k = await kit();
+    const sent: string[] = [];
+    k.net.answer = (url, init) => (url.endsWith('/auth/keys') ? (sent.push(String(init?.body)), Response.json({ key: 'sk-or-v1-made' })) : null);
+    k.service.connectPlan('openrouter', true);
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.paste; i++) await tick();
+    const at = new URL(k.steps.at(-1)!.url!);
+    expect(at.origin + at.pathname).toBe('https://openrouter.ai/auth');
+    expect(at.searchParams.has('callback_url')).toBe(false);
+    expect(at.searchParams.get('code_challenge')).toBeTruthy();
+    k.service.code('openrouter', 'the-code');
+    for (let i = 0; i < 100 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
+    expect(k.steps.at(-1)!.state).toBe('ready');
+    expect(JSON.parse(sent[0]!)).toMatchObject({ code: 'the-code', code_verifier: expect.any(String) });
+    await k.service.cancel('openrouter');
+  });
+
+  it('a no on OpenRouter’s page, which brings no state back, ends the log in; a code without it doesn’t', async () => {
+    const k = await kit();
+    k.service.connectPlan('openrouter');
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.url; i++) await tick();
+    const back = new URL(k.steps.at(-1)!.url!).searchParams.get('callback_url')!;
+    expect((await fetch(`${back}?code=somebody`)).status).toBe(400);
+    expect((await fetch(`${back}?error=access_denied&state=wrong`)).status).toBe(400);
+    expect(k.steps.at(-1)!.state).toBe('waiting');
+    expect((await fetch(back)).status).toBe(200);
+    for (let i = 0; i < 100 && k.steps.at(-1)?.state !== 'error'; i++) await tick();
+    expect(k.steps.at(-1)).toMatchObject({ state: 'error', message: expect.stringContaining('OpenRouter wasn’t allowed') });
   });
 
   it('Gemini asks for a key, and says why', async () => {
@@ -493,7 +567,7 @@ describe('what is let out, and to whom', () => {
     const k = await kit();
     const h = modelsHandlers({ forget: async () => undefined, replaced: async () => undefined });
     const params: Record<string, unknown> = { model: 'auto', order: ['plans'], plan: 'claude', key: 'x', q: '', value: 'auto', agents: [] };
-    expect(Object.keys(h)).toHaveLength(14);
+    expect(Object.keys(h)).toHaveLength(15);
     for (const [name, fn] of Object.entries(h)) {
       await expect((async () => (fn as (p: unknown, d: RpcDeps) => unknown)(params, k.deps('person')))(), name).rejects.toThrow(/Only the person/);
     }
@@ -659,6 +733,28 @@ describe('plans that are companies in the catalog', () => {
     expect(k.seen.at(-1)!.model ?? k.seen.at(-1)!.spec.model).toMatch(/GLM-/);
     /* No key and no token in the file of what is known. */
     expect(readFileSync(join(k.dir, 'plans.json'), 'utf8')).not.toMatch(/hf_/);
+  });
+
+  it('from another computer, Hugging Face gives a code to type on its page, and a new one when that runs out', async () => {
+    const k = await kit();
+    company(k);
+    const usual = k.net.answer!;
+    let codes = 0;
+    let asks = 0;
+    k.net.answer = (url, init) => {
+      if (url === `${HF}/oauth/device`) return Response.json({ device_code: `d${(codes += 1)}`, user_code: `CODE-${codes}`, verification_uri: 'https://hf.co/oauth/device', expires_in: 300, interval: 0.001 });
+      if (url === `${HF}/oauth/token` && String(init?.body).includes('device_code')) {
+        asks += 1;
+        if (asks === 2) return Response.json({ error: 'expired_token' }, { status: 400 });
+        if (asks < 4) return Response.json({ error: 'authorization_pending' }, { status: 400 });
+      }
+      return usual(url, init);
+    };
+    k.service.connectPlan('huggingface', true);
+    expect(await until(k, 'ready')).toMatchObject({ account: 'dana', planName: 'PRO' });
+    expect(k.steps.filter((s) => s.code).map((s) => [s.url, s.code])).toEqual([['https://hf.co/oauth/device', 'CODE-1'], ['https://hf.co/oauth/device', 'CODE-2']]);
+    await k.service.finish(k.store, { plan: 'huggingface', agents: [k.bot.id] });
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: true, by: 'login' });
   });
 
   it('its key is changed for a new one before it runs out, without stopping what runs', async () => {

@@ -4567,6 +4567,7 @@ export class FixtureTransport implements Transport {
         case 'models.offers':
         case 'models.sellerKey':
         case 'plan.start':
+        case 'plan.code':
         case 'plan.cancel':
         case 'plan.finish':
         case 'plan.key':

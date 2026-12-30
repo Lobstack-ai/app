@@ -63,7 +63,11 @@ export function modelsHandlers(hooks: EngineKeyHooks): Handlers {
       await s.sellerKey(p?.seller, p?.key);
       return s.view(deps.store);
     },
-    'plan.start': (p, deps) => mine(deps).connectPlan(p?.plan),
+    'plan.start': (p, deps) => mine(deps).connectPlan(p?.plan, p?.away === true),
+    'plan.code': (p, deps) => {
+      mine(deps).code(p?.plan, p?.code);
+      return { ok: true };
+    },
     'plan.cancel': async (p, deps) => {
       await mine(deps).cancel(p?.plan);
       return { ok: true };
