@@ -206,6 +206,4 @@ export interface PlanProgress {
   planName: string | null;
   /** The company has no login another app may use: `url` is where a key is made, `message` says why, and `plan.key` takes it. */
   needsKey?: true;
-  /** The company's page ends with a code to bring back: `plan.code` takes it. */
-  paste?: true;
 }

@@ -48,29 +48,12 @@ export interface ProgramFacts extends PlanFacts {
 export interface LoginStep {
   url: string | null;
   code: string | null;
-  /** The page ends with a code the person brings back (`LoginFrom.code`). */
-  paste?: true;
-  /** What was wrong with the code they brought: it is asked for again. */
-  note?: string;
-}
-
-/** Where the person logs in from. */
-export interface LoginFrom {
-  /**
-   * Another computer than the one this runs on: a cloud computer opened in a
-   * browser, or a phone. A page that ends by going back to "this computer"
-   * would go to theirs, so each program is asked for its way without that: a
-   * code to type on the page, or one to bring back from it.
-   */
-  away: boolean;
-  /** What the person brings back. Asked again after a code that wasn't whole. */
-  code: () => Promise<string>;
 }
 
 export interface PlanProgram {
   facts(): Promise<ProgramFacts>;
   /** Resolves once the program says it is logged in; rejects with why not. Aborting stops it. */
-  login(onStep: (step: LoginStep) => void, signal: AbortSignal, from?: LoginFrom): Promise<void>;
+  login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void>;
   /** Log the program itself out. */
   logout(): Promise<void>;
 }
@@ -81,7 +64,6 @@ const ASK_MS = 30_000;
 const START_MS = 150_000;
 /** A program that is going to open its page has by now. Claude Code takes a second or two. */
 const PAGE_MS = 25_000;
-const CLAUDE_HOSTS = ['claude.ai', 'claude.com', 'anthropic.com'] as const;
 /** Moonshot's two homes for the same account page. */
 const KIMI_HOSTS = ['kimi.ai', 'kimi.com'] as const;
 const OUT: ProgramFacts = { loggedIn: false, account: null, planName: null, used: null, out: false, models: null };
@@ -95,7 +77,7 @@ interface Ran {
 }
 
 /** Run the program once and read what it prints. */
-function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string, string>, opts: { ms: number; signal?: AbortSignal; onOut?: (all: string, type: (line: string) => void) => void }): Promise<Ran> {
+function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string, string>, opts: { ms: number; signal?: AbortSignal; onOut?: (all: string) => void }): Promise<Ran> {
   const command = launch.program ?? launch.command;
   return new Promise((resolve, reject) => {
     const cmd = commandFor(command, [...(launch.programArgs ?? []), ...args]);
@@ -127,7 +109,7 @@ function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string
     const add = (d: Buffer): void => {
       /* Colors out: they sit against the words. */
       out = (out + d.toString('utf8')).replace(/\u001b\[[0-9;]*m/g, '').slice(-64_000);
-      opts.onOut?.(out, (line) => void child.stdin.write(`${line}\n`));
+      opts.onOut?.(out);
     };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
@@ -291,45 +273,14 @@ export class ClaudeProgram extends Program {
     return { ...OUT, loggedIn: true, account: str(said['email']) ?? str(said['orgName']), planName: plan, models: await this.models() };
   }
 
-  async login(onStep: (step: LoginStep) => void, signal: AbortSignal, from?: LoginFrom): Promise<void> {
+  async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
     const { launch, env } = await this.here();
-    if (from?.away) return this.byCode(launch, env, onStep, signal, from);
-    /* The page it opens comes back to it by itself. The address it prints is for bringing back a code, asked for only from another computer. */
-    await this.shown(CLAUDE_HOSTS, onStep, signal, async (extra, stop) => {
+    /* The page it opens comes back to it by itself. The address it prints is for pasting a code, which we never ask for. */
+    await this.shown(['claude.ai', 'claude.com', 'anthropic.com'], onStep, signal, async (extra, stop) => {
       const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], { ...withScreen(env, this.opts.env), ...extra }, { ms: LOGIN_MS, signal: stop });
       if (stop.aborted) return;
       if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
     });
-  }
-
-  /** The other way it offers: its page shows a code, and it waits for that on its input. */
-  private async byCode(launch: AcpAgentLaunch, env: Record<string, string>, onStep: (step: LoginStep) => void, signal: AbortSignal, from: LoginFrom): Promise<void> {
-    onStep({ url: null, code: null });
-    /* The page it would open by itself is for this computer: it goes nowhere. */
-    const c = catchPage(this.opts.env, this.opts.workDir);
-    let read = 0;
-    let page: string | null = null;
-    try {
-      const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], { ...env, ...(c?.env ?? {}) }, {
-        ms: LOGIN_MS,
-        signal,
-        onOut: (all, type) => {
-          const url = /https:\/\/[^\s"']+\/oauth\/authorize\?[^\s"']+(?=\s)/.exec(all)?.[0];
-          if (!url || !isPageOf(url, CLAUDE_HOSTS)) return;
-          /* It asks once, and again after a code that isn't whole: that one it doesn't stop for. */
-          const again = page !== null;
-          if (!(again ? /full code|paste code/i : /paste code/i).test(all.slice(read))) return;
-          read = all.length;
-          page = url;
-          onStep({ url, code: null, paste: true, ...(again ? { note: 'That isn’t the whole code. Copy all of it, with the # in the middle' } : {}) });
-          void from.code().then((code) => !signal.aborted && type(code.replace(/\s+/g, '')), () => undefined);
-        },
-      });
-      if (signal.aborted) return;
-      if (r.code !== 0) throw new Error(/code (?:wasn.t|was not) accepted/i.test(r.out) ? 'Claude didn’t accept that code. Start again, and copy all of it.' : lastWords(r.out) || 'The login didn’t finish.');
-    } finally {
-      c?.end();
-    }
   }
 
   async logout(): Promise<void> {
@@ -453,7 +404,7 @@ export class CodexProgram extends Program {
     });
   }
 
-  login(onStep: (step: LoginStep) => void, signal: AbortSignal, from?: LoginFrom): Promise<void> {
+  login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
     return this.server(async (s) => {
       let finish: (err: Error | null) => void = () => undefined;
       const done = new Promise<void>((resolve, reject) => {
@@ -464,12 +415,10 @@ export class CodexProgram extends Program {
         if (method === 'account/login/completed') finish(params['success'] === true ? null : new Error(str(params['error']) ?? 'The login didn’t finish.'));
         if (method === 'closed') finish(new Error('Codex stopped before the login finished.'));
       });
-      const started = await s.request('account/login/start', { type: from?.away ? 'chatgptDeviceCode' : 'chatgpt' });
-      /* Not `str`: an address is longer than it keeps. */
-      const url = String((from?.away ? started['verificationUrl'] : started['authUrl']) ?? '');
-      const code = from?.away ? str(started['userCode']) : null;
-      if (!url.startsWith('https://auth.openai.com/') || (from?.away && !code)) throw new Error('Codex gave no page to log in on.');
-      onStep({ url, code });
+      const started = await s.request('account/login/start', { type: 'chatgpt' });
+      const url = str(started['authUrl']);
+      if (!url || !url.startsWith('https://auth.openai.com/')) throw new Error('Codex gave no page to log in on.');
+      onStep({ url: String(started['authUrl']), code: null });
       const cancel = (): void => {
         void s.request('account/login/cancel', { loginId: started['loginId'] }).catch(() => undefined).then(() => finish(null));
       };

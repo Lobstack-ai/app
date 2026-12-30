@@ -178,7 +178,6 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       setTimeout(() => w.step(step('ready')), 2300);
       return first;
     }
-    case 'plan.code':
     case 'plan.cancel':
       return { ok: true };
     case 'plan.finish': {

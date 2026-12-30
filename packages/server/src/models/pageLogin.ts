@@ -24,8 +24,6 @@ export interface PageLogin {
   /** The page to open, made from where the answer goes. */
   url: (at: { redirect: string; challenge: string; state: string }) => URL;
   onUrl: (url: string) => void;
-  /** The person brings the code from the page, which gets no address to come back to (`redirect` is empty): they are on another computer. */
-  code?: Promise<string>;
 }
 
 /** What the company gave, and what proves it was this computer that asked. */
@@ -43,10 +41,6 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
       const stop = (): void => reject(new Error('Cancelled.'));
       if (o.signal.aborted) return stop();
       o.signal.addEventListener('abort', stop, { once: true });
-      if (o.code) {
-        void o.code.then(resolve);
-        return o.onUrl(o.url({ redirect, challenge, state }).toString());
-      }
       server = createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
         const send = (status: number, title: string, line: string, ok = false): void => {
@@ -55,10 +49,8 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
         };
         if (req.method !== 'GET' || url.pathname !== o.path) return send(404, 'Nothing here', '');
         /* An answer to some other login is not ours to use. */
+        if (!same(url.searchParams.get('state') ?? '', state)) return send(400, 'That didn’t match', 'Go back to Lobstack and start again.');
         const got = url.searchParams.get('code');
-        const theirs = url.searchParams.get('state');
-        /* OpenRouter sends no state back with a no. That ends this log in and gives nothing away. */
-        if (!same(theirs ?? '', state) && (got || theirs)) return send(400, 'That didn’t match', 'Go back to Lobstack and start again.');
         if (!got) {
           send(200, 'Not allowed', 'Nothing was connected. You can close this page.');
           return reject(new Error(`${o.name} wasn’t allowed.`));

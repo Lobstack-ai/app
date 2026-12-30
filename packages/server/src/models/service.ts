@@ -57,7 +57,7 @@ import { redact } from '../vault.js';
 import type { ModelsCatalog } from './catalog.js';
 import { addressOf } from './catalog.js';
 import { parseVia, sellerEngine, sellerOf, type EnginePool, type PoolEngine } from './engines.js';
-import { huggingFaceAgain, huggingFaceCan, huggingFaceCode, huggingFaceLogin, huggingFaceOut, huggingFaceWho, LoggedOut, type HfLogin } from './huggingface.js';
+import { huggingFaceAgain, huggingFaceCan, huggingFaceLogin, huggingFaceOut, huggingFaceWho, LoggedOut, type HfLogin } from './huggingface.js';
 import { ASK_ABOUT, KEY_PLACES, SELLER_PLACES, type PlanKeys, type SellerKey } from './keys.js';
 import { everyday, worthShowing, type ListedModel, type ModelsList } from './list.js';
 import { openRouterKey, openRouterLogin, openRouterModels, openRouterPrivate, type OpenRouterModel } from './openrouter.js';
@@ -131,8 +131,6 @@ export interface ModelsServiceOptions {
   /** A plan's program (runtime planPrograms.ts), and where it is on this computer. */
   program: (plan: PlanId) => PlanProgram | null;
   launch: (runtime: string) => Promise<AcpAgentLaunch | null>;
-  /** How often a download is looked at. */
-  lookMs?: number;
   /** Install a program from Lobstack's pinned copy. Throws with why it couldn't. */
   install: (runtime: string) => Promise<void>;
   local: {
@@ -165,10 +163,6 @@ interface Flow {
   key: string | null;
   /** Hugging Face's, the same way. */
   hf?: HfLogin | null;
-  /** The person's window is on another computer. */
-  away: boolean;
-  /** Takes the code they bring back. */
-  bring?: (code: string) => void;
 }
 
 /** What an agent's run is told: the ways, best first, and what to say when there is none. */
@@ -1072,7 +1066,7 @@ export class ModelsService {
 
   private step(f: Flow, patch: Partial<PlanProgress>): PlanProgress {
     /* What one step asked for is over at the next: "make a key" must not follow the person into another try. */
-    const { needsKey: _, paste: __, ...was } = f.last;
+    const { needsKey: _, ...was } = f.last;
     f.last = { ...was, url: null, code: null, progress: null, message: null, ...patch, n: (this.steps += 1) };
     /* Which site, never the address: it carries one-time secrets. Written down, so "it doesn't work" can be looked into. */
     if (f.last.state !== was.state || f.last.url !== was.url) {
@@ -1082,46 +1076,7 @@ export class ModelsService {
     return f.last;
   }
 
-  /** Say how much of a program is here while it downloads. The rest of the wait, starting it, has no number. */
-  private watchInstall(f: Flow, share: (() => Promise<number>) | undefined): () => void {
-    let last = 0;
-    let looking = false;
-    const t = setInterval(() => {
-      if (!share || looking) return;
-      looking = true;
-      void share()
-        .then((now) => {
-          const at = Math.min(99, Math.floor(now * 100));
-          if (at <= last || f.last.state !== 'installing') return;
-          last = at;
-          this.step(f, { state: 'installing', progress: at / 100 });
-        })
-        .catch(() => undefined)
-        .finally(() => (looking = false));
-    }, this.o.lookMs ?? 1000);
-    t.unref();
-    return () => clearInterval(t);
-  }
-
-  /** Wait for the code this log in's page ends with (`plan.code`). */
-  private brought(f: Flow): Promise<string> {
-    return new Promise((resolve) => (f.bring = resolve));
-  }
-
-  /** The code the company's page ended with. */
-  code(id: unknown, code: unknown): void {
-    const plan = this.plan(id);
-    const brought = typeof code === 'string' ? code.trim() : '';
-    const f = this.flow;
-    if (!f || f.plan !== plan || !f.last.paste || !f.bring) return bad('That log in has ended. Start again.');
-    if (!brought || brought.length > 2000 || /[\r\n]/.test(brought)) return bad('That doesn’t look like the code. Copy it again, all of it.');
-    const bring = f.bring;
-    delete f.bring;
-    this.step(f, { state: 'checking' });
-    bring(brought);
-  }
-
-  connectPlan(id: unknown, away = false): PlanProgress {
+  connectPlan(id: unknown): PlanProgress {
     const plan = this.plan(id);
     if (this.o.hereOnly()) bad('Agents only use models on this computer right now. Turn that off in Settings › Privacy and Security to connect a plan.');
     void this.cancel(this.flow?.plan ?? plan);
@@ -1133,7 +1088,6 @@ export class ModelsService {
       offers: null,
       ours: false,
       key: null,
-      away,
     };
     this.flow = f;
     const why = KEY_ONLY[plan];
@@ -1149,9 +1103,8 @@ export class ModelsService {
   private async connect(f: Flow): Promise<void> {
     const { plan } = f;
     const { signal } = f.abort;
-    const keyInstead = (message: string): void => void this.step(f, { state: 'waiting', needsKey: true, url: (KEY_PLACES[plan] ?? SELLER_PLACES[plan])?.page ?? null, message });
     if (plan === 'openrouter') {
-      f.key = await openRouterLogin({ signal, fetchImpl: this.fetch, ...(f.away ? { code: this.brought(f) } : {}), onUrl: (url) => this.step(f, { state: 'waiting', url, ...(f.away ? { paste: true as const } : {}) }) });
+      f.key = await openRouterLogin({ signal, fetchImpl: this.fetch, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       if (!(await openRouterKey(f.key, this.fetch))) throw new Error('OpenRouter didn’t accept its own key. Start again.');
@@ -1160,11 +1113,10 @@ export class ModelsService {
     }
     if (plan === 'huggingface') {
       if (!(await huggingFaceCan(this.fetch))) {
-        return keyInstead('Hugging Face’s log-in page can’t be used from here right now. A key does the same job: make one there and paste it here.');
+        this.step(f, { state: 'waiting', needsKey: true, url: SELLER_PLACES.huggingface!.page, message: 'Hugging Face’s log-in page can’t be used from here right now. A key does the same job: make one there and paste it here.' });
+        return;
       }
-      f.hf = f.away
-        ? await huggingFaceCode({ signal, fetchImpl: this.fetch, now: () => this.now, onCode: (url, code) => this.step(f, { state: 'waiting', url, code }) })
-        : await huggingFaceLogin({ signal, fetchImpl: this.fetch, now: () => this.now, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
+      f.hf = await huggingFaceLogin({ signal, fetchImpl: this.fetch, now: () => this.now, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       const who = await huggingFaceWho(f.hf.key, this.fetch);
@@ -1175,8 +1127,6 @@ export class ModelsService {
     }
     const runtime = plan === 'githubcopilot' ? COPILOT_PROGRAM : PLAN_PROGRAMS[plan]!;
     const program = this.o.program(plan)!;
-    /* Its only way ends on the computer it runs on. */
-    if (f.away && plan === 'mistralai') return keyInstead('Vibe’s log in only works on the computer itself. A key from Mistral does the same job: make one there and paste it here.');
     if (!(await this.lookFor(runtime))) {
       const launch = await this.o.launch(runtime);
       if (!launch?.install) {
@@ -1185,14 +1135,7 @@ export class ModelsService {
         return;
       }
       this.step(f, { state: 'installing' });
-      const began = Date.now();
-      const watch = this.watchInstall(f, launch.install.share);
-      try {
-        await this.o.install(runtime);
-      } finally {
-        watch();
-      }
-      log().info('models', 'a plan’s program is here', { plan, seconds: Math.round((Date.now() - began) / 1000) });
+      await this.o.install(runtime);
       await this.lookFor(runtime);
       if (signal.aborted) return;
       this.o.emit.changed();
@@ -1202,7 +1145,7 @@ export class ModelsService {
     if (signal.aborted) return;
     if (!facts?.loggedIn) {
       f.ours = true;
-      await program.login((s) => this.step(f, { state: 'waiting', url: s.url, code: s.code, ...(s.paste ? { paste: true as const } : {}), ...(s.note ? { message: s.note } : {}) }), signal, { away: f.away, code: () => this.brought(f) });
+      await program.login((s) => this.step(f, { state: 'waiting', url: s.url, code: s.code }), signal);
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       if (plan === 'githubcopilot') await this.o.pool.drop('copilot');
@@ -1226,7 +1169,7 @@ export class ModelsService {
     const hf = f.hf;
     f.hf = null;
     if (hf) void huggingFaceOut(hf.key, this.fetch).catch(() => undefined);
-    const { needsKey: _, paste: __, ...last } = f.last;
+    const { needsKey: _, ...last } = f.last;
     this.o.emit.step({ ...last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
     if (f.ours && f.last.state === 'ready') await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a login that wasn’t allowed could not be undone', { plan, err: said(err) }));
   }

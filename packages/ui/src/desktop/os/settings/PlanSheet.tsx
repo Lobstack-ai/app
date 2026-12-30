@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { PLAN_SELLER, type ModelsView, type PayWay, type PlanId, type PlanProgress } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
-import { isLoopbackDaemon } from '../../../client/connection.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { showLoginPage, type LoginShowing } from '../../../lib/loginPage.js';
 import { openUrl } from '../../../lib/openUrl.js';
@@ -60,8 +59,6 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const state = useAppState();
   const w = planWords(id);
   const credits = id === 'openrouter';
-  /* This window shows another computer (a cloud one, or from a phone): a page can't come back to it through "this computer". */
-  const away = !isLoopbackDaemon(actions.transport.url);
   const [step, setStep] = useState<Step>('intro');
   const [got, setGot] = useState<PlanProgress | null>(null);
   const [key, setKey] = useState('');
@@ -113,19 +110,11 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     setStep('login');
     started.current = true;
     try {
-      const s = await actions.transport.request('plan.start', { plan: id, ...(away ? { away: true } : {}) });
+      const s = await actions.transport.request('plan.start', { plan: id });
       setGot((was) => later(was, s));
       if (s.state === 'ready') setStep('allow');
     } catch (err) {
       setGot({ plan: id, n: Number.MAX_SAFE_INTEGER, state: 'error', url: null, code: null, progress: null, message: err instanceof Error ? err.message : String(err), account: null, planName: null });
-    }
-  };
-  /** The code Claude's page ends with. */
-  const bring = async (code: string): Promise<void> => {
-    try {
-      await actions.transport.request('plan.code', { plan: id, code });
-    } catch (err) {
-      actions.store.toast('warn', err instanceof Error ? err.message : String(err));
     }
   };
   const useKey = async (): Promise<void> => {
@@ -201,7 +190,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = here && got ? <Here key={url} w={w} url={url} code={got.code} bring={got.paste ? bring : null} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} bring={got?.paste ? bring : null} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} onAgain={() => void login()} />;
     foot = (
       <>
         {here ? (
@@ -340,10 +329,9 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
 
 function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   const credits = w.id === 'openrouter';
-  const here = isDesktopShell() ? 'right here' : 'in your browser';
   const steps: ReadonlyArray<readonly [string, string]> = credits
     ? [
-        ['Log in on openrouter.ai', `OpenRouter’s own page opens ${here}. What you type there goes to OpenRouter, not to Lobstack`],
+        ['Log in on openrouter.ai', 'OpenRouter’s own page opens right here. What you type there goes to OpenRouter, not to Lobstack'],
         ['Set a monthly limit', 'OpenRouter isn’t a plan. You load credits there, and agents spend them. They stop at your limit'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
@@ -354,7 +342,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
     : [
-        [`Log in on ${w.host}`, `${w.by}’s own page opens ${here}. What you type there goes to ${w.by}, not to Lobstack`],
+        [`Log in on ${w.host}`, `${w.by}’s own page opens right here. What you type there goes to ${w.by}, not to Lobstack`],
         ['Allow Lobstack to use your plan', PLAN_SELLER[w.id] ? `Lobstack gets a key that can only ask ${w.name}’s models for answers. ${w.by} bills what goes past your plan` : 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ];
@@ -384,7 +372,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   );
 }
 
-function LogIn({ w, got, credits, paged, slow, late, bring, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; bring: ((code: string) => Promise<void>) | null; onAgain: () => void }): JSX.Element {
+function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; onAgain: () => void }): JSX.Element {
   const bad = got?.state === 'error' || got?.state === 'cancelled';
   const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.url ? `Waiting for you on ${w.host}` : paged && got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Getting ${w.by}’s page`;
   return (
@@ -403,11 +391,10 @@ function LogIn({ w, got, credits, paged, slow, late, bring, onAgain }: { w: Plan
       <div className={p('lf-page')}>
         <CompanyLogo id={w.brand} name={w.name} size={48} />
         <b>{w.by}’s log-in page</b>
-        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? (got.paste ? got.message ?? `${w.host} opened in your browser. Log in there, copy the code it shows and paste it here` : `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page`) : paged ? 'One more moment' : got?.state === 'installing' ? `${w.by}’s own program does the logging in. It downloads once` : late ? `Still getting it. The first time can take a minute or two${got?.state === 'waiting' ? `. If ${w.host} opened in your browser, log in there` : ''}` : 'This takes a few seconds, and longer the first time'}</small>
+        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : late ? `Still getting it. The first time can take a minute or two${got?.state === 'waiting' ? `. If ${w.host} opened in your browser, log in there` : ''}` : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
           <Code code={got.code} />
         ) : null}
-        {bring && !bad ? <Bring by={w.by} onBring={bring} /> : null}
         {bad || slow ? (
           <Btn kind="white" onClick={onAgain}>
             Try Again
@@ -429,7 +416,7 @@ function LogIn({ w, got, credits, paged, slow, late, bring, onAgain }: { w: Plan
 }
 
 /** The company's page itself, in the frame. */
-function Here({ w, url, code, bring, onCant }: { w: PlanWords; url: string; code: string | null; bring: ((code: string) => Promise<void>) | null; onCant: () => void }): JSX.Element {
+function Here({ w, url, code, onCant }: { w: PlanWords; url: string; code: string | null; onCant: () => void }): JSX.Element {
   const slot = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<LoginShowing | null>(null);
   const cant = useRef(onCant);
@@ -468,7 +455,6 @@ function Here({ w, url, code, bring, onCant }: { w: PlanWords; url: string; code
           <Code code={code} />
         </div>
       ) : null}
-      {bring ? <Bring by={w.by} onBring={bring} /> : null}
       <div className={p('lf-win')}>
         <div className={p('lf-bar')}>
           <span className={p('lf-dots')}>
@@ -486,20 +472,6 @@ function Here({ w, url, code, bring, onCant }: { w: PlanWords; url: string; code
         </div>
       </div>
     </>
-  );
-}
-
-/** The company's page ends with a code: this is where it goes. */
-function Bring({ by, onBring }: { by: string; onBring: (code: string) => Promise<void> }): JSX.Element {
-  const [code, setCode] = useState('');
-  const go = (): void => void (code.trim() && onBring(code.trim()).then(() => setCode('')));
-  return (
-    <div className="os-lfbring">
-      <input type="text" value={code} autoFocus autoComplete="off" spellCheck={false} aria-label={`Code from ${by}’s page`} placeholder={`Paste the code ${by}’s page shows`} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
-      <Btn kind="white" disabled={!code.trim()} onClick={go}>
-        Continue
-      </Btn>
-    </div>
   );
 }
 

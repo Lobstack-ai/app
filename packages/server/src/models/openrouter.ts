@@ -30,11 +30,6 @@ export interface LoginOptions {
   /** The page to open. */
   onUrl: (url: string) => void;
   label?: string;
-  /**
-   * From another computer: with no address to come back to, OpenRouter's page
-   * shows the code, and the person brings it back (its docs: headless apps).
-   */
-  code?: Promise<string>;
 }
 
 /** Log in on openrouter.ai. Resolves with the key; rejects with why not. */
@@ -44,10 +39,9 @@ export async function openRouterLogin(opts: LoginOptions): Promise<string> {
     path: '/openrouter',
     signal: opts.signal,
     onUrl: opts.onUrl,
-    ...(opts.code ? { code: opts.code } : {}),
     url: (at) => {
       const url = new URL(`${OPENROUTER}/auth`);
-      for (const [k, v] of Object.entries({ ...(at.redirect ? { callback_url: at.redirect } : {}), code_challenge: at.challenge, code_challenge_method: 'S256', state: at.state, key_label: opts.label ?? 'Lobstack' })) url.searchParams.set(k, v);
+      for (const [k, v] of Object.entries({ callback_url: at.redirect, code_challenge: at.challenge, code_challenge_method: 'S256', state: at.state, key_label: opts.label ?? 'Lobstack' })) url.searchParams.set(k, v);
       return url;
     },
   });

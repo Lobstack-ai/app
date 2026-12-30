@@ -3,7 +3,7 @@
  * Start each plan's log-in for real, as Settings › Models and Plans does, and
  * say which page it asks for.
  *
- *   node scripts/plan-logins.mjs                 # every one
+ *   node scripts/plan-logins.mjs                 # Claude, ChatGPT, Copilot, Grok
  *   node scripts/plan-logins.mjs --only=grok
  *
  * WHY. "None of these plan logins work, doesn't open browser" (Brandon, 0.12.1
@@ -58,7 +58,6 @@ const browsers = () => {
   const out = execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process msedge,chrome,firefox,iexplore -ErrorAction SilentlyContinue).Id -join " "'], { encoding: 'utf8' });
   return out.trim().split(/\s+/).filter(Boolean);
 };
-let installing = 0;
 const catalog = new OutsideAgentCatalog({ env, adapterDir: join(top, 'programs') });
 const of = (id) => ({
   env,
@@ -67,9 +66,7 @@ const of = (id) => ({
     const find = async () => (await catalog.launches()).find((a) => a.id === id);
     const it = await find();
     if (it.installed !== false) return it;
-    const at = Date.now();
     await it.install.run();
-    installing = Date.now() - at;
     catalog.refresh();
     return find();
   },
@@ -77,23 +74,18 @@ const of = (id) => ({
 const PLANS = {
   claude: [() => new ClaudeProgram(of('claude-code')), /(^|\.)(claude\.(ai|com)|anthropic\.com)$/],
   codex: [() => new CodexProgram(of('codex')), /(^|\.)openai\.com$/],
-  /* The person is on another computer than Lobstack: a page that ends with a code to bring back, and one to type a code on. */
-  'claude-away': [() => new ClaudeProgram(of('claude-code')), /(^|\.)(claude\.(ai|com)|anthropic\.com)$/, 'paste'],
-  'codex-away': [() => new CodexProgram(of('codex')), /(^|\.)openai\.com$/, 'code'],
   copilot: [() => new CopilotProgram(of('copilot')), /(^|\.)github\.com$/],
   grok: [() => new GrokProgram(of('grok-build')), /(^|\.)x\.ai$/],
   kimi: [() => new KimiProgram(of('kimi')), /(^|\.)kimi\.(ai|com)$/],
 };
 let bad = 0;
-for (const [name, [make, host, away]] of Object.entries(PLANS)) {
+for (const [name, [make, host]] of Object.entries(PLANS)) {
   if (only && !only.includes(name)) continue;
   const before = new Set(browsers());
   const stop = new AbortController();
   const late = setTimeout(() => stop.abort(), 240_000);
   let page = null;
   let code = false;
-  let paste = false;
-  installing = 0;
   let began = Date.now();
   let wrong = '';
   try {
@@ -101,9 +93,8 @@ for (const [name, [make, host, away]] of Object.entries(PLANS)) {
       if (!s.url) return;
       page = new URL(s.url);
       code = Boolean(s.code);
-      paste = s.paste === true;
       setTimeout(() => stop.abort(), 3_000);
-    }, stop.signal, away ? { away: true, code: () => new Promise(() => undefined) } : undefined);
+    }, stop.signal);
   } catch (err) {
     wrong = String(err?.message ?? err).split('\n')[0].replace(/https?:\/\/\S+/g, '(a page)').slice(0, 200);
   }
@@ -111,7 +102,7 @@ for (const [name, [make, host, away]] of Object.entries(PLANS)) {
   /* A browser takes a moment to appear, and one that does must not count against the next program too. */
   if (windows) await new Promise((r) => setTimeout(r, 8_000));
   const opened = browsers().filter((id) => !before.has(id));
-  const ok = page !== null && host.test(page.hostname) && opened.length === 0 && (!away || (away === 'paste' ? paste : code));
+  const ok = page !== null && host.test(page.hostname) && opened.length === 0;
   if (!ok) bad += 1;
   for (const id of opened) {
     try {
@@ -120,6 +111,6 @@ for (const [name, [make, host, away]] of Object.entries(PLANS)) {
       /* It went with another. */
     }
   }
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${page ? `${page.host}${page.pathname}${code ? ', with a code' : ''}${paste ? ', which ends with a code to bring back' : ''}` : `no page. ${wrong}`}${opened.length ? `. It also opened the computer's browser` : ''} (${Math.round((Date.now() - began) / 1000)} s, ${Math.round(installing / 1000)} s of them installing)`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${page ? `${page.host}${page.pathname}${code ? ', with a code' : ''}` : `no page. ${wrong}`}${opened.length ? `. It also opened the computer's browser` : ''} (${Math.round((Date.now() - began) / 1000)} s with installing)`);
 }
 process.exit(bad || !standIn ? 1 : 0);
