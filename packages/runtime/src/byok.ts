@@ -174,6 +174,8 @@ export interface ByokHost {
   label: string;
   /** `baseUrl` is the whole address already, so nothing is added to it (`https://api.z.ai/api/paas/v4`). */
   exact?: boolean;
+  /** The key as it is now, for a log in whose key is changed for a new one while a job runs. Null: the one it was made with. */
+  key?: () => string | null;
   /** Added to every request: OpenRouter's provider rules. Read per call. */
   body?: () => Record<string, unknown>;
   /**
@@ -609,7 +611,7 @@ function headersFor(e: Endpoint, body: boolean): Record<string, string> {
       ? { 'x-api-key': e.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
       : // The local engine has no key, and "Bearer " with nothing after it is
         // refused by servers that check (llama-server with --api-key).
-        e.apiKey ? { Authorization: `Bearer ${e.apiKey}` } : {};
+        e.apiKey ? { Authorization: `Bearer ${e.host?.key?.() ?? e.apiKey}` } : {};
   headers['user-agent'] = e.clientName;
   if (body) headers['content-type'] = 'application/json';
   return headers;
@@ -899,8 +901,9 @@ class ByokSession implements RuntimeSession {
    * is finished (`finishResumedTurn`), so the model can still use tools there.
    */
   private async toolLoop(): Promise<void> {
+    const rounds = this.spec.rounds ?? this.maxToolRounds;
     try {
-      for (let round = 0; round < this.maxToolRounds; round += 1) {
+      for (let round = 0; round < rounds; round += 1) {
         await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
@@ -937,12 +940,12 @@ class ByokSession implements RuntimeSession {
         if (this.watch.stop) return await this.wrapUp(this.watch.stop);
         /* Notes for the next round: a tool that keeps failing, and rounds running out. */
         const notes = this.watch.takeNotes();
-        const left = this.maxToolRounds - (round + 1);
+        const left = rounds - (round + 1);
         if (left > 0 && left <= WRAP_UP_ROUNDS) notes.push(roundsLeftNote(left));
         if (appendToLastToolResult(this.state.messages, notes)) this.save();
       }
 
-      return await this.wrapUp(`This turn has used all ${this.maxToolRounds} of its tool rounds.`);
+      return await this.wrapUp(`This turn has used all ${rounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
       this.emit({ type: 'error', message: describeError(err), ...(err instanceof WayError ? { stop: err.stop } : {}) });

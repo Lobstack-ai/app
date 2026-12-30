@@ -1,5 +1,5 @@
 {
-  "version": 25,
+  "version": 26,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -77,6 +77,8 @@
     "channel.setBrief",
     "channel.setDigest",
     "channel.update",
+    "cloud.create",
+    "cloud.get",
     "code.astacCheck",
     "code.astacInstall",
     "code.astacTest",

@@ -18,7 +18,7 @@
  * never done: a pick that says "never leaves this computer" does not leave.
  */
 
-import { bareModel, isOutsideAgentModel, makerOfModel, modelKey, OWN_CHOICE, readStoredModel, type ModelPick, type PaidBy, type PayWay, type PlanId } from '@harness/core';
+import { PLANS_WITH_YOU, bareModel, isOutsideAgentModel, makerOfModel, modelKey, OWN_CHOICE, readStoredModel, type ModelPick, type PaidBy, type PayWay, type PlanId } from '@harness/core';
 import { sellerEngine, viaModel, type PoolEngine } from './engines.js';
 
 /** One way to run a pick. */
@@ -53,6 +53,15 @@ export interface PlanState {
   open: boolean;
 }
 
+export interface SellerState {
+  name: string;
+  restUntil: number;
+  /** The plan this company is (core PLAN_SELLER), when it is one. */
+  plan?: PlanId | null;
+  /** What agents use there when nobody picked a model: only for a plan. */
+  first?: string | null;
+}
+
 export interface PaySnapshot {
   now: number;
   order: readonly PayWay[];
@@ -62,7 +71,7 @@ export interface PaySnapshot {
   credits: { on: boolean; restUntil: number; offers: readonly string[] | null };
   gateway: { on: boolean; restUntil: number; offers: readonly string[] | null };
   /** Companies from the catalog the person has a key for, by id. */
-  sellers?: Readonly<Record<string, { name: string; restUntil: number }>>;
+  sellers?: Readonly<Record<string, SellerState>>;
   local: ReadonlyArray<{ name: string; engine: 'local' | 'ollama' }>;
   /** The model a maker's agents get when nobody picked one, by maker. */
   defaults: Readonly<Record<string, string>>;
@@ -70,9 +79,9 @@ export interface PaySnapshot {
   labels: { plan: (id: PlanId) => string; key: (id: PlanId) => string };
 }
 
-const MAKER_PLAN: Readonly<Record<string, PlanId>> = { anthropic: 'claude', openai: 'openai', google: 'googlegemini', xai: 'x', mistral: 'mistralai' };
+const MAKER_PLAN: Readonly<Record<string, PlanId>> = { anthropic: 'claude', openai: 'openai', google: 'googlegemini', xai: 'x', kimi: 'kimi', mistral: 'mistralai' };
 /** The order "Lobstack picks" goes through the plans in. */
-const AUTO_MAKERS = ['anthropic', 'openai', 'google', 'mistral', 'xai'] as const;
+const AUTO_MAKERS = ['anthropic', 'openai', 'google', 'mistral', 'xai', 'kimi'] as const;
 const OR_MAKER: Readonly<Record<string, string>> = { 'x-ai': 'xai', mistralai: 'mistral' };
 
 /** The seller's own spelling of a model, or null when it doesn't have it. */
@@ -145,14 +154,17 @@ function creditWay(id: string, s: PaySnapshot): Found[] {
 function gatewayWay(model: string, s: PaySnapshot): Found[] {
   if (!s.gateway.on) return [];
   const at = model === 'auto' ? 'auto' : match(s.gateway.offers, model);
-  return at ? [{ way: engineWay('gateway', at, { way: 'gateway', plan: null, label: 'Lobstack Gateway' }), pay: 'gateway', rest: s.gateway.restUntil }] : [];
+  return at ? [{ way: engineWay('gateway', at, { way: 'gateway', plan: null, label: 'Lobstack' }), pay: 'gateway', rest: s.gateway.restUntil }] : [];
 }
 
 /** Straight from the company the person picked it from, on their key there. */
 function sellerWays(seller: string, model: string, s: PaySnapshot): Found[] {
   const at = s.sellers && Object.hasOwn(s.sellers, seller) ? s.sellers[seller] : undefined;
-  return at ? [{ way: engineWay(sellerEngine(seller), model, { way: 'key', plan: null, label: `Your ${at.name} key` }), pay: 'plans', rest: at.restUntil }] : [];
+  return at ? [{ way: engineWay(sellerEngine(seller), model, { way: 'key', plan: at.plan ?? null, label: `Your ${at.name} ${at.plan && at.plan !== 'deepseek' ? 'plan' : 'key'}` }), pay: 'plans', rest: at.restUntil }] : [];
 }
+
+/** The plans that are companies in the catalog, each on the model it starts with. */
+const sellerPlanWays = (s: PaySnapshot): Found[] => Object.entries(s.sellers ?? {}).flatMap(([id, at]) => (at.plan && at.first ? sellerWays(id, at.first, s) : []));
 
 function localWays(s: PaySnapshot, first?: string): Found[] {
   const list = first ? [...s.local].sort((a, b) => Number(b.name === first) - Number(a.name === first)) : s.local;
@@ -173,7 +185,7 @@ function find(pick: ModelPick, s: PaySnapshot): Found[] {
     case 'local':
       return localWays(s, pick.name);
     case 'auto':
-      return inOrder([...AUTO_MAKERS.flatMap((m) => planWays(m, null, s)), ...creditWay('openrouter/auto', s), ...localWays(s).slice(0, 1), ...gatewayWay('auto', s)], s.order);
+      return inOrder([...AUTO_MAKERS.flatMap((m) => planWays(m, null, s)), ...sellerPlanWays(s), ...creditWay('openrouter/auto', s), ...localWays(s).slice(0, 1), ...gatewayWay('auto', s)], s.order);
     case 'or': {
       const cut = pick.id.indexOf('/');
       const by = OR_MAKER[pick.id.slice(0, cut)] ?? pick.id.slice(0, cut);
@@ -211,6 +223,9 @@ export function waysFor(stored: string, s: PaySnapshot): Way[] {
 export function programFirst(runtime: string, ways: Way[]): Way[] {
   return isOutsideAgentModel(runtime) ? [...ways].sort((a, b) => Number(b.engineModel === runtime) - Number(a.engineModel === runtime)) : ways;
 }
+
+/** For work nobody is there for: without the plans whose company doesn't sell them for that. */
+export const aloneWays = (ways: Way[]): Way[] => ways.filter((w) => !w.paid.plan || !PLANS_WITH_YOU.has(w.paid.plan));
 
 /** What nothing connected can run, said with what to do about it. */
 export function nothingRuns(name: string, s: PaySnapshot, stored: string): string {

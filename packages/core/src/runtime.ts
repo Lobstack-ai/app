@@ -166,6 +166,9 @@ export interface LocalToolSpec {
   handler: (args: unknown, shown?: { detail: string }) => Promise<unknown>;
 }
 
+/** A turn that changes files in a project: it reads, edits, runs the tests and fixes what they find. */
+export const PROJECT_TOOL_ROUNDS = 120;
+
 export interface StartSessionSpec {
   /**
    * Whether to ask about a call that only reads.
@@ -198,6 +201,11 @@ export interface StartSessionSpec {
   localTools: LocalToolSpec[];
   /** Absolute path the agent may treat as its working directory. */
   workingDirectory?: string;
+  /**
+   * How many times a turn may go back to the model, when this work needs more
+   * than an ordinary conversation does. An engine with a loop of its own reads it.
+   */
+  rounds?: number;
   /**
    * The model the person's plans chose for an outside agent (server
    * models/resolver.ts), set in the program itself when its session opens.

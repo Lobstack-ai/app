@@ -802,3 +802,65 @@
   overflow: visible;
   white-space: normal;
 }
+
+/* A sheet over a whole window isn't a page of it: the design gives every page beside a sidebar its own ground, and that hid the window behind the sheet. */
+.lobos .p-win > .p-inner > .p-pl-flow {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Models and Plans: the providers fold out of one row, and a plan's own details out of its row. */
+.lobos .os-providers {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+.os-providers .os-logos {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  transition: opacity var(--dur) var(--ease);
+}
+.os-providers .os-logos[data-off] {
+  opacity: 0;
+}
+.os-turn {
+  display: inline-flex;
+  transition: transform var(--dur-slow) var(--ease);
+}
+.os-turn[data-on] {
+  transform: rotate(180deg);
+}
+.os-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-slow) var(--ease);
+}
+.os-fold[data-open] {
+  grid-template-rows: 1fr;
+}
+.os-fold > div {
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition: visibility var(--dur-slow), opacity var(--dur) var(--ease);
+}
+.os-fold[data-open] > div {
+  visibility: visible;
+  opacity: 1;
+}
+.lobos .os-fold .p-mp2 {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 720px) {
+  .os-providers .os-logos {
+    display: none;
+  }
+}

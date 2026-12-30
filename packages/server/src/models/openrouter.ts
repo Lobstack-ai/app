@@ -6,16 +6,14 @@
  * The person logs in on OpenRouter's page in their own browser. It comes back
  * to a listener on this computer with a code, and the code buys a key: a key
  * that can only spend credits, kept in the vault, never shown and never
- * logged. The listener takes one answer, from the login it was opened for.
+ * logged (pageLogin.ts).
  */
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
 import { rememberSecretForRedaction } from '../vault.js';
 import { shortNote } from './list.js';
+import { askOnPage } from './pageLogin.js';
 
 export const OPENROUTER = 'https://openrouter.ai';
-const WAIT_MS = 10 * 60_000;
 
 export interface OpenRouterModel {
   id: string;
@@ -25,11 +23,6 @@ export interface OpenRouterModel {
   outUsd: number | null;
   ctx: number | null;
 }
-
-const page = (title: string, line: string): string =>
-  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;display:grid;place-content:center;height:90vh;text-align:center"><h1 style="font-size:20px">${title}</h1><p>${line}</p>`;
-
-const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export interface LoginOptions {
   fetchImpl?: typeof fetch;
@@ -41,58 +34,27 @@ export interface LoginOptions {
 
 /** Log in on openrouter.ai. Resolves with the key; rejects with why not. */
 export async function openRouterLogin(opts: LoginOptions): Promise<string> {
-  const verifier = randomBytes(48).toString('base64url');
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
-  const state = randomBytes(24).toString('base64url');
-  let server: Server | null = null;
-  try {
-    const code = await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('OpenRouter didn’t answer in time. Start again.')), WAIT_MS);
-      timer.unref();
-      opts.signal.addEventListener('abort', () => reject(new Error('Cancelled.')), { once: true });
-      server = createServer((req, res) => {
-        const url = new URL(req.url ?? '/', 'http://localhost');
-        const send = (status: number, title: string, line: string): void => {
-          res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', connection: 'close' });
-          res.end(page(title, line));
-        };
-        if (req.method !== 'GET' || url.pathname !== '/openrouter') return send(404, 'Nothing here', '');
-        /* An answer to some other login is not ours to use. */
-        if (!same(url.searchParams.get('state') ?? '', state)) return send(400, 'That didn’t match', 'Go back to Lobstack and start again.');
-        const got = url.searchParams.get('code');
-        if (!got) {
-          send(200, 'Not allowed', 'Nothing was connected. You can close this page.');
-          return reject(new Error('OpenRouter wasn’t allowed.'));
-        }
-        send(200, 'You’re logged in', 'Go back to Lobstack to finish. You can close this page.');
-        resolve(got);
-      });
-      server.on('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const at = server!.address();
-        const port = at && typeof at === 'object' ? at.port : 0;
-        const url = new URL(`${OPENROUTER}/auth`);
-        url.searchParams.set('callback_url', `http://localhost:${port}/openrouter`);
-        url.searchParams.set('code_challenge', challenge);
-        url.searchParams.set('code_challenge_method', 'S256');
-        url.searchParams.set('state', state);
-        url.searchParams.set('key_label', opts.label ?? 'Lobstack');
-        opts.onUrl(url.toString());
-      });
-    });
-    const res = await (opts.fetchImpl ?? fetch)(`${OPENROUTER}/api/v1/auth/keys`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const key = res.ok ? ((await res.json()) as { key?: unknown }).key : null;
-    if (typeof key !== 'string' || !key) throw new Error(`OpenRouter wouldn’t give Lobstack a key (${res.status}). Start again.`);
-    rememberSecretForRedaction(key);
-    return key;
-  } finally {
-    (server as Server | null)?.close();
-  }
+  const { code, verifier } = await askOnPage({
+    name: 'OpenRouter',
+    path: '/openrouter',
+    signal: opts.signal,
+    onUrl: opts.onUrl,
+    url: (at) => {
+      const url = new URL(`${OPENROUTER}/auth`);
+      for (const [k, v] of Object.entries({ callback_url: at.redirect, code_challenge: at.challenge, code_challenge_method: 'S256', state: at.state, key_label: opts.label ?? 'Lobstack' })) url.searchParams.set(k, v);
+      return url;
+    },
+  });
+  const res = await (opts.fetchImpl ?? fetch)(`${OPENROUTER}/api/v1/auth/keys`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const key = res.ok ? ((await res.json()) as { key?: unknown }).key : null;
+  if (typeof key !== 'string' || !key) throw new Error(`OpenRouter wouldn’t give Lobstack a key (${res.status}). Start again.`);
+  rememberSecretForRedaction(key);
+  return key;
 }
 
 /** Is it a key, and what has it spent this month? Null when OpenRouter says it isn't one. Throws when it can't be asked. */

@@ -750,8 +750,14 @@ export class TurnWatch {
  * with nothing to show for $0.08. Research takes rounds. The cap is still a
  * cap -- every round is a billable call -- but reaching it no longer means
  * failing: see `wrapUpNote`.
+ *
+ * Then 25, and 25 ended real coding one step before it was tested, three
+ * times in one conversation (2026-12-29): twenty small edits, a check that
+ * found something, and no round left to fix it. The person paid for the work
+ * and was asked to say "continue" for the part that makes it worth having.
+ * Work in a project gets `PROJECT_TOOL_ROUNDS` (core runtime.ts).
  */
-export const DEFAULT_MAX_TOOL_ROUNDS = 25;
+export const DEFAULT_MAX_TOOL_ROUNDS = 40;
 
 /** From this many rounds left, each round's results carry a note to start wrapping up. */
 export const WRAP_UP_ROUNDS = 3;
@@ -772,7 +778,7 @@ export function failingToolNote(name: string, n: number): string {
 export function roundsLeftNote(left: number): string {
   return (
     `${APP_NOTE} ${left} tool round${left === 1 ? '' : 's'} left in this turn. Finish the most useful part now, ` +
-    `then give your answer with what you have.`
+    `then give your answer with what you have. If you changed something, check it now rather than change more.`
   );
 }
 

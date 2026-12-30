@@ -5,6 +5,7 @@ import { useActions, useAppearance, useAppState } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
+import { openUrl } from '../../lib/openUrl.js';
 import { deskApp } from '../apps.js';
 import { AppIcon, G, p } from '../p.js';
 import { Btn, Link, Pick, Pop, stage, Toggle, type MenuRow } from '../parts.js';
@@ -12,6 +13,7 @@ import { dollars, isMain, putSpaces, quietWall, saveSpace, spaceOf, spacesNow, u
 import { useOwnWall, WALLS, type Wall } from '../wallpaper.js';
 import { wallPicture, WallThumb } from '../Wall.js';
 import { frameOf, type Area, type Desk } from '../windows.js';
+import { cloudSays, useCloud } from './cloud.js';
 import type { PlaceAsk } from './DeletePlace.js';
 
 /** Workspaces: the menu in the bar, one's small picture, and the sheet that makes or changes one. */
@@ -77,6 +79,7 @@ export function WorkspacesMenu({ desk, area, onGo, onEdit, onShut, onDelete, onN
   const { spaces } = useSpaces();
   const now = useHere();
   const waits = useWaiting();
+  const { view: cloud } = useCloud();
   const pending = totalPending(state) + useDelegatedWaiting().length;
   const box = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -214,6 +217,22 @@ export function WorkspacesMenu({ desk, area, onGo, onEdit, onShut, onDelete, onN
           </button>,
         );
       })}
+      {cloud?.computer && cloud.computer.address !== globalThis.location?.host ? (
+        <button
+          type="button"
+          className={p('envrow')}
+          onClick={then(() => void openUrl(cloud.openUrl).catch(() => actions.store.toast('error', 'Your browser didn’t open. Go to lobstack.ai/cloud yourself')))}
+        >
+          <span className={p('sico')}>
+            <G i="cloud" s={18} />
+          </span>
+          <span className={p('two grow')} style={left}>
+            <Name>{cloud.computer.name}</Name>
+            <small>Lobstack Cloud · {cloudSays(cloud.computer)}</small>
+          </span>
+          <G d="M8 16 17 7M9 7h8v8" s={16} />
+        </button>
+      ) : null}
       <div className={p('sep')} />
       <button type="button" className={p('envrow')} onClick={then(onDeploy)}>
         <G i="plus" s={18} />

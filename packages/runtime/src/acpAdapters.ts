@@ -35,6 +35,8 @@ import copilotLock from './adapters/copilot/lock.json';
 import copilotManifest from './adapters/copilot/manifest.json';
 import geminiLock from './adapters/gemini/lock.json';
 import geminiManifest from './adapters/gemini/manifest.json';
+import kimiLock from './adapters/kimi/lock.json';
+import kimiManifest from './adapters/kimi/manifest.json';
 import grokLock from './adapters/grok/lock.json';
 import grokManifest from './adapters/grok/manifest.json';
 import { inRoom } from './room.js';
@@ -112,6 +114,20 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     manifest: grokManifest,
     lock: grokLock,
     sizeMb: 270,
+  },
+  /*
+   * Moonshot's own Kimi Code. It asks for Node 24.15; on ours (22) it logs in,
+   * opens a session, asks before a command and runs it (2026-12-29). Before
+   * moving this or our Node, run a whole job on it again.
+   */
+  kimi: {
+    id: 'kimi',
+    package: '@moonshot-ai/kimi-code',
+    version: '2.11.1',
+    bin: 'dist/main.mjs',
+    manifest: kimiManifest,
+    lock: kimiLock,
+    sizeMb: 58,
   },
 };
 

@@ -5,6 +5,7 @@ import { useUpdateNotice } from '../../../components/UpdateBanner.js';
 import { formatRelative } from '../../../lib/format.js';
 import { zoomLevel } from '../../../lib/zoom.js';
 import type { Glyph } from '../../glyphs.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
 import { BrandTile } from '../../Brand.js';
 import { useMachine } from '../../machine.js';
 import { modelOf, planWords, usedOf, useModels } from '../../models.js';
@@ -140,7 +141,7 @@ export function HomePage(): JSX.Element {
               const used = usedOf(x);
               return (
                 <div key={x.id} className={p('sc-row static')}>
-                  <BrandTile k={w.brand} size={28} />
+                  <CompanyLogo id={w.brand} name={w.name} size={28} />
                   <span className={p('two grow')}>
                     <span>
                       {w.name}

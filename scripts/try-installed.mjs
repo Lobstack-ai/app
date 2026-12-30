@@ -10,6 +10,8 @@
  * Windows: a fresh install, opened twice; then the newest released version with
  * something in it, updated to this one while it is running, which is what the
  * updater does. The second half is where the data folder gets its new name.
+ * In between, it presses Log In for every plan and looks at what comes up:
+ * 0.13.0 opened no page at all for OpenRouter, and nothing here had looked.
  * Mac: the app out of its disk image, and what Gatekeeper says about it.
  *
  * It clears Lobstack's own folders between the two, so it only runs where it is
@@ -51,6 +53,7 @@ async function until(what, ms, look) {
       const got = await look();
       if (got) return got;
     } catch (err) {
+      if (err.stop) throw err;
       last = err;
     }
     await wait(500);
@@ -88,9 +91,11 @@ function logs() {
 /* ---------------- the window (Windows: its own page, through WebView2) ---------------- */
 
 const DEBUG_PORT = 9333;
-async function page(expression, shot) {
-  const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(3_000) })).json();
-  const target = list.find((t) => t.type === 'page' && !/^about:|^devtools/.test(t.url));
+/** The app's own window, not a company's log-in page lying over it. */
+const ours = (t) => /^https?:\/\/tauri\.localhost|^tauri:/.test(t.url);
+const pages = async () => (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(3_000) })).json()).filter((t) => t.type === 'page' && !/^about:|^devtools/.test(t.url));
+async function page(expression, shot, pick = ours, keys = null) {
+  const target = (await pages()).find(pick);
   if (!target) return null;
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error('the window did not answer')))));
@@ -110,7 +115,12 @@ async function page(expression, shot) {
       ws.send(JSON.stringify({ id, method, params }));
     });
   try {
-    const { result } = await ask('Runtime.evaluate', { expression, returnByValue: true });
+    const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    if (keys) {
+      await ask('Input.insertText', { text: keys });
+      for (const type of ['keyDown', 'keyUp']) await ask('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    }
     if (shot) writeFileSync(join(OUT, `${shot}.png`), Buffer.from((await ask('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     return result.value;
   } finally {
@@ -151,6 +161,109 @@ async function working(shot, before, mine = true) {
   }
   if (/didn’t start|did not start|can’t be reached|stopped answering|would not open/i.test(now)) throw new Error(`The window says it isn’t working:\n${now.slice(0, 800)}`);
   say(`the window shows: ${now.replace(/\s+/g, ' ').slice(0, 160)}`);
+}
+
+/* ---------------- logging in, and the web ---------------- */
+
+/** Press what a person would: by the words on it, or its name. Within `inside`, when it matters whose it is. */
+const press = (words, inside = 'body') =>
+  page(`(() => {
+    const words = ${JSON.stringify(words)};
+    const says = (e) => [e.innerText?.trim(), e.getAttribute('aria-label'), e.title];
+    const it = [...document.querySelectorAll(${JSON.stringify(inside)} + ' button')].filter((e) => e.offsetParent && !e.disabled && says(e).some((t) => t && (words.endsWith('…') ? t.startsWith(words.slice(0, -1)) : t === words))).at(-1);
+    it?.click();
+    return Boolean(it);
+  })()`);
+const pressed = (words, inside, ms = 15_000) => until(`a button that says ${words}`, ms, () => press(words, inside));
+const PLANS = [
+  ['OpenRouter', /(^|\.)openrouter\.ai$/],
+  ['Claude', /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/],
+  ['ChatGPT', /(^|\.)(openai\.com|chatgpt\.com)$/],
+  ['GitHub Copilot', /(^|\.)github\.com$/],
+  ['Grok', /(^|\.)(x\.ai|grok\.com)$/],
+  /* The one for the rest of the world: the other wants a Chinese phone number. */
+  ['Kimi', /(^|\.)kimi\.ai$/],
+  ['Hugging Face', /(^|\.)huggingface\.co$/],
+];
+
+/** Log In for every plan that has one: its company's own page has to come up, inside the app and with something on it. */
+async function loggingIn() {
+  await press('Set It Up Later');
+  await pressed('Settings');
+  await pressed('Models and Plans', '#win-settings');
+  /* The providers fold out of one row. */
+  await pressed('Providers…', '#win-settings');
+  await wait(600);
+  screen('providers');
+  const missing = [];
+  for (const [name, host] of PLANS) {
+    try {
+      await until(`${name}'s Log In`, 20_000, () =>
+        page(`(() => {
+          const b = [...document.querySelectorAll('#win-settings button')].find((e) => e.innerText.trim() === 'Log In' && (() => { let r = e; for (let i = 0; i < 4 && r; i += 1, r = r.parentElement) if (r.innerText.trim().split('\\n')[0] === ${JSON.stringify(name)}) return true; return false; })());
+          b?.scrollIntoView({ block: 'center' });
+          b?.click();
+          return Boolean(b);
+        })()`),
+      );
+      await pressed('Continue to…', '[role=dialog]');
+      const began = Date.now();
+      /* The first time, its company's program is fetched. */
+      const at = await until(`${name}'s own page`, 240_000, async () => {
+        const said = await page(`document.querySelector('[role=dialog]')?.innerText ?? ''`);
+        if (/Try Again/.test(said)) throw Object.assign(new Error(`it says: ${said.replace(/\s+/g, ' ').slice(0, 300)}`), { stop: true });
+        /* A build machine has GitHub's own token on it, and Copilot takes that for a log in. */
+        if (/Step 3 of 4/.test(said)) return 'already';
+        const now = await page(`window.__TAURI_INTERNALS__.invoke('login_page_showing')`);
+        return now?.open && now.secure && host.test(now.host ?? '') ? now.host : null;
+      });
+      if (at === 'already') {
+        screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}`);
+        say(`${name}: already logged in on this computer, and Lobstack found that`);
+        await press("Don’t Allow", '[role=dialog]');
+        await wait(1_500);
+        continue;
+      }
+      const its = (t) => URL.canParse(t.url) && host.test(new URL(t.url).hostname);
+      const words = await until(`${name}'s page to have something on it`, 60_000, async () => {
+        const text = (await page('document.body.innerText', null, its))?.trim() ?? '';
+        return text.length > 15 ? text : null;
+      });
+      await wait(3_000);
+      screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}`);
+      say(`${name}: ${at} after ${Math.round((Date.now() - began) / 1000)} seconds, and it says: ${words.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/g, 'CODE').replace(/\s+/g, ' ').slice(0, 110)}`);
+      if (name === 'OpenRouter') {
+        /* The other way: the person's own browser, which is Edge here. */
+        await pressed('Use My Own Browser', '[role=dialog]');
+        await until('their own browser to open', 30_000, () => /openrouter\.ai\/auth/.test(run('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msedge|chrome|firefox' } | ForEach-Object { $_.CommandLine }"], { may: true })));
+        say('and it opens in their own browser when they ask for that');
+        await pressed('Log In Here Instead', '[role=dialog]');
+      }
+    } catch (err) {
+      screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}-did-not-come`);
+      missing.push(`${name} (${err.message})`);
+      say(`${name}: ${err.message}`);
+    }
+    await press('Cancel', '[role=dialog]');
+    await wait(1_500);
+  }
+  /* A plan with a key and no log in: it says so, and takes the key. */
+  await until('the rest of the plans', 10_000, () => page(`['Hugging Face', 'DeepSeek', 'OpenCode Go', 'MiniMax', 'Ollama Cloud'].every((n) => (document.querySelector('#win-settings')?.innerText ?? '').includes(n))`));
+  say('and every other plan is on the page');
+  await press('Close Settings');
+  if (missing.length) throw new Error(`Logging in does not work: ${missing.join('; ')}`);
+}
+
+/** The person's own browser inside LobstackOS goes to a real page. */
+async function browsing() {
+  await pressed('Browser');
+  await until('its address bar', 40_000, () => page(`(() => { const i = [...document.querySelectorAll('#win-browser input')].find((e) => e.offsetParent); i?.focus(); return Boolean(i); })()`));
+  await page(`document.activeElement?.tagName`, null, ours, 'https://example.com');
+  await until('example.com to be drawn', 60_000, () => page(`/Example Domain/i.test(document.querySelector('#win-browser')?.innerText ?? '')`));
+  await wait(3_000);
+  screen('browser');
+  say('Browser goes to a page');
+  await press('Close Browser');
 }
 
 /* ---------------- Windows ---------------- */
@@ -204,6 +317,9 @@ async function windows() {
   await started(VERSION);
   await working('1-new', seen);
   if (!existsSync(NEW)) throw new Error('Its folder is not called LobstackOS');
+  console.log('\nLogging in to each plan');
+  await loggingIn();
+  await browsing();
   await quit();
   seen = usable();
   open(at.exe);

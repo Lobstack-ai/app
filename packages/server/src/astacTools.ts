@@ -25,6 +25,7 @@ import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
+import { readProjectText } from './fileTools.js';
 import { nextRunAt, personTimeZone } from './routines.js';
 
 export interface AstacToolContext {
@@ -36,6 +37,8 @@ export interface AstacToolContext {
   /** For matching a program's apps with the real ones. */
   connectors: Pick<ConnectorManager, 'appTools'>;
   now?: () => Date;
+  /** The project this session works in, when it has one: a program can be checked where it is. */
+  project?: string | null;
 }
 
 /** Where a workspace keeps its Astac agents: in the workspace's own folder, so they go when it is deleted. */
@@ -209,11 +212,16 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     {
       name: 'check_astac_program',
       readOnly: true,
-      description: 'Check an Astac program and run its tests. Changes nothing. Says what it could do, or what to fix.',
-      parameters: { type: 'object', properties: { program: { type: 'string', description: 'The whole program, tests included.' } }, required: ['program'] },
+      description:
+        'Check an Astac program and run its tests. Changes nothing. Says what it could do, or what to fix.' +
+        (ctx.project ? ' For a file in the project give its `path`: that checks what is really in it, and is much quicker than writing the program out again.' : ''),
+      parameters: ctx.project
+        ? { type: 'object', properties: { path: { type: 'string', description: 'The file in the project, e.g. "agents/triage.astc".' }, program: { type: 'string', description: 'Only for a program that isn’t in a file: all of it, tests included.' } } }
+        : { type: 'object', properties: { program: { type: 'string', description: 'The whole program, tests included.' } }, required: ['program'] },
       handler: async (args) => {
         try {
-          const asked = read(args);
+          const at = str(obj(args).path).trim();
+          const asked = read(ctx.project && at ? { ...obj(args), program: readProjectText(ctx.project, at).text } : args);
           const { agent, more, new: isNew } = await consider(asked);
           /* The agent asking hears how many and in what way, never what was in a run, and never about the newest. */
           const { practice } = isNew ? { practice: [] } : astac.split(astac.pastRuns(ctx.dir, agent.name));

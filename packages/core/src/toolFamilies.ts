@@ -38,6 +38,21 @@ export interface ToolFamily {
   purpose: string;
 }
 
+/**
+ * What an agent has beside the code in Lobstack Code, of the tools Lobstack
+ * makes: the project, the computer's files, what it knows, and asking. A
+ * session there used to be offered all ninety, and wrote a plan as a posted
+ * document that its chat had no way to open (2026-12-29). Its connections are
+ * its own and stay.
+ */
+export const CODE_TOOLS: ReadonlySet<string> = new Set([
+  'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder',
+  'astac_guide', 'describe_app', 'check_astac_program',
+  'ask_human', 'remember', 'recall_memory', 'search_history',
+  'list_skills', 'read_skill', 'list_library_files', 'read_library_file',
+  'list_connectors', 'request_connector', 'request_connector_writes', 'list_secrets', 'request_secret', 'request_help',
+]);
+
 export const TOOL_FAMILIES: readonly ToolFamily[] = [
   {
     id: 'tables',

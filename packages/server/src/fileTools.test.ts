@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyApprovalPolicy, ruleFor, type LocalToolSpec, type PermissionAsk, type Repo } from '@harness/core';
 import { createLobstackRuntime } from '@harness/runtime';
-import { buildFileTools, repoRelative } from './fileTools.js';
+import { buildFileTools, readProjectText, repoRelative } from './fileTools.js';
 
 /**
  * `edit_file` and `write_file`, against a real directory.
@@ -149,6 +149,36 @@ describe('edit_file', () => {
     const now = readFileSync(join(root, 'long.txt'), 'utf8');
     expect(now).toContain('two\n');
     expect(now).toContain('thirty-five\n');
+  });
+});
+
+describe('edit_file, with several changes to one file', () => {
+  it('makes them in order, in one call, and shows one diff', async () => {
+    writeFileSync(join(root, 'README.md'), README);
+    const { detail } = await approveAndRun(edit, {
+      path: 'README.md',
+      edits: [
+        { old_text: '# Site', new_text: '# My site' },
+        { old_text: 'npm install', new_text: 'pnpm install' },
+        // Sees what the ones before it did.
+        { old_text: '# My site\n', new_text: '# My site\n\nNew here? Start below.\n' },
+      ],
+    });
+    expect(detail.match(/^\+\+\+ /gm)).toHaveLength(1);
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('# My site\n\nNew here? Start below.\n\nA small site.\n\n## Install\n\npnpm install\n');
+  });
+
+  it('makes none of them when one can’t be, and says which, and where it probably meant', async () => {
+    writeFileSync(join(root, 'README.md'), README);
+    const args = { path: 'README.md', edits: [{ old_text: '# Site', new_text: '# My site' }, { old_text: 'A small website.', new_text: 'Big.' }, { old_text: 'npm install', new_text: 'x' }] };
+    await expect(edit.handler(args)).rejects.toThrow(/Edit 2 of 3: old_text was not found in README\.md\. Nothing was changed[\s\S]*closest place is line 3:[\s\S]*A small site\./);
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe(README);
+  });
+
+  it('has a limit, and an empty list is not a change', async () => {
+    writeFileSync(join(root, 'README.md'), README);
+    await expect(edit.handler({ path: 'README.md', edits: Array.from({ length: 61 }, () => ({ old_text: 'a', new_text: 'b' })) })).rejects.toThrow(/at most 60/);
+    await expect(edit.handler({ path: 'README.md', edits: [] })).rejects.toThrow(/old_text was empty/);
   });
 });
 
@@ -420,6 +450,14 @@ describe('a .env file, whose values the agent never sees', () => {
       await expect(tool.handler(args)).rejects.toThrow(/hidden from you/);
       expect(readFileSync(join(root, '.env'), 'utf8')).toBe(ENV);
     }
+  });
+
+  it('is not quoted back when an edit misses, nor read for another tool', async () => {
+    writeFileSync(join(root, '.env'), ENV);
+    const said = await edit.handler({ path: '.env', old_text: 'DB_PASSWORD=plum-otter-90', new_text: 'x' }).then(() => '', (e: Error) => e.message);
+    expect(said).toMatch(/not found/);
+    expect(said).not.toContain('91');
+    expect(() => readProjectText(root, '.env')).toThrow(/passwords and keys/);
   });
 
   it('can still be added to, and other files may say [hidden]', async () => {

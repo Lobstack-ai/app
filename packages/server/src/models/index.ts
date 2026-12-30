@@ -8,7 +8,7 @@ import { outsideAgentId, type AgentRuntime, type PlanId, type PlanProgress, type
 import {
   AcpProgram,
   ClaudeProgram,
-  GrokProgram,
+  GrokProgram, KimiProgram,
   CodexProgram,
   CopilotProgram,
   createByokRuntime,
@@ -86,7 +86,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
           const name = catalog.seller(seller)?.name ?? seller;
           const saved = await keys.readSeller(seller);
           if (!saved) throw new Error(`There is no ${name} key saved on this computer.`);
-          return createByokRuntime({ persistDir, clientName, apiKey: saved.key, baseUrl: saved.baseUrl, vendor: 'openai', host: { label: name, exact: true } });
+          return createByokRuntime({ persistDir, clientName, apiKey: saved.key, baseUrl: saved.baseUrl, vendor: 'openai', host: { label: name, exact: true, ...(saved.login ? { key: () => service?.sellerKeyNow(seller) ?? null } : {}) } });
         }
         const plan = (Object.keys(KEY_PLACES) as PlanId[]).find((p) => KEY_PLACES[p]!.engine === engine)!;
         const at = KEY_PLACES[plan]!;
@@ -119,6 +119,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
   programs.set('claude', new ClaudeProgram(programOf('acp:claude-code')));
   programs.set('openai', new CodexProgram(programOf('acp:codex')));
   programs.set('mistralai', new AcpProgram(programOf('acp:mistral-vibe'), ['mistral.ai']));
+  programs.set('kimi', new KimiProgram(programOf('acp:kimi')));
   programs.set('x', new GrokProgram(programOf('acp:grok-build')));
   programs.set('githubcopilot', new CopilotProgram(programOf('acp:copilot')));
 

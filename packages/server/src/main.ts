@@ -16,7 +16,7 @@ import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
-import { CloudWake, cloudSettings, holdAwake, inboxesIn, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
+import { CloudWake, cloudSettings, holdAwake, inboxesIn, moveInOnce, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
 import { AgentPause } from './pause.js';
 import { Rates } from './rates.js';
 import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
@@ -45,7 +45,7 @@ import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
-import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
+import { followLocalServer, moveIntoCloud, signOutLobstack, type RpcDeps } from './rpc.js';
 import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
 import { graphicsGb, ModelGetter } from './llama/models.js';
@@ -1204,6 +1204,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     trustProxy: config.trustProxy,
   });
 
+  /* A new cloud computer has its login, name and agents before anyone can open it, unless lobstack.ai is slow to answer. */
+  const movingIn = cloud ? moveInOnce(cloud, join(config.dataDir, 'me', 'cloud-first-start'), (it) => moveIntoCloud(deps, it)) : null;
+  if (movingIn) await Promise.race([movingIn.over, new Promise((r) => setTimeout(r, 20_000))]);
+
   await new Promise<void>((resolveListen, rejectListen) => {
     http.once('error', rejectListen);
     http.listen(config.port, config.host, () => resolveListen());
@@ -1225,7 +1229,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const offset = watchOffset(cloud.alarmKey);
     cloudWake = new CloudWake({
       /* Paused, a run under way only waits. */
-      working: () => (agentPause.on ? 0 : workingIn(workspaces.opened())),
+      working: () => (agentPause.on ? 0 : workingIn(workspaces.opened())) + (movingIn?.busy() ? 1 : 0),
       next: () => (agentPause.on ? null : nextIn(workspaces.opened(), Date.now(), offset)),
       inboxes: () => (agentPause.on ? [] : inboxesIn(workspaces.opened())),
       woke: () => {

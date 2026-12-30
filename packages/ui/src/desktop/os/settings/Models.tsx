@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { outsideAgentId, type ModelsView, type SellerView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
+import { outsideAgentId, planOfSeller, type ModelsView, type SellerView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { openUrl } from '../../../lib/openUrl.js';
@@ -9,6 +9,7 @@ import { CompanyLogo } from '../../CompanyLogo.js';
 import { DefaultModel, LobstackTile, MakerLogo } from '../../ModelPicker.js';
 import { changeModels, makerOf, modelFor, modelOf, planOf, PLANS, startPlan, until, useConnecting, usedOf, useModels, type PlanWords } from '../../models.js';
 import { G, p } from '../../p.js';
+import { providersOpen } from '../../prefs.js';
 import { Btn, Pick, Sure } from '../../parts.js';
 import { PlanSheet, WAYS } from './PlanSheet.js';
 
@@ -23,7 +24,7 @@ const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined,
 const money = (n: number): string => `$${n.toFixed(n % 1 === 0 && n >= 1 ? 0 : 2)}`;
 
 /** Programs that are a plan's own way in, so they are that plan's row. */
-const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'grok-build', 'mistral-vibe']);
+const IN_PLANS = new Set(['claude-code', 'codex', 'gemini', 'copilot', 'grok-build', 'mistral-vibe', 'kimi']);
 
 export function ModelsPage(): JSX.Element {
   const v = useModels();
@@ -33,6 +34,7 @@ export function ModelsPage(): JSX.Element {
   const [open, setOpen] = useState<PlanId | null>(null);
   const [checking, setChecking] = useState(false);
   const [forget, setForget] = useState<SellerView | null>(null);
+  const { open: all } = providersOpen.use();
   const [justNow, setJustNow] = useState(false);
   if (!v) return <p className={p('muted s-lead')}>Looking at your plans</p>;
 
@@ -52,6 +54,9 @@ export function ModelsPage(): JSX.Element {
   const leave = async (w: PlanWords): Promise<void> => {
     if (await changeModels(actions, 'plan.logout', { plan: w.id })) actions.store.toast('info', `Logged out of ${w.name}. Its agents use the next way in your list`);
   };
+  const isOn = (w: PlanWords): boolean => planOf(v, w.id)?.by != null;
+  const mine = PLANS.filter(isOn);
+  const others = PLANS.filter((w) => !isOn(w));
   const run = v.runOn.options.find((o) => o.value === v.runOn.value);
 
   return (
@@ -70,44 +75,12 @@ export function ModelsPage(): JSX.Element {
 
       <div className={p('s-h3')}>Plans You Pay For</div>
       <div className={p('sc-list')}>
-        {PLANS.map((w) => (
-          <PlanRow key={w.id} w={w} v={v} open={open === w.id} users={usedBy(w.id)} onOpen={() => setOpen(open === w.id ? null : w.id)} onLeave={() => void leave(w)} />
-        ))}
-        {v.sellers.map((s) => (
-          <div key={s.id} className={p('mp2 on')}>
-            <div className={p('mp2-h')}>
-              <CompanyLogo id={s.id} name={s.name} size={36} />
-              <span className={p('two grow')}>
-                <span className={p('mp2-t')}>
-                  {s.name}
-                  <em>Key</em>
-                </span>
-                <small className={p(s.problem ? 'mk-warn' : 'muted')}>{s.problem ?? `${s.models} models agents can use${s.checked ? '' : '. The first job tells if the key works'}`}</small>
-              </span>
-              <Btn onClick={() => setForget(s)}>Remove Key</Btn>
-            </div>
-          </div>
-        ))}
-        <div className={p('mp2')}>
-          <div className={p('mp2-h')}>
-            <MakerLogo maker="local" size={36} />
-            <span className={p('two grow')}>
-              <span className={p('mp2-t')}>
-                On This Computer<em>Free</em>
-              </span>
-              <small className={p('muted')}>{local.length ? `${local.map((m) => m.name).join(', ')} · nothing leaves this computer` : 'No models here yet · nothing leaves this computer'}</small>
-            </span>
-            <Btn kind="ghost" onClick={() => actions.store.openApps({ filter: 'all' })}>
-              Get More Models
-            </Btn>
-          </div>
-        </div>
         <div className={p('mp2')}>
           <div className={p('mp2-h')}>
             <LobstackTile size={36} />
             <span className={p('two grow')}>
               <span className={p('mp2-t')}>
-                Lobstack Gateway<em>Pay per use</em>
+                Lobstack<em>Pay per use</em>
               </span>
               <small className={p('muted')}>Any model, at the provider’s price plus 50%. Only used when nothing else can</small>
             </span>
@@ -122,6 +95,60 @@ export function ModelsPage(): JSX.Element {
             )}
           </div>
         </div>
+        <div className={p('mp2')}>
+          <div className={p('mp2-h')}>
+            <MakerLogo maker="local" size={36} />
+            <span className={p('two grow')}>
+              <span className={p('mp2-t')}>
+                On This Computer<em>Free</em>
+              </span>
+              <small className={p('muted')}>{local.length ? `${local.map((m) => m.name).join(', ')} · nothing leaves this computer` : 'No models here yet · nothing leaves this computer'}</small>
+            </span>
+            <Btn kind="ghost" onClick={() => actions.store.openApps({ filter: 'all' })}>
+              Get More Models
+            </Btn>
+          </div>
+        </div>
+        {mine.map((w) => (
+          <PlanRow key={w.id} w={w} v={v} open={open === w.id} users={usedBy(w.id)} onOpen={() => setOpen(open === w.id ? null : w.id)} onLeave={() => void leave(w)} />
+        ))}
+        {v.sellers.filter((s) => !planOfSeller(s.id)).map((s) => (
+          <div key={s.id} className={p('mp2 on')}>
+            <div className={p('mp2-h')}>
+              <CompanyLogo id={s.id} name={s.name} size={36} />
+              <span className={p('two grow')}>
+                <span className={p('mp2-t')}>
+                  {s.name}
+                  <em>Key</em>
+                </span>
+                <small className={p(s.problem ? 'mk-warn' : 'muted')}>{s.problem ?? `${s.models} models agents can use${s.checked ? '' : '. The first job tells if the key works'}`}</small>
+              </span>
+              <Btn onClick={() => setForget(s)}>Remove Key</Btn>
+            </div>
+          </div>
+        ))}
+        <button type="button" className={`${p('mp2')} os-providers`} aria-expanded={all} onClick={() => providersOpen.set({ open: !all })}>
+          <span className={p('mp2-h')}>
+            <span className={p('two grow')}>
+              <span className={p('mp2-t')}>{mine.length ? 'Other Providers' : 'Providers'}</span>
+              <small className={p('muted')}>{mine.length ? 'Log in to another plan you pay for' : 'Log in to a plan you already pay for'}</small>
+            </span>
+            <span className="os-logos" data-off={all || undefined} aria-hidden="true">
+              {others.slice(0, 6).map((w) => (
+                <CompanyLogo key={w.id} id={w.brand} name={w.name} size={24} />
+              ))}
+              {others.length > 6 ? <small className={p('muted num')}>+{others.length - 6}</small> : null}
+            </span>
+            <i className="os-turn" data-on={all || undefined}>
+              <G d={DOWN} s={16} />
+            </i>
+          </span>
+        </button>
+        <Fold open={all}>
+          {others.map((w) => (
+            <PlanRow key={w.id} w={w} v={v} open={open === w.id} users={usedBy(w.id)} onOpen={() => setOpen(open === w.id ? null : w.id)} onLeave={() => void leave(w)} />
+          ))}
+        </Fold>
       </div>
       <div className={p('sc-list')} style={{ marginTop: 12 }}>
         <button type="button" className={p('sc-row')} onClick={() => actions.setView({ kind: 'agents' })}>
@@ -204,6 +231,15 @@ export function ModelsPage(): JSX.Element {
   );
 }
 
+/** Opens and closes with its height, and is out of reach while it is closed. */
+function Fold({ open, children }: { open: boolean; children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="os-fold" data-open={open || undefined} aria-hidden={!open}>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 function PlanRow({ w, v, open, users, onOpen, onLeave }: { w: PlanWords; v: ModelsView; open: boolean; users: ReadonlyArray<{ id: string; name: string; avatar: string | null }>; onOpen: () => void; onLeave: () => void }): JSX.Element {
   const actions = useActions();
   const c = planOf(v, w.id);
@@ -215,12 +251,12 @@ function PlanRow({ w, v, open, users, onOpen, onLeave }: { w: PlanWords; v: Mode
       ? 'Claude, GPT, Gemini, Grok, Kimi and MAI Code'
       : w.id === 'openrouter'
         ? `${v.openrouterCount ? `${v.openrouterCount} models` : 'Models'} from many makers, with one login. You pay with credits`
-        : [names.join(', '), w.sub].filter(Boolean).join(' · ') || w.models;
+        : [names.join(', ') || w.models.charAt(0).toUpperCase() + w.models.slice(1), w.sub].filter(Boolean).join(' · ');
   const used = c ? usedOf(c) : null;
   return (
     <div className={p('mp2', on && 'on', open && 'open')}>
       <div className={p('mp2-h')}>
-        <BrandTile k={w.brand} size={36} />
+        <CompanyLogo id={w.brand} name={w.name} size={36} />
         <span className={p('two grow')}>
           <span className={p('mp2-t')}>
             {w.name}
@@ -245,48 +281,52 @@ function PlanRow({ w, v, open, users, onOpen, onLeave }: { w: PlanWords; v: Mode
               )}
             </span>
             <button type="button" className={p('btn ghost icon')} aria-expanded={open} aria-label={`Manage ${w.name}`} onClick={onOpen}>
-              <G d={open ? UP : DOWN} s={16} />
+              <i className="os-turn" data-on={open || undefined}>
+                <G d={DOWN} s={16} />
+              </i>
             </button>
           </>
         ) : (
-          <Btn onClick={() => startPlan(w.id)}>Log In</Btn>
+          <Btn onClick={() => startPlan(w.id)}>{w.keyOnly ? 'Add Key' : 'Log In'}</Btn>
         )}
       </div>
-      {on && open && c ? (
-        <div className={p('mp2-b')}>
-          <div>
-            <span>Account</span>
-            <span className={p('grow')}>{c.by === 'key' ? `A key from ${w.by}` : `Logged in with ${w.by}${c.account ? ` as ${c.account}` : ''}${c.since ? ` since ${new Date(c.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}`}</span>
-            <Btn onClick={onLeave}>{c.by === 'key' ? 'Remove Key' : 'Log Out'}</Btn>
+      {on && c ? (
+        <Fold open={open}>
+          <div className={p('mp2-b')}>
+            <div>
+              <span>Account</span>
+              <span className={p('grow')}>{c.by === 'key' ? `A key from ${w.by}` : `Logged in with ${w.by}${c.account ? ` as ${c.account}` : ''}${c.since ? ` since ${new Date(c.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}`}</span>
+              <Btn onClick={onLeave}>{c.by === 'key' ? 'Remove Key' : 'Log Out'}</Btn>
+            </div>
+            <div>
+              <span>Limit</span>
+              <span className={p('grow')}>
+                {c.problem ??
+                  (c.outUntil
+                    ? `Run out. Back in ${until(c.outUntil)}, and agents use the next way in your list until then`
+                    : c.credits
+                      ? `${money(c.credits.spentUsd)} of ${money(c.credits.capUsd)} this month`
+                      : c.used?.resetsAt
+                        ? `Resets in ${until(c.used.resetsAt)}`
+                        : `${w.by} doesn’t say how much is left. Agents move on when it runs out`)}
+              </span>
+              {c.problem ? <Btn onClick={() => startPlan(w.id)}>{c.by === 'key' ? 'Add a New Key' : 'Log In Again'}</Btn> : null}
+            </div>
+            <div>
+              <span>Used by</span>
+              <span className={p('grow pl-chips')}>
+                {users.length
+                  ? users.map((b) => (
+                      <button key={b.id} type="button" className={p('st-chip pl-chip')} onClick={() => actions.setView({ kind: 'agent', botId: b.id })}>
+                        <BotSigil id={b.id} name={b.name} avatar={b.avatar} size={18} />
+                        <span>{b.name}</span>
+                      </button>
+                    ))
+                  : 'No agent yet. Pick its model on an agent’s page'}
+              </span>
+            </div>
           </div>
-          <div>
-            <span>Limit</span>
-            <span className={p('grow')}>
-              {c.problem ??
-                (c.outUntil
-                  ? `Run out. Back in ${until(c.outUntil)}, and agents use the next way in your list until then`
-                  : c.credits
-                    ? `${money(c.credits.spentUsd)} of ${money(c.credits.capUsd)} this month`
-                    : c.used?.resetsAt
-                      ? `Resets in ${until(c.used.resetsAt)}`
-                      : `${w.by} doesn’t say how much is left. Agents move on when it runs out`)}
-            </span>
-            {c.problem ? <Btn onClick={() => startPlan(w.id)}>Log In Again</Btn> : null}
-          </div>
-          <div>
-            <span>Used by</span>
-            <span className={p('grow pl-chips')}>
-              {users.length
-                ? users.map((b) => (
-                    <button key={b.id} type="button" className={p('st-chip pl-chip')} onClick={() => actions.setView({ kind: 'agent', botId: b.id })}>
-                      <BotSigil id={b.id} name={b.name} avatar={b.avatar} size={18} />
-                      <span>{b.name}</span>
-                    </button>
-                  ))
-                : 'No agent yet. Pick its model on an agent’s page'}
-            </span>
-          </div>
-        </div>
+        </Fold>
       ) : null}
     </div>
   );

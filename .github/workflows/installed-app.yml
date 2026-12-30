@@ -16,6 +16,12 @@ on:
       - 'packages/server/src/config.ts'
       - 'packages/server/src/dataFolder.ts'
       - 'packages/server/src/launchSecrets.ts'
+      # Logging in to a plan, which only shows itself in the installed app.
+      - 'packages/server/src/models/**'
+      - 'packages/runtime/src/planPrograms.ts'
+      - 'packages/runtime/src/loginPage.ts'
+      - 'packages/ui/src/desktop/os/settings/PlanSheet.tsx'
+      - 'packages/ui/src/lib/loginPage.ts'
       - 'packages/server/src/workspaces/**'
       - 'packages/store/src/schema.ts'
       - 'scripts/package-daemon.mjs'
@@ -59,7 +65,7 @@ jobs:
       - name: Build the installer
         run: pnpm --filter "@harness/desktop" exec tauri build --bundles ${{ matrix.bundle }}
       - name: Install it and open it
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/try-installed.mjs --out=pictures

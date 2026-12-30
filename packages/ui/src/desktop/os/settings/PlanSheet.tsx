@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ModelsView, PayWay, PlanId, PlanProgress } from '@harness/core';
+import { PLAN_SELLER, type ModelsView, type PayWay, type PlanId, type PlanProgress } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { showLoginPage, type LoginShowing } from '../../../lib/loginPage.js';
 import { openUrl } from '../../../lib/openUrl.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
 import { BrandTile } from '../../Brand.js';
 import { changeModels, modelFor, modelOf, planOf, planWords, startPlan, type PlanWords } from '../../models.js';
 import { G, p } from '../../p.js';
@@ -23,6 +24,35 @@ type Step = 'intro' | 'login' | 'key' | 'allow' | 'agents';
 const NAMES = ['Before You Start', 'Log In', 'Allow', 'Choose Agents'] as const;
 const AT: Record<Step, number> = { intro: 0, login: 1, key: 1, allow: 2, agents: 3 };
 const CAPS = [10, 25, 50, 100] as const;
+/** Long enough to say that it is still coming. */
+const LATE_MS = 15_000;
+/**
+ * No page, no word and no download by now: something is wrong, and the person
+ * is told. A company's program can take two minutes to start the first time on
+ * a slower computer, and Try Again would only start it over, so it isn't
+ * offered before the service itself has given up (runtime START_MS).
+ */
+const SLOW_MS = 170_000;
+
+/** The later of two steps. One comes as news and one as the answer to pressing Continue, in either order. */
+export const later = (was: PlanProgress | null, now: PlanProgress): PlanProgress => (was && was.plan === now.plan && was.n > now.n ? was : now);
+
+/** Where the person last chose to log in: in LobstackOS, or in their own browser. */
+const WHERE = 'lobstack.login.where';
+const wantsTheirs = (): boolean => {
+  try {
+    return globalThis.localStorage?.getItem(WHERE) === 'yours';
+  } catch {
+    return false;
+  }
+};
+const keepWhere = (where: 'here' | 'yours'): void => {
+  try {
+    globalThis.localStorage?.setItem(WHERE, where);
+  } catch {
+    /* not kept: asked again next time */
+  }
+};
 
 export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; onConnected: (id: PlanId) => void }): JSX.Element {
   const actions = useActions();
@@ -37,7 +67,11 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const [agents, setAgents] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** Their own browser: they asked for it, or the page couldn't be shown here. */
-  const [outside, setOutside] = useState(false);
+  const [outside, setOutside] = useState(wantsTheirs);
+  /** It has given a page at least once, so "checking" now means the answer, not the start. */
+  const [paged, setPaged] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [late, setLate] = useState(false);
   const started = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const bots = state.bots.filter((b) => !b.archived);
@@ -52,7 +86,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   useEffect(() => {
     const off = actions.transport.on('plan.step', (s) => {
       if (s.plan !== id) return;
-      setGot(s);
+      setGot((was) => later(was, s));
       if (s.state === 'ready') setStep((at) => (at === 'login' ? 'allow' : at));
     });
     const esc = (e: KeyboardEvent): void => {
@@ -71,15 +105,16 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const login = async (): Promise<void> => {
     if (w.keyOnly) return setStep('key');
     setGot(null);
-    setOutside(false);
+    setPaged(false);
+    setOutside(wantsTheirs());
     setStep('login');
     started.current = true;
     try {
       const s = await actions.transport.request('plan.start', { plan: id });
-      setGot(s);
+      setGot((was) => later(was, s));
       if (s.state === 'ready') setStep('allow');
     } catch (err) {
-      setGot({ plan: id, state: 'error', url: null, code: null, progress: null, message: err instanceof Error ? err.message : String(err), account: null, planName: null });
+      setGot({ plan: id, n: Number.MAX_SAFE_INTEGER, state: 'error', url: null, code: null, progress: null, message: err instanceof Error ? err.message : String(err), account: null, planName: null });
     }
   };
   const useKey = async (): Promise<void> => {
@@ -110,6 +145,22 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     opened.current = url;
     void openUrl(url).catch(() => undefined);
   }, [url, here]);
+  useEffect(() => {
+    if (url) setPaged(true);
+  }, [url]);
+  /* Nothing yet, and nothing coming down either. */
+  const idle = step === 'login' && !url && (got === null || got.state === 'checking' || got.state === 'waiting') && !got?.needsKey;
+  useEffect(() => {
+    setSlow(false);
+    setLate(false);
+    if (!idle) return undefined;
+    const l = setTimeout(() => setLate(true), LATE_MS);
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => {
+      clearTimeout(l);
+      clearTimeout(t);
+    };
+  }, [idle, got?.n]);
   /* Its program isn't here and can't be fetched: a key does the same job. */
   useEffect(() => {
     if (step === 'login' && got?.needsKey && w.keysAt) setStep('key');
@@ -139,12 +190,30 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} onAgain={() => void login()} />;
     foot = (
       <>
         {here ? (
-          <Btn kind="ghost" style={{ marginRight: 'auto' }} onClick={() => setOutside(true)}>
+          <Btn
+            kind="ghost"
+            style={{ marginRight: 'auto' }}
+            onClick={() => {
+              keepWhere('yours');
+              setOutside(true);
+            }}
+          >
             Use My Own Browser
+          </Btn>
+        ) : url && isDesktopShell() ? (
+          <Btn
+            kind="ghost"
+            style={{ marginRight: 'auto' }}
+            onClick={() => {
+              keepWhere('here');
+              setOutside(false);
+            }}
+          >
+            Log In Here Instead
           </Btn>
         ) : null}
         <Btn kind="ghost" onClick={() => setStep('intro')}>
@@ -158,10 +227,10 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       <>
         <p className={p('muted')} style={{ margin: 0 }}>
           Make a key on{' '}
-          <button type="button" className={p('link')} onClick={() => void openUrl(`https://${w.keysAt}`)}>
+          <button type="button" className={p('link')} onClick={() => void openUrl(w.keysPage ?? `https://${w.keysAt}`)}>
             {w.keysAt}
           </button>{' '}
-          and paste it here. {w.by} bills you for what agents use
+          and paste it here. {w.why && got === null ? w.why : `${w.by} bills you for what agents use`}
         </p>
         {got?.needsKey && got.message ? <small className={p('muted lf-note')}>{got.message}</small> : null}
         <label className={p('fld')}>
@@ -234,7 +303,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       <div className={p('st-scrim')} onClick={close} />
       <div ref={box} className={p('st-sheet pl-sheet lf')} role="dialog" aria-modal="true" aria-label={`Connect ${w.name}`}>
         <div className={p('lf-h')}>
-          <BrandTile k={w.brand} size={40} />
+          <CompanyLogo id={w.brand} name={w.name} size={40} />
           <span className={p('two grow')}>
             <b>Connect {w.name}</b>
             <small className={p('muted')}>
@@ -268,13 +337,13 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
       ]
     : w.keyOnly
     ? [
-        [`Make a key on ${w.keysAt}`, `${w.by} doesn’t let other apps use a ${w.name} plan, so this uses a key. ${w.by} bills you for what agents use`],
+        [`Make a key on ${w.keysAt}`, w.why ?? `${w.by} doesn’t let other apps use a ${w.name} plan, so this uses a key. ${w.by} bills you for what agents use`],
         ['Paste it here', 'It’s kept in this computer’s own password store. Agents use it without seeing it'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
     : [
         [`Log in on ${w.host}`, `${w.by}’s own page opens right here. What you type there goes to ${w.by}, not to Lobstack`],
-        ['Allow Lobstack to use your plan', 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
+        ['Allow Lobstack to use your plan', PLAN_SELLER[w.id] ? `Lobstack gets a key that can only ask ${w.name}’s models for answers. ${w.by} bills what goes past your plan` : 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ];
   return (
@@ -303,9 +372,9 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   );
 }
 
-function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; onAgain: () => void }): JSX.Element {
+function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; onAgain: () => void }): JSX.Element {
   const bad = got?.state === 'error' || got?.state === 'cancelled';
-  const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Waiting for ${w.by}`;
+  const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.url ? `Waiting for you on ${w.host}` : paged && got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Getting ${w.by}’s page`;
   return (
     <div className={p('lf-win')}>
       <div className={p('lf-bar')}>
@@ -320,13 +389,13 @@ function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress |
         <small className={p('muted')}>Your browser</small>
       </div>
       <div className={p('lf-page')}>
-        <BrandTile k={w.brand} size={48} />
+        <CompanyLogo id={w.brand} name={w.name} size={48} />
         <b>{w.by}’s log-in page</b>
-        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : `${w.host} opens in your browser. Log in there and come back. Lobstack can’t read or type on that page`}</small>
+        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : late ? `Still getting it. The first time can take a minute or two${got?.state === 'waiting' ? `. If ${w.host} opened in your browser, log in there` : ''}` : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
           <Code code={got.code} />
         ) : null}
-        {bad ? (
+        {bad || slow ? (
           <Btn kind="white" onClick={onAgain}>
             Try Again
           </Btn>
@@ -498,5 +567,5 @@ export const WAYS: Record<PayWay, readonly [string, string]> = {
   plans: ['Your plans', 'Nothing extra to pay'],
   credits: ['OpenRouter credits', 'Up to the monthly limit you set'],
   local: ['Models on this computer', 'Free, and works offline'],
-  gateway: ['Lobstack Gateway', 'Provider price plus 50%, up to your monthly limit'],
+  gateway: ['Lobstack', 'Provider price plus 50%, up to your monthly limit'],
 };

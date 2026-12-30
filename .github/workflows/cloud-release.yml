@@ -1,0 +1,48 @@
+# The app for cloud computers: one signed file, on a release of its own.
+#
+#   git tag cloud-v0.13.0-cloud.1 && git push origin cloud-v0.13.0-cloud.1
+#
+# Not a `v*` tag, which would build and publish the desktop app. It is a
+# pre-release with no installers, so neither the download page nor an installed
+# copy is ever offered it. A cloud computer takes the file only with a good
+# signature, by the key whose public half is on it (scripts/cloud/update.sh).
+name: Cloud release
+on:
+  push:
+    tags: ['cloud-v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only what is on main
+        run: |
+          git fetch -q --unshallow origin main:refs/remotes/origin/main || git fetch -q origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::this tag is not on main"; exit 1; }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - name: Package
+        run: |
+          echo "CLOUD_VERSION=${GITHUB_REF_NAME#cloud-v}" >>"$GITHUB_ENV"
+          CLOUD_VERSION=${GITHUB_REF_NAME#cloud-v} scripts/cloud/package.sh out
+      # The key is here for this step alone, after everything that runs other people's code.
+      - name: Sign
+        env:
+          KEY: ${{ secrets.CLOUD_SIGNING_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::CLOUD_SIGNING_KEY is not set"; exit 1; }
+          k=$(mktemp); trap 'rm -f "$k"' EXIT; printf '%s\n' "$KEY" | tr -d '\r' >"$k"
+          f=out/lobstackos-cloud-$CLOUD_VERSION.tar.gz
+          openssl pkeyutl -sign -rawin -inkey "$k" -in "$f" -out "$f.sig"
+          openssl pkey -in "$k" -pubout -out pub.pem
+          openssl pkeyutl -verify -rawin -pubin -inkey pub.pem -in "$f" -sigfile "$f.sig"
+          cat pub.pem
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease --latest=false --title "Lobstack Cloud $CLOUD_VERSION" --notes "For Lobstack Cloud's own computers. To install Lobstack on yours, use the latest release."

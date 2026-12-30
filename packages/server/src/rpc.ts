@@ -240,6 +240,7 @@ import {
 import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
 import { fetchLobstackBalance } from './lobstackBalance.js';
 import { AccountError, type AccountService } from './account.js';
+import type { CloudWelcome } from './cloud.js';
 import { thisDevice } from './device.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { Renderer } from '@harness/browser/render';
@@ -3426,6 +3427,28 @@ export const handlers: HandlerMap = {
     return { status: (await hasCredential(deps.vault, 'lobstack')) ? 'unavailable' : 'signed-out', account: null, checkedAt: null };
   },
 
+  /*
+   * A computer in Lobstack Cloud. The site makes it and says what it costs;
+   * this sends the name and, for agents the person picked, the same file
+   * Export Agents writes, without what the workspace knows.
+   */
+  'cloud.get': async (_p, deps) =>
+    deps.account ? deps.account.cloud() : { status: 'unavailable', computer: null, offer: null, openUrl: `${DEFAULT_LOBSTACK_BASE_URL}/cloud` },
+
+  'cloud.create': async (p, deps) => {
+    requireOwner(deps, 'Only the person whose Lobstack account this is can make a cloud computer on it.');
+    const name = String(p.name ?? '').trim();
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'It needs a name.');
+    if ([...name].length > 60) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That name is too long.');
+    const account = requireAccount(deps);
+    const agents = p.botIds?.length ? serialisePack(packFromWorkspace(packDeps(deps), { botIds: p.botIds, knowledge: false })) : null;
+    try {
+      return await account.createCloud(name, agents);
+    } catch (err) {
+      throw accountProblem(err);
+    }
+  },
+
   'devices.list': async (_p, deps) => {
     if (deps.account) return deps.account.listDevices();
     return { status: (await hasCredential(deps.vault, 'lobstack')) ? 'unavailable' : 'signed-out', devices: [] };
@@ -4058,7 +4081,7 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: 'Your Lobstack key is saved. You picked another AI account while logging in, so that choice was kept — choose the Lobstack Gateway in Settings › Runtime to use it.',
+      message: 'Your Lobstack key is saved. You picked another AI account while logging in, so that choice was kept — choose Lobstack in Settings › Models and Plans to use it.',
     };
   }
   try {
@@ -4087,8 +4110,35 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › Runtime once you can.`,
+      message: `${why} Your Lobstack key is saved — choose Lobstack in Settings › Models and Plans once you can.`,
     };
+  }
+}
+
+/**
+ * A cloud computer's first start: what lobstack.ai says it should already have
+ * when its person opens it. Said again after a lost answer, all of it can be
+ * done again. Agents that cannot be read do not stop the rest: the person
+ * still has them where they came from.
+ */
+export async function moveIntoCloud(deps: RpcDeps, it: CloudWelcome): Promise<void> {
+  if (it.login) {
+    const settings = readProviderSettings(deps.config.providerFile);
+    const base = normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl || settings.lobstack.baseUrl);
+    const done = await settleEngineSignIn(deps, 'cloud', { status: 'ready', apiKey: it.login.apiKey, orgName: it.login.orgName, credit: null }, settings.engine, base);
+    if (done.status !== 'ready') throw new Error(done.message ?? 'the login could not be kept');
+    await deps.account?.keyChanged();
+  }
+  const workspaces = requireWorkspaces(deps);
+  workspaces.rename(workspaces.active().id, it.name);
+  /* The setup is for a computer someone has just unpacked. */
+  deps.setup?.finish('', false);
+  if (it.agents) {
+    try {
+      await handlers['pack.import']({ text: it.agents, accept: [] }, deps);
+    } catch (err) {
+      log().error('cloud', 'the agents it was sent with could not be added', { err });
+    }
   }
 }
 
