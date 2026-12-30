@@ -26,6 +26,9 @@ For each server, with no credential at all, the script:
 
 It never signs anybody in and never sends a token.
 
+Since 2026-12-30 every log-in is also asked each night, without registering: `scripts/check-logins.mjs`
+says how, and `.github/workflows/nightly-logins.yml` keeps one issue about what stopped working.
+
 ## Results
 
 | Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | Registers (--register) | Authorization page | Verdict |

@@ -82,7 +82,7 @@ export function ModelsPage(): JSX.Element {
               <span className={p('mp2-t')}>
                 Lobstack<em>Pay per use</em>
               </span>
-              <small className={p('muted')}>Any model, at the provider’s price plus 50%. Only used when nothing else can</small>
+              <small className={p('muted')}>Any model, at the provider’s price plus 50%. {v.order.at(-1) === 'gateway' ? 'Only used when nothing else can' : 'Used after your own plans'}</small>
             </span>
             {v.gateway.on ? (
               <span className={p('mp2-use')}>

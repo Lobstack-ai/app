@@ -200,11 +200,14 @@ async function loggingIn() {
   await pressed('Settings');
   await pressed('Models and Plans', '#win-settings');
   /* The providers fold out of one row. */
-  await pressed('Providers…', '#win-settings');
+  await wait(1_000);
+  if (!(await page(`/OpenRouter/.test(document.querySelector('#win-settings')?.innerText ?? '')`))) await pressed('Providers…', '#win-settings');
   await wait(600);
   screen('providers');
   const missing = [];
   for (const [name, host] of PLANS) {
+    /* For a network that lets no program log in to one of them. */
+    if (arg('without')?.split(',').includes(name)) continue;
     try {
       await until(`${name}'s Log In`, 20_000, () =>
         page(`(() => {
