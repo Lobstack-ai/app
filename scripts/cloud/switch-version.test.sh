@@ -36,10 +36,12 @@ in_use() { basename "$(readlink "$t/current")"; }
 
 is 'a good version is switched to' "$(go two)" 0;           is '  and is in use' "$(in_use)" two
 is '  and really started' "$(cat "$t/data/app.db")" 'one;two;'
-echo mine >"$t/data/work/notes.txt"
+echo mine >"$t/data/work/notes.txt"; echo deep >"$t/data/work/deep.db"; chmod 700 "$t/data"; chmod 750 "$t/data/work"
 is 'one that falls over is left' "$(go crash)" 1;           is '  and the last good one is in use' "$(in_use)" two
 is '  with the database as it was' "$(cat "$t/data/app.db")" 'one;two;two;'
 is '  and the file the person made' "$(cat "$t/data/work/notes.txt")" mine
+is '  and the folders still theirs alone' "$(stat -c %a "$t/data" "$t/data/work" | xargs)" '700 750'
+is '  and a database further in' "$(cat "$t/data/work/deep.db")" deep
 is 'one that never answers is left' "$(go mute)" 1;         is '  and the last good one is in use' "$(in_use)" two
 is 'an app that will not stop is left alone' "$(STOP_CMD=$t/deaf START_CMD=$t/deaf go one)" 3; is '  with nothing changed' "$(in_use)" two
 is 'a version that is not there is refused' "$(go nope)" 64; is 'so is a path' "$(go ../one)" 64

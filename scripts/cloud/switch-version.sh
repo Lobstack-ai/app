@@ -85,7 +85,9 @@ if works; then echo "switched to $version"; exit 0; fi
 echo "$version did not work; going back to $(basename "$old")" >&2
 stop_app || { echo "$version would not stop; its databases were left as they are" >&2; exit 2; }
 databases | (cd "$root/data" && xargs -0 -r rm -f)
-cp -a "$saved/." "$root/data/"
+# File by file, never the folder: copying that over data/ gave data/ to root,
+# and the app could not open its own files (the first real go-back, 2026-12-30).
+(cd "$saved" && find . -type f -print0 | xargs -0 -r cp -p --parents -t "$root/data")
 point "$old"; $START_CMD || true
 if works; then echo "back on $(basename "$old")" >&2; exit 1; fi
 echo "neither version works" >&2; exit 2
