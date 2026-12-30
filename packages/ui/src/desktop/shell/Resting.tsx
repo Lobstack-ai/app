@@ -36,14 +36,14 @@ export function Resting({ why, go = (to) => (to ? globalThis.location.assign(to)
   useEffect(() => button.current?.querySelector('button')?.focus(), [why]);
   return (
     <div className="lobos os-locked os-resting" role="dialog" aria-modal="true" aria-labelledby="os-resting-t" aria-describedby="os-resting-l">
-      <div>
+      <div className="p-stage"><div className="os-rest">
         <DrawnLogo size={56} how="still" />
         <h1 id="os-resting-t">{says.title}</h1>
         <p id="os-resting-l" className={p('muted')}>{says.lead}</p>
         <div ref={button}>
           <Btn kind="white" onClick={() => go(why === 'asleep' ? null : ACCOUNT_URL)}>{says.button}</Btn>
         </div>
-      </div>
+      </div></div>
     </div>
   );
 }
