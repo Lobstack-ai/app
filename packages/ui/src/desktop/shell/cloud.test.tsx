@@ -14,6 +14,7 @@ describe('Lobstack Cloud', () => {
     expect(parseCloud({ available: true, computer: { ...c, state: 'melted' } })).toBeNull();
     expect(parseCloud({ available: true, computer: { ...c, key: 'x' } })?.computer).toEqual(c);
     expect(parseCloud('<html>')).toBeNull();
+    expect(parseCloud({ available: false, needsPlan: true, computer: null })?.status).toBe('plan');
   });
   it('one that is made is there to be seen', async () => {
     const t = new FixtureTransport();

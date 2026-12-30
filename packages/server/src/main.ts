@@ -1205,6 +1205,13 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   /* A new cloud computer has its login, name and agents before anyone can open it, unless lobstack.ai is slow to answer. */
+  if (cloud) {
+    try {
+      thisDevice().inCloud(workspaces.active().store.workspace.get().name);
+    } catch {
+      /* no workspace opened: it keeps the host's name for it */
+    }
+  }
   const movingIn = cloud ? moveInOnce(cloud, join(config.dataDir, 'me', 'cloud-first-start'), (it) => moveIntoCloud(deps, it)) : null;
   if (movingIn) await Promise.race([movingIn.over, new Promise((r) => setTimeout(r, 20_000))]);
 

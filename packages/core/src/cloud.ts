@@ -15,8 +15,8 @@ export interface CloudComputer {
 }
 
 export interface CloudView {
-  /** `unavailable`: not offered to this person yet, or the site has none. */
-  status: 'signed-out' | 'again' | 'offline' | 'unavailable' | 'ready';
+  /** `unavailable`: not offered to this person yet, or the site has none. `plan`: it comes with a plan they don't have. */
+  status: 'plan' | 'signed-out' | 'again' | 'offline' | 'unavailable' | 'ready';
   computer: CloudComputer | null;
   /** What one would cost. Null when there is one, or it cannot be had. */
   offer: { pricePerHour: number; capUsd: number } | null;
@@ -29,7 +29,8 @@ const STATES: readonly string[] = ['new', 'asleep', 'awake', 'broken'];
 /** The site's answer, or null when it is not one. */
 export function parseCloud(body: unknown): Pick<CloudView, 'status' | 'computer' | 'offer'> | null {
   if (!body || typeof body !== 'object') return null;
-  const b = body as { available?: unknown; computer?: unknown; firstCapUsd?: unknown; pricePerHour?: unknown };
+  const b = body as { available?: unknown; computer?: unknown; firstCapUsd?: unknown; pricePerHour?: unknown; needsPlan?: unknown };
+  if (b.available === false && b.needsPlan === true) return { status: 'plan', computer: null, offer: null };
   if (b.available !== true) return b.available === false ? { status: 'unavailable', computer: null, offer: null } : null;
   if (b.computer === null) {
     const [pricePerHour, capUsd] = [b.pricePerHour, b.firstCapUsd];

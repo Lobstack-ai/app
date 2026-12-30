@@ -26,7 +26,7 @@ const COMMAND = `git clone https://github.com/Lobstack-ai/app\ncd app\ncp .env.e
 const STEPS = ['Making a private place for it', 'Copying agents', 'Opening it for you'] as const;
 const usd = (n: number): string => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
 /** Why the cloud can't be picked now. Null: it can. */
-const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking' : c.status === 'offline' ? 'You’re offline' : c.status === 'unavailable' ? 'Not open to you yet' : null);
+const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking' : c.status === 'offline' ? 'You’re offline' : c.status === 'plan' ? 'Comes with the Team plan' : c.status === 'unavailable' ? 'Not open to you yet' : null);
 
 export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const actions = useActions();
