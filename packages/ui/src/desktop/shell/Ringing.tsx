@@ -64,7 +64,7 @@ export function RingingHost(): JSX.Element | null {
             <span className={p('two grow')}>
               <b>{a.label}</b>
               <small className={p('muted')}>
-                {[late ? `Was set for ${ringsWhen(a.at)}. This computer was off or asleep` : ringsWhen(a.at), by ? `Set by ${by}` : ''].filter(Boolean).join(' · ')}
+                {[late ? `${ringsWhen(a.at)}, while this computer was off` : ringsWhen(a.at), by ? `Set by ${by}` : ''].filter(Boolean).join(' · ')}
               </small>
             </span>
             {a.threadId ? (

@@ -521,7 +521,7 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
       )}
       <div className={p('panel pad')}>
         <div className={p('sh')}>
-          <b>This Computer</b>
+          <b>{state.inCloud ? 'Cloud Computer' : 'This Computer'}</b>
           <span className={p('muted sm')}>{state.status === 'open' ? 'Always on' : 'Not answering'}</span>
         </div>
         <div className={p('tiles flat')}>
@@ -617,7 +617,7 @@ function FirstAgent(): JSX.Element {
         </div>
         <div className={p('panel pad')}>
           <div className={p('sh')}>
-            <b>This Computer</b>
+            <b>{state.inCloud ? 'Cloud Computer' : 'This Computer'}</b>
           </div>
           <div className={p('crow')}>
             <span className={p('grow')}>Model</span>

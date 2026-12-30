@@ -378,6 +378,8 @@ export interface RpcDeps {
    * from here would be a cycle.
    */
   daemonVersion: string;
+  /** Running as a Lobstack Cloud computer (cloud.ts `cloudSettings`). */
+  inCloud?: boolean;
   /**
    * The engine, behind a host that can be replaced while the daemon runs.
    *
@@ -647,6 +649,7 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
   return {
     protocolVersion: PROTOCOL_VERSION,
     daemonVersion: deps.daemonVersion,
+    inCloud: deps.inCloud === true,
     product: {
       id: config.product.id,
       displayName: config.product.displayName,

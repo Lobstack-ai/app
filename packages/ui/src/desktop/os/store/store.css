@@ -13,7 +13,7 @@
 .os-it-h {
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
+  border-radius: var(--o-r-bubble);
   overflow: hidden;
   background: color-mix(in oklab, var(--item) 13%, var(--win));
 }
@@ -35,7 +35,7 @@
 }
 .os-it-t h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--o-h1);
   line-height: 34px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -45,7 +45,7 @@
   max-width: 56ch;
   margin: 4px 0 6px;
   color: var(--t2);
-  font-size: 15px;
+  font-size: var(--o-lede);
   line-height: 22px;
   text-wrap: pretty;
 }
@@ -62,7 +62,7 @@
   align-items: center;
   gap: 8px;
   color: var(--t1);
-  font-size: 13px;
+  font-size: var(--o-btn);
   line-height: 20px;
 }
 .os-it-f svg {
@@ -87,7 +87,7 @@
 }
 .lobos .os-it-m .p-st-about p {
   max-width: 68ch;
-  font-size: 15px;
+  font-size: var(--o-lede);
   line-height: 24px;
 }
 .lobos .os-it-m .p-st-bh2 {
@@ -95,7 +95,7 @@
   gap: 4px 12px;
 }
 .lobos .os-it-m .p-st-bh2 b {
-  font-size: 16px;
+  font-size: var(--o-h3);
   line-height: 24px;
 }
 .os-it-s {
@@ -114,13 +114,13 @@
 .os-it-s dt,
 .os-it-s small {
   color: var(--t3);
-  font-size: 12px;
+  font-size: var(--o-small);
   line-height: 18px;
 }
 .os-it-s dd {
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: var(--o-btn);
   line-height: 20px;
 }
 .os-it-r {
@@ -134,7 +134,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--o-btn);
 }
 /* What it can touch: three short lists. */
 .os-can {
@@ -146,7 +146,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--o-btn);
   line-height: 20px;
 }
 .os-can b {
@@ -161,7 +161,7 @@
 }
 .os-can [data-k='yes'] svg,
 .os-touch [data-k='yes'] svg {
-  color: var(--ok, #4f9a72);
+  color: var(--os-ok);
 }
 .os-can [data-k='ask'] svg,
 .os-touch [data-k='ask'] svg {
@@ -181,10 +181,10 @@
   max-width: 44ch;
   margin: 0;
   padding: 10px 14px;
-  border-radius: 14px 14px 14px 4px;
+  border-radius: var(--o-r-bubble) var(--o-r-bubble) var(--o-r-bubble) var(--o-r-sm);
   background: color-mix(in oklab, var(--item) 11%, var(--win));
   color: var(--t1);
-  font-size: 14px;
+  font-size: var(--o-body);
   line-height: 20px;
 }
 /* An app's settings, opened in its list: every box in full. */
@@ -249,7 +249,7 @@
   inset: 0 auto 0 0;
   width: 22px;
   background: var(--blue);
-  animation: os-join 1.4s linear infinite;
+  animation: os-join var(--loop-dots) linear infinite;
 }
 @keyframes os-join {
   from {
@@ -270,9 +270,9 @@
   place-items: center;
   width: 56px;
   height: 56px;
-  border-radius: 14px;
-  background: #0c0d12;
-  color: #fff;
+  border-radius: var(--o-r-sheet);
+  background: var(--o-always-dark);
+  color: var(--o-on-dark);
 }
 .os-join-t {
   display: flex;
@@ -282,14 +282,14 @@
   text-align: center;
 }
 .os-join-t b {
-  font-size: 20px;
+  font-size: var(--o-h2);
   line-height: 28px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .os-join-t small {
   color: var(--t2);
-  font-size: 13px;
+  font-size: var(--o-btn);
   line-height: 20px;
 }
 .os-touch {
@@ -303,7 +303,7 @@
 .os-touch li {
   display: flex;
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--o-body);
   line-height: 20px;
 }
 .os-touch svg {
@@ -313,7 +313,7 @@
 .os-touch small {
   display: block;
   color: var(--t3);
-  font-size: 12px;
+  font-size: var(--o-small);
   line-height: 18px;
 }
 .os-wait {

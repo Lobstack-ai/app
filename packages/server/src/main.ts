@@ -824,6 +824,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     printing,
     /* What Settings › About and Work › Performance show, for the agents that live here. */
     computer: {
+      ...(cloud ? { inCloud: true } : {}),
       about: async () => {
         const a = (await computer?.more.about()) ?? {};
         return { ...a, ...(names.name ? { name: names.name } : {}) };
@@ -1129,6 +1130,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync,
     triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
+    inCloud: cloud !== null,
     userMemory,
     firstAnswer,
     nexShare,

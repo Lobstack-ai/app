@@ -20,6 +20,8 @@ import { redact } from './vault.js';
 
 /** This computer, as the daemon already knows it for Settings and Work. Every part may be missing. */
 export interface ThisComputer {
+  /** It is a computer in Lobstack Cloud: nobody sits in front of it. */
+  inCloud?: boolean;
   about?(): Promise<Partial<ComputerAbout>>;
   load?(): Promise<MachineLoad>;
   state?(): Promise<ComputerState>;
@@ -155,6 +157,7 @@ export function buildBasicTools(ctx: BasicToolsContext): LocalToolSpec[] {
         const { agents, waiting } = ctx.working();
         return {
           name: about?.name ?? hostname(),
+          where: c?.inCloud ? 'Lobstack Cloud. The person opens it in a browser, and it works day and night' : 'The person’s own computer',
           system: about?.os ?? `${osPlatform()} ${release()}`,
           processor: { name: about?.cpu?.name ?? load?.cpu.model ?? chips[0]?.model.trim() ?? 'Unknown', threads: about?.cpu?.threads ?? chips.length, ...(load ? { busyPercent: Math.round(load.cpu.percent) } : {}) },
           memoryGb: { total: gb(total), used: gb(used), free: gb(total - used) },

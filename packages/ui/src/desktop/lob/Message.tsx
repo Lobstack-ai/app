@@ -5,6 +5,8 @@ import { botById, type AppState } from '../../state/store.js';
 import { bodyWithoutAsk } from '../../components/AskCard.js';
 import { asksHere } from '../../components/FirstAnswerAsk.js';
 import { noticeText, worthKeeping } from '../../components/MessageRow.js';
+import { Job } from './Jobs.js';
+import type { Laid } from './jobWords.js';
 import { relayPlaceOf } from '../../components/RelayStrip.js';
 import { rememberedBy } from '../../components/RunCard.js';
 import { setupAskOf } from '../../components/SetupCard.js';
@@ -114,7 +116,7 @@ function Mine({ message: m }: { message: Message }): JSX.Element {
       </div>
       {routed && !m.jobId ? <div className={`${p('muted sm')} lob-route`}>{routed}</div> : null}
       {m.route?.picked && !m.relay ? <TookIt message={m} /> : null}
-      {m.relay ? <Turns message={m} /> : null}
+      {m.relay ? m.relay.play ? <Job job={m as Laid} inChat /> : <Turns message={m} /> : null}
       {m.jobId ? <JobCard jobId={m.jobId} /> : null}
     </>
   );

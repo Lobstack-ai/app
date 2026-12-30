@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { botTemplate, teamTemplate, templateAvatar } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { openInLobstack } from '../../../lib/openUrl.js';
 import { paysWith, useModels } from '../../models.js';
@@ -155,6 +156,7 @@ export function ItemPage({
           ) : null}
         </Blk>
       ) : null}
+      {l.team ? <TeamJobs id={l.team} /> : null}
       {l.id.startsWith('coder:') && models ? (
         <Blk title="Models" note="On your own plan there">
           <div className={p('mq-t')}>
@@ -195,7 +197,7 @@ export function ItemPage({
           <SkillVersions skill={skill} />
         </>
       ) : null}
-      <Blk id="touch" title="What It Can Touch" note={l.shelf === 'agents' ? 'You check this again before you make it, and change it any time on its page' : l.app ? 'Lobstack holds every agent to this' : 'Nothing more than this'}>
+      <Blk id="touch" title="What It Can Touch" note={l.team ? 'All of them together. Change it any time on each agent’s page' : l.shelf === 'agents' ? 'You check this again before you make it, and change it any time on its page' : l.app ? 'Lobstack holds every agent to this' : 'Nothing more than this'}>
         <div className="os-can">
           {(
             [
@@ -274,6 +276,60 @@ export const beyond = (about: string, line: string): string => {
 };
 
 /** Where a package or a model lives, on its own site. */
+/** What a team can be asked to run from start to finish, and who has each part. */
+function TeamJobs({ id }: { id: string }): JSX.Element | null {
+  const team = teamTemplate(id);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!team) return null;
+  const who = (agent: string): string => botTemplate(agent)?.name ?? 'An agent';
+  return (
+    <>
+      <Blk title="Who’s on It">
+        <div className="os-tj-w">
+          {team.agents.map((a) => (
+            <span key={a} className="os-tj-a">
+              <Face mark={{ k: 'face', id: a, name: who(a), avatar: templateAvatar(a) }} size={36} name={who(a)} />
+              <span className={p('two')}>
+                <b>{who(a)}</b>
+                <small className={p('muted')}>{(botTemplate(a)?.role ?? '').replace(/^./, (c) => c.toUpperCase())}</small>
+              </span>
+            </span>
+          ))}
+        </div>
+      </Blk>
+      <Blk title="Jobs It Knows" note="Each one runs in order. You can change the steps once the team is yours">
+        <div className={p('gl')}>
+          {team.plays.map((play) => (
+            <div key={play.id}>
+              <button type="button" className={`${p('gl-r')} os-tj-r`} aria-expanded={open === play.id} onClick={() => setOpen(open === play.id ? null : play.id)}>
+                <span className={p('two grow')}>
+                  <span>{play.name}</span>
+                  <small className={p('muted')}>{play.line.replace(/\.$/, '')}</small>
+                </span>
+                <small className={p('muted')}>{play.steps.length} steps</small>
+                <G d="M6 9l6 6 6-6" s={16} />
+              </button>
+              {open === play.id ? (
+                <ol className="os-tj-s">
+                  {play.steps.map((s, i) => (
+                    <li key={i}>
+                      <b>{who(s.agent)}</b>
+                      <span>
+                        {s.part}
+                        {s.ask ? <small className={p('amb')}>Waits for your yes</small> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </Blk>
+    </>
+  );
+}
+
 function pageOf(l: Listing): string | null {
   if (l.model) return `https://ollama.com/library/${l.model.tag.split(':')[0]}`;
   if (!l.pack) return null;

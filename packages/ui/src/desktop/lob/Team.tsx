@@ -12,6 +12,9 @@ import { ApprovalCard } from './Approval.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Grow, Head, Link, Pop, Sure, Toggle, type MenuRow } from '../parts.js';
 import { FormSheet } from './Over.js';
+import { Job } from './Jobs.js';
+import { useJobs } from './jobWords.js';
+import { Plays } from './Plays.js';
 
 /** A team: what it is for, a box to ask it in, who is on it and what each is doing, and the notes they all read. */
 
@@ -36,6 +39,9 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
   const waiting = state.pendingApprovals.filter((a) => (overview?.waiting ?? []).some((w) => w.kind === 'approval' && w.approval.id === a.id));
   const asks = suggestedAsks(channel, overview?.threads.length ?? null);
   const name = displayChannelName(channel.name);
+  /* Its own jobs, until they are over: then they are in its conversations. */
+  const threads = new Set((overview?.threads ?? []).map((t) => t.thread.id));
+  const jobs = useJobs().filter((j) => threads.has(j.threadId) && j.relay.state !== 'done' && j.relay.state !== 'stopped');
 
   /* A team just made lands here ready to be asked, its first question in the box. */
   useEffect(() => {
@@ -116,6 +122,17 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
               </div>
             </div>
           ) : null}
+          {jobs.length > 0 ? (
+            <div className={p('jbs')}>
+              <div className={p('sh')}>
+                <b>Running Now</b>
+              </div>
+              {jobs.map((j) => (
+                <Job key={j.id} job={j} />
+              ))}
+            </div>
+          ) : null}
+          <Plays channel={channel} members={members} />
           <div className={p('panel')}>
             <div className={p('sh pad')}>
               <b>The Team</b>
@@ -139,7 +156,7 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
                         {b.name}
                         {b.id === lead ? <span className={`${p('muted')} lob-lead`}>Leads</span> : null}
                       </b>
-                      <span className={p('muted clip')}>{s.detail ?? (b.role.trim() || 'Ready')}</span>
+                      <span className={p('muted clip')}>{s.detail ?? (b.role.trim().replace(/^./, (c) => c.toUpperCase()) || 'Ready')}</span>
                     </button>
                     <span className={p('state')} style={{ color: s.tone === 'waiting' ? 'var(--amber)' : 'var(--t3)' }}>
                       <i style={{ background: DOT[s.tone as keyof typeof DOT] ?? DOT.ready }} />
@@ -354,10 +371,10 @@ export function NewTeam({ front }: { front: boolean }): JSX.Element {
                 <span className={p('two grow')}>
                   <span>{t.name}</span>
                   <small className={p('muted')}>
-                    {t.blurb.replace(/\.$/, '')}. {teamAgentNames(t).join(', ')}
+                    {t.plays.map((x) => x.name).join(', ')}
                   </small>
                 </span>
-                <Btn disabled={busy !== null} onClick={() => void make(t.id, () => actions.createTeam(t.id) as Promise<{ ok: true } | { ok: false; message: string }>)}>
+                <Btn title={`${t.blurb} ${teamAgentNames(t).join(', ')}`} disabled={busy !== null} onClick={() => void make(t.id, () => actions.createTeam(t.id) as Promise<{ ok: true } | { ok: false; message: string }>)}>
                   {busy === t.id ? 'Setting Up…' : 'Start'}
                 </Btn>
               </div>

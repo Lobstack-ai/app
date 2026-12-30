@@ -190,7 +190,7 @@ export function WorkspacesMenu({ desk, area, onGo, onEdit, onShut, onDelete, onN
         const on = w.id === state.activeWorkspaceId;
         const n = on ? bots.length : w.bots;
         const wait = on ? pending : w.pendingApprovals;
-        const name = w.name.trim() || 'This computer';
+        const name = w.name.trim() || (state.inCloud ? 'Cloud computer' : 'This computer');
         const only = state.workspaces.length <= 1;
         const rows: MenuRow[] = [{ label: `Delete ${name}…`, ...(only ? { note: 'It’s the only one', disabled: true } : w.problem ? { note: 'It can’t be opened', disabled: true } : {}), run: then(() => onDelete({ computer: w.id })) }];
         return line(
@@ -199,12 +199,12 @@ export function WorkspacesMenu({ desk, area, onGo, onEdit, onShut, onDelete, onN
           rows,
           <button type="button" className={p('envrow', on && 'on')} aria-current={on} disabled={Boolean(w.problem)} title={w.problem} onClick={() => (on ? onClose() : void go(w.id, name))}>
             <span className={p('sico')}>
-              <G i={w.shared ? 'cloud' : 'desk'} s={18} />
+              <G i={state.inCloud ? 'cloud' : w.shared ? 'users' : 'desk'} s={18} />
             </span>
             <span className={p('two grow')} style={left}>
               <Name>{name}</Name>
               <small>
-                {w.problem ? 'Can’t be opened' : `${w.shared ? `Shared with ${w.shared.team}` : 'On this computer'} · ${n === 1 ? '1 agent' : `${n} agents`}`}
+                {w.problem ? 'Can’t be opened' : `${w.shared ? `Shared with ${w.shared.team}` : state.inCloud ? 'Lobstack Cloud' : 'On this computer'} · ${n === 1 ? '1 agent' : `${n} agents`}`}
               </small>
             </span>
             {wait > 0 ? (

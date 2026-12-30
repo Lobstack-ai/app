@@ -21,7 +21,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
-import { engineModel } from '@harness/core';
+import { engineModel, playsFor, type Alarm, type TeamPlay } from '@harness/core';
 import { fixtureOutsideAccess, fixtureOutsideConsents, fixtureOutsideKeys, fixtureRuntimeSetup, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
@@ -402,6 +402,42 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('agents') === 'ou
  * the agents noted -- two of them in the month-end check (run_tm_lead's
  * update_brief steps) -- and what the team is waiting on.
  */
+const asked = (what: string): boolean => typeof location !== 'undefined' && new URLSearchParams(location.search).has(what);
+/** One an agent set, and with `?ring` one that is going off. */
+const fixtureAlarms: Alarm[] = [
+  { id: 'alm_call', label: 'Call Harbor Cloud about the invoice', at: iso(-55 * MIN), repeat: 'once', timezone: 'America/Chicago', botId: 'bot_ledger', threadId: 'th_ops_relay', then: null, state: 'set', seen: false, createdAt: iso(20 * MIN) },
+  ...(asked('ring') ? [{ id: 'alm_ring', label: 'Stand-up with the team', at: iso(0), repeat: 'weekdays' as const, timezone: 'America/Chicago', botId: 'bot_triage', threadId: 'th_ops_relay', then: null, state: 'rang' as const, seen: false, createdAt: iso(20 * MIN) }] : []),
+];
+
+const OPS_PLAYS: TeamPlay[] = [
+  {
+    id: 'month-end-close',
+    name: 'Month-End Close',
+    line: 'The month matched, checked and written up',
+    about: 'Which month?',
+    capUsd: 5,
+    steps: [
+      { botId: 'bot_triage', part: 'Pull every invoice and receipt for the month', ask: false, check: false },
+      { botId: 'bot_ledger', part: 'Match them against the bank and list what doesn’t fit', ask: false, check: false },
+      { botId: 'bot_sales', part: 'Check every match and every total against the source', ask: false, check: true },
+      { botId: 'bot_ledger', part: 'Write the one-page close, with the open items', ask: false, check: false },
+      { botId: 'bot_ledger', part: 'Send the close to the owners', ask: true, check: false },
+    ],
+  },
+  {
+    id: 'refund-review',
+    name: 'Refund Review',
+    line: 'Each refund looked into, with a yes or no to give',
+    about: 'Which refunds?',
+    capUsd: null,
+    steps: [
+      { botId: 'bot_triage', part: 'Read each request and what the customer was told', ask: false, check: false },
+      { botId: 'bot_ledger', part: 'Say what each one costs and whether the rules allow it', ask: false, check: false },
+      { botId: 'bot_triage', part: 'Check each answer against the refund rules', ask: false, check: true },
+    ],
+  },
+];
+
 const OPS_BRIEF: ChannelBrief = {
   facts: [
     { id: 'brf_ops_f1', text: 'Invoices go out on the 1st; payment is due in 30 days.', by: 'person', at: iso(30 * DAY), messageId: null },
@@ -469,6 +505,7 @@ const channels: Channel[] = [
     ...CHANNEL_TEAM_DEFAULTS,
     purpose: 'Keep the money side of Northwind running: invoices, payouts, and what customers ask about them.',
     leadBotId: 'bot_ledger',
+    plays: OPS_PLAYS,
     brief: OPS_BRIEF,
     proactive: true,
     /* The daily summary is on (step 10): `rtn_digest_ops`, Ledger's, and yesterday's post is th_ops_digest. */
@@ -3724,7 +3761,9 @@ export class FixtureTransport implements Transport {
   }
 
   #laid(): LaidWorld {
-    return { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+    const world: LaidWorld = { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+    if (asked('jobs')) laidFixture.samples(world);
+    return world;
   }
 
   #later(ms: number, fn: () => void): void {
@@ -4149,6 +4188,29 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'alarm.list':
+          return { alarms: fixtureAlarms.map((a) => ({ ...a })) };
+        case 'alarm.set': {
+          this.#seq += 1;
+          const alarm: Alarm = { id: `alm_${this.#seq}`, label: String(p['label'] || 'Alarm'), at: String(p['at']), repeat: (p['repeat'] as Alarm['repeat']) ?? 'once', timezone: 'America/Chicago', botId: null, threadId: null, then: null, state: 'set', seen: false, createdAt: new Date().toISOString() };
+          fixtureAlarms.push(alarm);
+          this.#emit('alarm.changed', { alarms: [...fixtureAlarms] });
+          return { ...alarm };
+        }
+        case 'alarm.stop':
+        case 'alarm.seen': {
+          const i = fixtureAlarms.findIndex((a) => a.id === p['id']);
+          if (i >= 0) fixtureAlarms.splice(i, 1);
+          this.#emit('alarm.changed', { alarms: [...fixtureAlarms] });
+          return { ok: true };
+        }
+        case 'alarm.snooze': {
+          const a = fixtureAlarms.find((x) => x.id === p['id'])!;
+          a.at = new Date(Date.now() + Number(p['minutes']) * MIN).toISOString();
+          a.state = 'set';
+          this.#emit('alarm.changed', { alarms: [...fixtureAlarms] });
+          return { ...a };
+        }
         case 'relay.make':
           return laidFixture.make(String(p['text']), bots);
         case 'relay.start':
@@ -5305,6 +5367,7 @@ export class FixtureTransport implements Transport {
       // window fail its own protocol check the moment PROTOCOL_VERSION moved.
       protocolVersion: PROTOCOL_VERSION,
       daemonVersion: 'fixtures',
+      inCloud: new URLSearchParams(globalThis.location?.search ?? '').has('oncloud'),
       product: {
         id: productConfig.id,
         displayName: productConfig.displayName,
@@ -6243,6 +6306,7 @@ export class FixtureTransport implements Transport {
       purpose: team.purpose,
       leadBotId: made[0]?.id ?? null,
       proactive: true,
+      plays: playsFor(team, (id) => made.find((b) => b.role === botTemplate(id)?.role || b.name === botTemplate(id)?.name)?.id),
       brief: starterBrief(team.facts, at, () => `brf_team_${seq}_${++n}`),
       archived: false,
       createdAt: at,
@@ -6266,6 +6330,7 @@ export class FixtureTransport implements Transport {
     if (p.leadBotId !== undefined) channel.leadBotId = p.leadBotId;
     else if (channel.leadBotId && !members.includes(channel.leadBotId)) channel.leadBotId = null;
     if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
+    if (p.plays !== undefined) channel.plays = p.plays.map((x) => ({ ...x }));
     // The daily summary goes with the lead.
     const digest = routines.find((r) => r.id === channel.digestRoutineId);
     const lead = channel.leadBotId && channel.memberBotIds.includes(channel.leadBotId) ? channel.leadBotId : channel.memberBotIds[0];

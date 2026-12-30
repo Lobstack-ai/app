@@ -526,14 +526,14 @@
 .lobos #win-lob #chat.p-chat > .p-me {
   margin-right: max(0px, 50% - 380px);
   padding: 10px 16px;
-  border-radius: 20px 20px 6px 20px;
-  font-size: 15px;
+  border-radius: var(--o-r-bubble) var(--o-r-bubble) var(--o-r-sm) var(--o-r-bubble);
+  font-size: var(--o-lede);
   line-height: 23px;
 }
 .lobos #win-lob .p-them {
   gap: 14px;
   max-width: 760px;
-  font-size: 15px;
+  font-size: var(--o-lede);
   line-height: 24px;
 }
 .lobos #win-lob .p-them.lob-on {
@@ -553,13 +553,13 @@
   line-height: 20px;
 }
 .lob-who b {
-  font-size: 14px;
+  font-size: var(--o-body);
   font-weight: 600;
 }
 .lob-who small,
 .lob-day {
   color: var(--t3);
-  font-size: 12px;
+  font-size: var(--o-small);
 }
 .lob-day {
   text-align: center;
@@ -574,7 +574,7 @@
   max-width: 100%;
   min-height: 28px;
   color: var(--t2);
-  font-size: 14px;
+  font-size: var(--o-body);
   line-height: 20px;
   text-align: left;
 }
@@ -585,7 +585,7 @@
 .lob-did > button > svg:last-child:not(:first-child) {
   flex: 0 0 auto;
   color: var(--t3);
-  transition: transform 0.18s ease-out;
+  transition: transform var(--dur-fast) var(--ease);
 }
 .lob-did > button[aria-expanded='true'] > svg:last-child:not(:first-child) {
   transform: rotate(90deg);
@@ -600,7 +600,7 @@
   align-items: baseline;
   gap: 10px;
   color: var(--t2);
-  font-size: 14px;
+  font-size: var(--o-body);
   line-height: 20px;
 }
 .lob-did-1 > svg {
@@ -611,7 +611,7 @@
 .lob-did-1 small {
   flex: 0 0 auto;
   color: var(--t3);
-  font-size: 12px;
+  font-size: var(--o-small);
 }
 .lob-did ul {
   display: flex;
@@ -625,7 +625,7 @@
   display: flex;
   align-items: baseline;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--o-btn);
   line-height: 20px;
 }
 .lob-did li > span {
@@ -636,7 +636,7 @@
 .lob-did li small {
   flex: 0 0 auto;
   color: var(--t3);
-  font-size: 12px;
+  font-size: var(--o-small);
   font-variant-numeric: tabular-nums;
 }
 .lobos #win-lob .p-ch-ask {
@@ -660,16 +660,20 @@
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 16px;
+  border-radius: var(--o-r-sheet);
   background: var(--win);
   box-shadow:
     inset 0 0 0 1px var(--line2),
-    0 18px 48px rgb(0 0 0 / 28%);
-  animation: os-ring-in 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+    var(--o-shadow-pop);
+  animation: os-ring-in var(--dur-slow) var(--ease);
 }
 .os-ring-1 b {
-  font-size: 15px;
+  font-size: var(--o-lede);
   line-height: 20px;
+}
+.os-ring-1 small {
+  white-space: normal;
+  text-wrap: pretty;
 }
 .os-ring-i {
   display: grid;
@@ -696,4 +700,12 @@
   .os-ring-1 {
     animation: none;
   }
+}
+
+.os-cloud {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.os-cloud + span::before {
+  content: '· ';
 }

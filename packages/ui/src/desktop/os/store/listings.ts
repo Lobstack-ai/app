@@ -540,7 +540,7 @@ function every(w: World): Listing[] {
         maker: null,
         ours: true,
         have: false,
-        touch: t.agents.flatMap((id) => BOT_TEMPLATES.filter((x) => x.id === id).flatMap(draftTouch)).filter((x, i, all) => all.findIndex((y) => y[1] === x[1]) === i && !(x[0] === 'no' && x[1] === 'Touch money' && all.some((y) => y[0] === 'ask' && /pay/i.test(y[1])))),
+        touch: [...(t.plays.some((x) => x.steps.some((s) => s.ask)) ? [['ask', 'Do the steps marked for your yes'] as Listing['touch'][number]] : []), ...t.agents.flatMap((id) => BOT_TEMPLATES.filter((x) => x.id === id).flatMap(draftTouch)).filter((x, i, all) => all.findIndex((y) => y[1] === x[1]) === i && !(x[0] === 'no' && x[1] === 'Touch money' && all.some((y) => y[0] === 'ask' && /pay/i.test(y[1]))))],
         team: t.id,
       }),
     ),

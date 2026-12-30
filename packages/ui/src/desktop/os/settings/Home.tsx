@@ -95,8 +95,9 @@ export function HomePage(): JSX.Element {
         <span className={p('two grow')}>
           {rename.form ?? (
             <>
-              <b>{got?.name ?? 'This Computer'}</b>
+              <b>{got?.name ?? (state.inCloud ? 'Cloud Computer' : 'This Computer')}</b>
               <small className={p('muted')}>
+                {state.inCloud ? 'Cloud computer · ' : ''}
                 LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''}
                 {got ? ` · ${got.memoryGb} GB memory` : ''}
               </small>

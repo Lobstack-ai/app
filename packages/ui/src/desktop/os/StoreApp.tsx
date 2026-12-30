@@ -48,6 +48,8 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   const [at, setAt] = useState<At>(START);
   const [trail, setTrail] = useState<At[]>([]);
   const [more, setMore] = useState(false);
+  /** The team being made, so a second click can't make a second one. */
+  const [making, setMaking] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetOf | null>(null);
   const go = (to: Partial<At>): void => {
     const next = { ...START, ...to };
@@ -118,7 +120,20 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       return bot && at.id !== x.id ? { label: 'Open', run: () => actions.setView({ kind: 'agent', botId: bot.id }) } : { label: 'Get', run: () => openNewAgent({ template: x.template!.id }) };
     }
     if (x.id === 'own:markets') return { label: 'Open', run: () => goApp('markets') };
-    if (x.team) return { label: 'Get', run: () => actions.setView({ kind: 'new_channel' }) };
+    if (x.team && at.id !== x.id) return see('See It');
+    if (x.team)
+      return {
+        label: making === x.team ? 'Setting Up…' : 'Get',
+        run: () => {
+          if (making) return;
+          setMaking(x.team!);
+          void actions.createTeam(x.team!).then((got) => {
+            setMaking(null);
+            if (got.ok) goApp('lobstack');
+            else store.toast('warn', got.message);
+          });
+        },
+      };
     if (x.id.startsWith('coder:'))
       return x.have
         ? { label: 'Open', run: () => goApp('code') }

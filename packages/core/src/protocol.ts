@@ -327,6 +327,8 @@ export interface Bootstrap {
    * a better one, and it costs a string.
    */
   daemonVersion?: string;
+  /** This is a computer in Lobstack Cloud, not one in front of the person: every screen says so. Absent from an older service. */
+  inCloud?: boolean;
   product: {
     id: string;
     displayName: string;
