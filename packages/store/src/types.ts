@@ -390,6 +390,8 @@ export interface ToolCallRepo {
   ): ToolCall;
   /** Calls to anything but the app's own tool server, newest first (an engine's own tools are `builtin`), with the agent that made each. Dry runs are left out: nothing was called. */
   outsideSince(sinceIso: string): { botId: Id; runId: Id; server: string; tool: string; argsJson: string; at: string }[];
+  /** What agents called since then, the app's own tools too, newest first and no more than `limit`. Only calls that were made and went through. */
+  madeSince(sinceIso: string, limit: number): { botId: Id; runId: Id; server: string; tool: string; argsJson: string; at: string }[];
   /** Distinct `server/tool` pairs a run actually used. Feeds routine allowlists. */
   toolNamesForThread(threadId: Id): string[];
 }
@@ -413,6 +415,8 @@ export interface ApprovalRepo {
    * because the server lives inside `detailJson`.
    */
   listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
+  /** How many requests each workspace rule refused since then, by the rule's name (`detailJson.workspaceRule`). */
+  stoppedByRule(sinceIso: string): Record<string, number>;
   /** Record an extra answer given with a yes. See `Approval.choice`. */
   setChoice(id: Id, choice: 'turn_on' | null): Approval;
   /** The person changed the words before saying yes: what the card, and the receipt after it, say was asked. */

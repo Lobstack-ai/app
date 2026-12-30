@@ -126,12 +126,12 @@ const mailRule = (name: string): AstacRule => ({
   about: 'send email',
   lines: [{ refuse: true, words: 'anyone it’s going to isn’t at northwind.co, and it’s 6:00 pm or later', code: 'refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"' }],
   code: `rule "${name}" {\n  on mail.send(to)\n  refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"\n}`,
-  over: ['Ledger', 'Chaser', 'Scout'],
+  over: ['Ledger', 'Chaser', 'Scout'], unseen: [],
   stopped: 0,
 });
 let rules: AstacRule[] = [
   { ...mailRule('No email outside the company after 6 pm'), stopped: 3 },
-  { name: 'Ask me before the contracts folder is opened', about: 'read a file', lines: [{ refuse: false, words: 'the file is in the folder “contracts”', code: 'ask when path.lower().starts_with("contracts/")' }], code: 'rule "Ask me before the contracts folder is opened" {\n  on files.read(path)\n  ask when path.lower().starts_with("contracts/")\n}', over: ['Ledger'], stopped: 0 },
+  { name: 'Ask me before the contracts folder is opened', about: 'read a file', lines: [{ refuse: false, words: 'the file is in the folder “contracts”', code: 'ask when path.lower().starts_with("contracts/")' }], code: 'rule "Ask me before the contracts folder is opened" {\n  on files.read(path)\n  ask when path.lower().starts_with("contracts/")\n}', over: ['Ledger'], unseen: [], stopped: 0 },
 ];
 function demoRules(method: string, p: Record<string, unknown>): AstacRulesView | AstacRuleDraft {
   const view = (): AstacRulesView => ({ rules, problem: null, holds: ['Ledger', 'Chaser', 'Scout', 'Smith', 'Watchtower'] });

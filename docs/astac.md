@@ -66,6 +66,24 @@ An agent that improves others can try a version with `workshop.rehearse`. It hea
 
 When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
 
+## Rules for every agent
+
+A person can set rules for the whole workspace, in Settings, What Agents Can Do. They are written in Astac and kept in `rules.astc`. A rule can stop something or have the person asked first. It can't allow anything.
+
+They hold every agent, not only the ones written in Astac:
+
+- **A program** is held where it acts, before its question is put to anybody.
+- **Any other agent**, Claude and Codex included, is held at the approval gate. `packages/server/src/agentActs.ts` says what it asks for in the rules' words: an app's action, a file, a command, a page, a payment or a job for another agent.
+
+A rule outranks "Never ask", "Always allow" and anything the agent has earned. It is looked at again when a person says yes, because a card can wait for days and its words can be changed. If the rules can't be read, whatever they might be about is stopped.
+
+What a rule can't see:
+
+- **Inside a command.** A rule about email doesn't know that a command sends one. A rule about `code.run` can stop or ask about the command itself.
+- **What an outside agent only reads** with its own tools, and what an agent on the Copilot engine only reads with the app's.
+- **Clicks and typing** on a web page or the person's screen. Those have their own approvals.
+- **Money moved inside an app**, such as a refund in PayPal, when the rule is about `pay`. A rule about that app sees it, and it always asks.
+
 ## In the code
 
 - `packages/runtime/src/astac/` runs programs. `language.ts` wraps the language's WebAssembly build, `hands.ts` maps each action to the app's tools, and `apps.ts` matches connected apps, `runFile.ts` keeps a run on disk while it goes, and `engine.ts` is the loop.

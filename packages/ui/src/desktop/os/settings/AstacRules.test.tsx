@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { AstacRule, AstacRulesView } from '@harness/core';
 import { RuleList } from './AstacRules.js';
 
-const rule = (x: Partial<AstacRule>): AstacRule => ({ name: 'Quiet', about: 'send email', lines: [{ refuse: true, words: 'always', code: '' }], code: '', over: [], stopped: 0, ...x });
+const rule = (x: Partial<AstacRule>): AstacRule => ({ name: 'Quiet', about: 'send email', lines: [{ refuse: true, words: 'always', code: '' }], code: '', over: [], unseen: [], stopped: 0, ...x });
 const draw = (v: Partial<AstacRulesView>): string => renderToStaticMarkup(<RuleList view={{ rules: [], problem: null, holds: [], ...v }} onOpen={() => undefined} onClear={() => undefined} />).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('Rules for Your Astac Agents', () => {

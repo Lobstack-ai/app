@@ -64,7 +64,7 @@ export interface PastRunsView {
   runs: PastRunView[];
 }
 
-/** One rule that holds a workspace's Astac agents, as Settings shows it. */
+/** One rule that holds every agent in a workspace, as Settings shows it. */
 export interface AstacRule {
   name: string;
   /** "send email" */
@@ -74,6 +74,8 @@ export interface AstacRule {
   code: string;
   /** The agents here it is about today, by name. */
   over: string[];
+  /** The agents that can run commands, and so could do it in one without the rule seeing. */
+  unseen: string[];
   /** Times it stopped something this month. */
   stopped: number;
 }
