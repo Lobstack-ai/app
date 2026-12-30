@@ -19,6 +19,15 @@ export function kindOfFile(name: string, mediaType = ''): Kind {
   return k ? FROM[k] : 'odd';
 }
 
+/** A shortcut goes by the name of what it opens, as it does on the computer's own desktop. */
+const SHORTCUT = /\.(lnk|url|desktop|webloc)$/i;
+export const shortcutOf = (name: string): { name: string; end: string } | null => {
+  const end = SHORTCUT.exec(name)?.[0];
+  return end && end.length < name.length ? { name: name.slice(0, -end.length), end } : null;
+};
+/** The shortcut the installer makes. Inside LobstackOS it opens where you already are. */
+export const opensLobstack = (name: string): boolean => /^lobstack$/i.test(shortcutOf(name)?.name ?? '');
+
 /** Which of the design's apps a file opens in: the line under its name. */
 export const APP_OF: Record<Kind, string> = {
   img: 'Photos', video: 'Media Player', audio: 'Media Player', pdf: 'PDF Viewer', sheet: 'Sheets', deck: 'Slides', json: 'Lobstack Code', code: 'Lobstack Code', md: 'Notes', txt: 'Notes',

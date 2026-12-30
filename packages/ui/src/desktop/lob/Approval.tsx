@@ -71,8 +71,8 @@ export function answered(list: readonly Approval[], did: (a: Approval) => string
   const no = n((a) => a.state === 'denied' && a.decidedBy !== 'policy');
   const kept = n((a) => a.state === 'denied' && a.decidedBy === 'policy');
   const late = n((a) => a.state === 'expired');
-  if (list.length === 1) return `${yes ? 'You said yes' : rules ? 'Your rules allowed this' : no ? 'You said no' : kept ? 'Your rules said no' : 'Nobody answered'}: ${did(list[0]!)}`;
-  const parts = [yes ? `you said yes ${times(yes)}` : null, no ? `${yes ? '' : 'you said '}no ${times(no)}` : null, rules ? `your rules allowed ${rules === 1 ? 'one' : rules}` : null, kept ? `your rules stopped ${kept === 1 ? 'one' : kept}` : null, late ? `${late === 1 ? 'one' : late} went unanswered` : null].filter((x) => x !== null);
+  if (list.length === 1) return `${yes ? 'You said yes' : rules ? 'Your rules allowed this' : no ? 'You said no' : kept ? 'Your settings don’t allow this' : 'Nobody answered'}: ${did(list[0]!)}`;
+  const parts = [yes ? `you said yes ${times(yes)}` : null, no ? `${yes ? '' : 'you said '}no ${times(no)}` : null, rules ? `your rules allowed ${rules === 1 ? 'one' : rules}` : null, kept ? `your settings stopped ${kept === 1 ? 'one' : kept}` : null, late ? `${late === 1 ? 'one' : late} went unanswered` : null].filter((x) => x !== null);
   const said = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
@@ -166,6 +166,7 @@ function DidRow({ approval: a, words }: { approval: Approval; words: string }): 
           Ask Me Again
         </Link>
       ) : null}
+      {a.state === 'denied' && a.decidedBy === 'policy' ? <Link onClick={() => actions.setView({ kind: 'agent', botId: a.botId })}>See What It Can Use</Link> : null}
       <small>{back ? 'Asks again next time' : `${a.decidedVia && a.decidedViaLabel ? `on ${a.decidedViaLabel} · ` : ''}${timeOf(a.decidedAt ?? a.createdAt)}`}</small>
     </>
   );

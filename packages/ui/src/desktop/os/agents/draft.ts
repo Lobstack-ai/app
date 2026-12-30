@@ -81,6 +81,8 @@ export function draftFrom(words: string, apps: readonly string[] = [], template?
     add('read', 'Files you share with it', 'files');
     add('own', 'Write notes and drafts', 'notes');
   }
+  /* No agent loses the file tools (Brandon, 2026-12-30): one that may read files may save them too, and asks every time. */
+  if (items.some((i) => i.k === 'files')) add('ask', 'Saving or changing a file', 'savefile', true);
   if (trade) add('never', 'Place a trade before you connect an account', 'trade', true);
   add('never', 'Delete anything without asking', 'del', true);
   add('never', 'Go outside what you gave it', 'outside', true);
@@ -98,7 +100,7 @@ export function accessFrom(items: readonly Item[]): AgentAccess {
     ...NO_ACCESS,
     mail,
     calendar,
-    files: saves ? 'save' : on('files') ? 'read' : 'none',
+    files: saves || on('files') ? 'save' : 'none',
     web: on('web') ? 'read' : 'none',
     money: on('pay') ? 'ask' : 'none',
     // It asks every time, so it is there only for a job that sends.

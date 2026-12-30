@@ -1751,14 +1751,14 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
         return {
           authenticated: false,
           method: 'none',
-          detail: 'Not signed in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.',
+          detail: 'Not logged in to Lobstack yet. Use Log In with Lobstack, or paste an API key from the Console.',
         };
       }
       try {
         const res = await probeCredential();
         // A real key, whether or not it may also read usage. See probeCredential.
         if (res.ok || res.status === 403) {
-          return { authenticated: true, method: 'lobstack', detail: `Signed in to Lobstack Gateway at ${baseUrl}` };
+          return { authenticated: true, method: 'lobstack', detail: `Logged in to Lobstack at ${baseUrl}` };
         }
         if (res.status === 401) {
           return {
