@@ -196,7 +196,7 @@ export interface EngineChoice {
 export const ENGINES: EngineChoice[] = [
   {
     engine: 'lobstack',
-    name: 'Lobstack Gateway',
+    name: 'Lobstack',
     cost: 'Billed by us. Every turn is an ordinary Gateway call, metered on your org and itemised in the Console..',
     needs: 'Log In with Lobstack — one click in your browser. Or paste a key from the Console, starting lsk_live_.',
   },

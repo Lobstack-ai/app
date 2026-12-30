@@ -36,7 +36,7 @@ export const KEY_PLACES: Readonly<Partial<Record<PlanId, KeyPlace>>> = {
 
 /** A plan that is a company in the catalog: where its key is made, and where a key can be asked about when its list answers anybody. */
 export const SELLER_PLACES: Readonly<Partial<Record<PlanId, { page: string; company: string }>>> = {
-  huggingface: { page: 'https://huggingface.co/settings/tokens/new?tokenType=fineGrained&ownUserPermissions=inference.serverless.write', company: 'Hugging Face' },
+  huggingface: { page: 'https://huggingface.co/settings/tokens/new?preset=inference&displayName=Lobstack', company: 'Hugging Face' },
   deepseek: { page: 'https://platform.deepseek.com/api_keys', company: 'DeepSeek' },
   opencode: { page: 'https://opencode.ai/go', company: 'OpenCode' },
   minimax: { page: 'https://platform.minimax.io/console/plan', company: 'MiniMax' },

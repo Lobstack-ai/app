@@ -247,7 +247,7 @@ describe('the signed-in card', () => {
     });
     transport.close();
     expect(html).toContain('Lobstack key saved');
-    expect(html).toContain('Use the Lobstack Gateway');
+    expect(html).toContain('Use Lobstack');
     expect(html).not.toContain('Log In with Lobstack');
   });
 

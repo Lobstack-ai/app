@@ -154,7 +154,7 @@ function creditWay(id: string, s: PaySnapshot): Found[] {
 function gatewayWay(model: string, s: PaySnapshot): Found[] {
   if (!s.gateway.on) return [];
   const at = model === 'auto' ? 'auto' : match(s.gateway.offers, model);
-  return at ? [{ way: engineWay('gateway', at, { way: 'gateway', plan: null, label: 'Lobstack Gateway' }), pay: 'gateway', rest: s.gateway.restUntil }] : [];
+  return at ? [{ way: engineWay('gateway', at, { way: 'gateway', plan: null, label: 'Lobstack' }), pay: 'gateway', rest: s.gateway.restUntil }] : [];
 }
 
 /** Straight from the company the person picked it from, on their key there. */

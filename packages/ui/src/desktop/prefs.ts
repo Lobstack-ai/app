@@ -29,6 +29,9 @@ export const deskCells = kept('harness.desktop.cells', { cells: {} as Record<str
 export type WidgetId = 'clock' | 'today' | 'waiting' | 'agents' | 'money' | 'note' | 'month' | 'ask' | 'spend' | 'next' | 'done' | 'mail' | 'computer' | 'timer' | 'shelf';
 export const widgets = kept('harness.widgets', { list: [] as { id: WidgetId; x: number; y: number }[], note: '' });
 
+/** Models and Plans: whether the providers the person hasn't connected are folded out. */
+export const providersOpen = kept('lobstack.providers', { open: false });
+
 /** Personalization › Lock Screen and Screen Saver. `after`: minutes, 0 is never. */
 export type SaverId = 'work' | 'drift' | 'clock';
 export const saverPrefs = kept('harness.saver', { style: 'work' as SaverId, after: lockedAfter() ?? 5, pin: true, hideDetails: true });

@@ -367,7 +367,7 @@ describe('a run', () => {
     const r = await k.say('send it');
     expect(r.run.status).toBe('failed');
     expect(r.run.error).toContain('part way through');
-    expect(r.run.error).toContain('Lobstack Gateway');
+    expect(r.run.error).toContain('Lobstack');
     expect(k.seen).toHaveLength(1);
     expect((await k.say('and now?')).text).toBe('gateway answered.');
     /* It never said for how long, so no time is shown. */

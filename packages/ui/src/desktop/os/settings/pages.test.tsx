@@ -36,7 +36,6 @@ describe('every page of Settings', () => {
       const html = draw(r, <Page />);
       expect(/class="(?:[^"]* )?(?:sx-row|settings__\w+|pill|linkish|os-old)[ "]/.exec(html)?.[0], id).toBeUndefined();
       if (id === 'advanced') continue;
-      // The design itself says “Lobstack Gateway” where plans are picked.
       expect(html.replace(/<[^>]+>/g, ' ').match(/\bNex\b|90th percentile|[Cc]ache (read|write)|BotFather|[Ss]ign in|Memory budget/)?.[0], id).toBeUndefined();
     }
   });

@@ -554,5 +554,5 @@ export const WAYS: Record<PayWay, readonly [string, string]> = {
   plans: ['Your plans', 'Nothing extra to pay'],
   credits: ['OpenRouter credits', 'Up to the monthly limit you set'],
   local: ['Models on this computer', 'Free, and works offline'],
-  gateway: ['Lobstack Gateway', 'Provider price plus 50%, up to your monthly limit'],
+  gateway: ['Lobstack', 'Provider price plus 50%, up to your monthly limit'],
 };

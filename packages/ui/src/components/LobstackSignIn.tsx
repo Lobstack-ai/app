@@ -629,7 +629,7 @@ function Account({
           ) : null}
           {account.kind === 'stored' ? (
             <button type="button" className="btn btn--sm" onClick={onUseGateway}>
-              Use the Lobstack Gateway
+              Use Lobstack
             </button>
           ) : null}
           <button

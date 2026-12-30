@@ -578,7 +578,7 @@ export class ModelsService {
   private pays(id: string, snap: PaySnapshot): ModelChoice['pays'] {
     const pick = parseModelChoice(id);
     if (pick?.kind === 'auto') {
-      const say: Record<PayWay, string> = { plans: 'your plans', credits: 'your OpenRouter credits', local: 'this computer', gateway: 'Lobstack Gateway' };
+      const say: Record<PayWay, string> = { plans: 'your plans', credits: 'your OpenRouter credits', local: 'this computer', gateway: 'Lobstack' };
       const [a, b] = snap.hereOnly ? (['local'] as PayWay[]) : this.s.order;
       const first = a ? say[a] : say.plans;
       return { way: 'auto', plan: null, label: `${first.charAt(0).toUpperCase()}${first.slice(1)} first${b ? `, then ${say[b]}` : ''}` };

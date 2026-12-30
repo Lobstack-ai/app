@@ -189,6 +189,10 @@ async function loggingIn() {
   await press('Set It Up Later');
   await pressed('Settings');
   await pressed('Models and Plans', '#win-settings');
+  /* The providers fold out of one row. */
+  await pressed('Providers…', '#win-settings');
+  await wait(600);
+  screen('providers');
   const missing = [];
   for (const [name, host] of PLANS) {
     try {
@@ -242,7 +246,6 @@ async function loggingIn() {
     await wait(1_500);
   }
   /* A plan with a key and no log in: it says so, and takes the key. */
-  await pressed('More plans…', '#win-settings');
   await until('the rest of the plans', 10_000, () => page(`['Hugging Face', 'DeepSeek', 'OpenCode Go', 'MiniMax', 'Ollama Cloud'].every((n) => (document.querySelector('#win-settings')?.innerText ?? '').includes(n))`));
   say('and every other plan is on the page');
   await press('Close Settings');

@@ -119,7 +119,7 @@ describe('ProviderPanel', () => {
     expect(html).toContain('collapse__toggle');
     expect(html).toContain('aria-expanded="false"');
     /* Closed, it still answers both questions it exists to answer. */
-    expect(html).toContain('Lobstack Gateway');
+    expect(html).toContain('Lobstack');
     expect(html).toContain('logged in');
     /* ...and the form behind it is genuinely not rendered. */
     expect(html).not.toContain('type="password"');
@@ -129,16 +129,16 @@ describe('ProviderPanel', () => {
   it('offers all three engines, with who bills you on each', () => {
     const html = render(view(), signedIn);
     expect(html).toContain('GitHub Copilot');
-    expect(html).toContain('Lobstack Gateway');
+    expect(html).toContain('Lobstack');
     expect(html).toContain('Your own key');
     expect(html).toContain('Billed by GitHub');
     expect(html).toContain('Billed by the vendor');
   });
 
-  it('lists the Lobstack Gateway first, as the default', () => {
+  it('lists the Lobstack first, as the default', () => {
     const html = render(view(), signedIn);
     const names = [...html.matchAll(/prov-choice__name">([^<]+)/g)].map((m) => m[1]);
-    expect(names).toEqual(['Lobstack Gateway', 'GitHub Copilot', 'Your own key']);
+    expect(names).toEqual(['Lobstack', 'GitHub Copilot', 'Your own key']);
   });
 
   it('offers Log In with Lobstack above the key field for the Gateway', () => {
