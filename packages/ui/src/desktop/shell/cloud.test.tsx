@@ -7,7 +7,7 @@ const c: CloudComputer = { id: 'c1', name: 'Office', address: 'quiet-otter-48213
 
 describe('Lobstack Cloud', () => {
   it('says how the computer is, and a pause comes before the rest', () => {
-    expect([c, { ...c, state: 'new' as const }, { ...c, state: 'broken' as const }, { ...c, state: 'awake' as const, paused: 'cap' as const }].map(cloudSays)).toEqual(['Asleep', 'Being set up', 'Didn’t start', 'Paused at its spending cap']);
+    expect([c, { ...c, state: 'new' as const }, { ...c, state: 'broken' as const }, { ...c, state: 'awake' as const, paused: 'cap' as const }].map(cloudSays)).toEqual(['Asleep', 'Being set up', 'Didn’t start', 'Paused at its monthly cap']);
   });
   it('is never offered without its price, and takes nothing it does not know', () => {
     expect(parseCloud({ available: true, computer: null, firstCapUsd: 10 })).toBeNull();
