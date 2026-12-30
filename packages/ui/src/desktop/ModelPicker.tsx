@@ -191,13 +191,13 @@ export function groupsOf(v: ModelsView, typed: string, current: string, allow?: 
     const added = v.sellers.find((x) => x.id === maker.id);
     if (added && q && found) {
       const hits = found.models.filter((m) => m.maker === maker.id);
-      if (hits.length) out.push({ id: maker.id, name: maker.name, note: 'Your key', models: hits, tip: null });
+      if (hits.length) out.push({ id: maker.id, name: maker.name, note: maker.plan && maker.plan !== 'deepseek' ? 'Your plan' : 'Your key', models: hits, tip: null });
       continue;
     }
     const models = all.filter((m) => !q || `${m.name} ${maker.name}`.toLowerCase().includes(q));
     if (!models.length) continue;
     if (added) {
-      out.push({ id: maker.id, name: maker.name, note: 'Your key', models, tip: !q && added.models > models.length ? `Type a name to search all ${added.models}` : null });
+      out.push({ id: maker.id, name: maker.name, note: maker.plan && maker.plan !== 'deepseek' ? 'Your plan' : 'Your key', models, tip: !q && added.models > models.length ? `Type a name to search all ${added.models}` : null });
       continue;
     }
     const way = models[0]!.pays;
@@ -325,7 +325,7 @@ export const CODING_AGENTS: readonly CodingAgent[] = [
   { id: 'claude-code', name: 'Claude Code', brand: 'claude', by: 'Anthropic', makers: ['anthropic'] },
   { id: 'codex', name: 'Codex', brand: 'openai', by: 'OpenAI', makers: ['openai'] },
   { id: 'copilot', name: 'Copilot', brand: 'githubcopilot', by: 'GitHub', makers: ['anthropic', 'openai', 'google', 'xai'] },
-  { id: 'lobstack', name: 'Lobstack', brand: null, by: 'Lobstack', makers: ['lobstack', 'anthropic', 'openai', 'google', 'xai', 'mistral', 'openrouter', 'local'] },
+  { id: 'lobstack', name: 'Lobstack', brand: null, by: 'Lobstack', makers: ['lobstack', 'anthropic', 'openai', 'google', 'xai', 'kimi', 'mistral', 'openrouter', 'local'] },
 ];
 export const CodingLogo = ({ agent, size }: { agent: CodingAgent; size: number }): JSX.Element => (agent.brand ? <BrandTile k={agent.brand} size={size} /> : <LobstackTile size={size} />);
 

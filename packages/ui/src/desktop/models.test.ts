@@ -10,7 +10,7 @@ const view = (): ModelsView => demoModels('models.view', {}, world) as ModelsVie
 describe('the model picker', () => {
   it('lists makers in their order, and says which ones cost extra', () => {
     const g = groupsOf(view(), '', 'auto');
-    expect(g.map((x) => x.name)).toEqual(['Lobstack', 'Anthropic', 'OpenAI', 'Google', 'SpaceXSI', 'Mistral', 'On This Computer']);
+    expect(g.map((x) => x.name)).toEqual(['Lobstack', 'Anthropic', 'OpenAI', 'Google', 'SpaceXSI', 'Kimi', 'Mistral', 'On This Computer']);
     expect(g.find((x) => x.id === 'anthropic')!.note).toBeNull();
     expect(g.find((x) => x.id === 'openai')!.note).toBe('Pay per use');
   });

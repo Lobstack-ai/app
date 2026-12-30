@@ -8,8 +8,32 @@
  * agent's model never has to change because a plan ran out or was logged out.
  */
 
-export type PlanId = 'claude' | 'openai' | 'googlegemini' | 'githubcopilot' | 'x' | 'mistralai' | 'openrouter';
-export const PLAN_IDS: readonly PlanId[] = ['claude', 'openai', 'googlegemini', 'githubcopilot', 'x', 'mistralai', 'openrouter'];
+export type PlanId = 'claude' | 'openai' | 'googlegemini' | 'githubcopilot' | 'x' | 'kimi' | 'mistralai' | 'huggingface' | 'deepseek' | 'openrouter' | 'opencode' | 'minimax' | 'ollama' | 'stepfun' | 'poe';
+export const PLAN_IDS: readonly PlanId[] = ['claude', 'openai', 'googlegemini', 'githubcopilot', 'x', 'kimi', 'mistralai', 'huggingface', 'deepseek', 'openrouter', 'opencode', 'minimax', 'ollama', 'stepfun', 'poe'];
+
+/**
+ * Plans that are a company in the catalog: they sell many makers' models, or
+ * their own, and agents reach them the way they reach any company there
+ * (`sell:<seller>/<model>`). What makes them a plan is that a subscription, or
+ * the company's own log in, is behind the key.
+ */
+export const PLAN_SELLER: Readonly<Partial<Record<PlanId, string>>> = {
+  huggingface: 'huggingface',
+  deepseek: 'deepseek',
+  opencode: 'opencode-go',
+  minimax: 'minimax-coding-plan',
+  ollama: 'ollama-cloud',
+  stepfun: 'stepfun-ai-step-plan',
+  poe: 'poe',
+};
+export const planOfSeller = (seller: string): PlanId | null => PLAN_IDS.find((p) => PLAN_SELLER[p] === seller) ?? null;
+
+/**
+ * Plans whose company sells them for work the person is there for (Kimi Code
+ * and MiniMax's M Plan both say so). Agents working on their own, on a
+ * schedule or for another agent's program, use another way.
+ */
+export const PLANS_WITH_YOU: ReadonlySet<PlanId> = new Set(['kimi', 'minimax']);
 
 /** What agents fall back through, best first. `credits` is OpenRouter's, and only there once it is connected. */
 export type PayWay = 'plans' | 'credits' | 'local' | 'gateway';

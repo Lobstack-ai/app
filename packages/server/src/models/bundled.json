@@ -64,6 +64,13 @@
 {"id":"grok-4.20-0309-non-reasoning","name":"Grok 4.20 (Non-Reasoning)","note":"Agentic tool use, reasoning, coding, and live assistance","family":"grok","released":"2026-03-09","inUsd":1.25,"outUsd":2.5,"ctx":1000000,"beta":false},
 {"id":"grok-4.5","name":"Grok 4.5","note":"Chat, coding, agentic tools, and lower hallucination risk","family":"grok","released":"2026-07-08","inUsd":2,"outUsd":6,"ctx":500000,"beta":false}
 ]},
+"kimi":{"name":"Kimi","models":[
+{"id":"k3.1-pro","name":"Kimi K3.1 Pro","note":"Multimodal Kimi model with a 1M-token context window","family":"","released":"2026-10-23","inUsd":null,"outUsd":null,"ctx":1048576,"beta":false},
+{"id":"kimi-for-coding-highspeed","name":"Kimi K2.7 Code HighSpeed","note":"Lower-latency Kimi Code variant for interactive edits","family":"","released":"2026-06-12","inUsd":null,"outUsd":null,"ctx":262144,"beta":false},
+{"id":"k3.2-flash","name":"Kimi K3.2 Flash","note":"Smaller, faster multimodal Kimi model with a 1M-token context window","family":"","released":"2026-12-22","inUsd":null,"outUsd":null,"ctx":1048576,"beta":false},
+{"id":"k3.1-pro-highspeed","name":"Kimi K3.1 Pro Highspeed","note":"Faster-serving Kimi K3.1 Pro with a 1M-token context window","family":"","released":"2026-10-23","inUsd":null,"outUsd":null,"ctx":1048576,"beta":false},
+{"id":"kimi-for-coding","name":"Kimi K2.8 Preview","note":"Kimi coding model with more efficient thinking and up to 1M context","family":"","released":"2026-09-11","inUsd":null,"outUsd":null,"ctx":1048576,"beta":false}
+]},
 "mistral":{"name":"Mistral","models":[
 {"id":"mistral-5-nano","name":"Mistral 5 Nano","note":"Mistral's compact 95B-parameter (7B active) multimodal MoE reasoning","family":"mistral-nano","released":"2026-12-17","inUsd":0.105,"outUsd":0.3,"ctx":1048576,"beta":true},
 {"id":"mistral-small-2603","name":"Mistral Small 4","note":"Chat, extraction, and cost-sensitive agents","family":"mistral-small","released":"2026-03-16","inUsd":0.15,"outUsd":0.6,"ctx":262144,"beta":false},

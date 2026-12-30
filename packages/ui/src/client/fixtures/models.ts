@@ -1,3 +1,4 @@
+import { PLAN_IDS } from '@harness/core';
 import type { CatalogModel, CatalogPage, ModelChoice, ModelMaker, ModelsView, PayWay, PlanId, PlanProgress, PlanView, SellerView } from '@harness/core';
 
 /** Plans and models in sample mode: the design's own sample, and nobody's real account. */
@@ -8,6 +9,7 @@ const MAKERS: ModelMaker[] = [
   { id: 'openai', name: 'OpenAI', plan: 'openai' },
   { id: 'google', name: 'Google', plan: 'googlegemini' },
   { id: 'xai', name: 'SpaceXSI', plan: 'x' },
+  { id: 'kimi', name: 'Kimi', plan: 'kimi' },
   { id: 'mistral', name: 'Mistral', plan: 'mistralai' },
   { id: 'openrouter', name: 'OpenRouter', plan: 'openrouter' },
   { id: 'local', name: 'On This Computer', plan: null },
@@ -30,6 +32,7 @@ const LINES: readonly Line[] = [
   ['pick:google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'google', 'Quick jobs', 'Fast'],
   ['pick:xai/grok-4.7', 'Grok 4.7', 'xai', 'Long jobs, coding and visual work'],
   ['pick:xai/grok-4.3', 'Grok 4.3', 'xai', 'Chat and tools'],
+  ['pick:kimi/k3.1-pro', 'Kimi K3.1 Pro', 'kimi', 'Long coding work with tools'],
   ['pick:mistral/mistral-large-4', 'Mistral Large 4', 'mistral', 'Reasoning, coding and agents'],
   ['pick:mistral/mistral-5-flash', 'Mistral 5 Flash', 'mistral', 'Agents and coding', 'Beta'],
   ['pick:mistral/codestral', 'Codestral', 'mistral', 'Made for code'],
@@ -40,10 +43,10 @@ const LINES: readonly Line[] = [
   ['local:nemotron-3.5-bolt', 'Nemotron 3.5 Bolt E4B', 'local', 'Small and quick, never leaves this computer', 'Free'],
 ];
 const blank = (id: PlanId): PlanView => ({ id, on: false, by: null, plan: null, account: null, since: null, used: null, outUntil: null, credits: null, installMb: null, problem: null });
-const PLAN_NAMES: Record<PlanId, string> = { claude: 'Max 5×', openai: 'Pro', googlegemini: 'Google AI Ultra', githubcopilot: 'Pro+', x: 'Premium', mistralai: 'Team', openrouter: 'Credits' };
+const PLAN_NAMES: Record<PlanId, string> = { claude: 'Max 5×', openai: 'Pro', googlegemini: 'Google AI Ultra', githubcopilot: 'Pro+', x: 'Premium', mistralai: 'Team', openrouter: 'Credits', kimi: 'Allegro', huggingface: 'PRO', deepseek: '', opencode: '', minimax: '', ollama: '', stepfun: '', poe: '' };
 const ago = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();
 
-const plans: PlanView[] = (['claude', 'openai', 'googlegemini', 'githubcopilot', 'x', 'mistralai', 'openrouter'] as const).map((id) =>
+const plans: PlanView[] = PLAN_IDS.map((id) =>
   id === 'claude' ? { ...blank(id), on: true, by: 'login', plan: 'Max 5×', account: 'dana@northwind.example', since: ago(26), used: { share: 0.38, resetsAt: new Date(Date.now() + 134 * 60_000).toISOString() } } : blank(id),
 );
 const state = { default: 'auto', order: ['plans', 'local', 'gateway'] as PayWay[], agents: {} as Record<string, string>, runOn: 'auto', at: ago(0.4) };
@@ -56,7 +59,7 @@ function pays(maker: string): ModelChoice['pays'] {
   if (maker === 'lobstack') return { way: 'auto', plan: null, label: 'Your plans first, then local' };
   if (maker === 'local') return { way: 'local', plan: null, label: 'On this computer · free' };
   const own = MAKERS.find((m) => m.id === maker)?.plan;
-  if (own && plan(own).by) return { way: own === 'openrouter' ? 'credits' : 'plans', plan: own, label: own === 'openrouter' ? 'Your OpenRouter credits' : `Your ${{ claude: 'Claude', openai: 'ChatGPT', googlegemini: 'Google', githubcopilot: 'GitHub Copilot', x: 'X Subscription', mistralai: 'Vibe', openrouter: '' }[own]} plan` };
+  if (own && plan(own).by) return { way: own === 'openrouter' ? 'credits' : 'plans', plan: own, label: own === 'openrouter' ? 'Your OpenRouter credits' : `Your ${({ claude: 'Claude', openai: 'ChatGPT', googlegemini: 'Google', githubcopilot: 'GitHub Copilot', x: 'X Subscription', kimi: 'Kimi', mistralai: 'Vibe' } as Partial<Record<PlanId, string>>)[own] ?? own} plan` };
   if (plan('githubcopilot').by && ['anthropic', 'openai', 'google', 'xai'].includes(maker)) return { way: 'plans', plan: 'githubcopilot', label: 'Your GitHub Copilot plan' };
   if (plan('openrouter').by) return { way: 'credits', plan: 'openrouter', label: 'Your OpenRouter credits' };
   return { way: 'gateway', plan: null, label: 'Pay per use · Gateway' };
@@ -180,7 +183,7 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       if (!plan(id).by) connect('login');
       if (id === 'openrouter') plan(id).credits = { capUsd: Number(p['capUsd'] ?? 25), spentUsd: 0, keepPrivate: p['keepPrivate'] !== false };
       const maker = MAKERS.find((m) => m.plan === id)?.id ?? 'anthropic';
-      const first = { anthropic: 'pick:anthropic/claude-sonnet-5-6', openai: 'pick:openai/gpt-6.2-sol', google: 'pick:google/gemini-helium', xai: 'pick:xai/grok-4.7', mistral: 'pick:mistral/mistral-large-4', openrouter: 'or:nvidia/nemotron-3.5' }[maker]!;
+      const first = { anthropic: 'pick:anthropic/claude-sonnet-5-6', openai: 'pick:openai/gpt-6.2-sol', google: 'pick:google/gemini-helium', xai: 'pick:xai/grok-4.7', kimi: 'pick:kimi/k3.1-pro', mistral: 'pick:mistral/mistral-large-4', openrouter: 'or:nvidia/nemotron-3.5' }[maker]!;
       for (const b of p['agents'] as string[]) state.agents[b] = first;
       return view();
     }

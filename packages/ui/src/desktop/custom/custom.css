@@ -802,3 +802,23 @@
   overflow: visible;
   white-space: normal;
 }
+
+/* A sheet over a whole window isn't a page of it: the design gives every page beside a sidebar its own ground, and that hid the window behind the sheet. */
+.lobos .p-win > .p-inner > .p-pl-flow {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Models and Plans: the plans most people don't have, as one row until it is opened. */
+.lobos .os-moreplans {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+.os-moreplans .os-logos {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}

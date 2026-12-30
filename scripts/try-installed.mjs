@@ -181,6 +181,7 @@ const PLANS = [
   ['ChatGPT', /(^|\.)(openai\.com|chatgpt\.com)$/],
   ['GitHub Copilot', /(^|\.)github\.com$/],
   ['Grok', /(^|\.)(x\.ai|grok\.com)$/],
+  ['Kimi', /(^|\.)kimi\.(ai|com)$/],
 ];
 
 /** Log In for every plan that has one: its company's own page has to come up, inside the app and with something on it. */
@@ -205,9 +206,18 @@ async function loggingIn() {
       const at = await until(`${name}'s own page`, 240_000, async () => {
         const said = await page(`document.querySelector('[role=dialog]')?.innerText ?? ''`);
         if (/Try Again/.test(said)) throw Object.assign(new Error(`it says: ${said.replace(/\s+/g, ' ').slice(0, 300)}`), { stop: true });
+        /* A build machine has GitHub's own token on it, and Copilot takes that for a log in. */
+        if (/Step 3 of 4/.test(said)) return 'already';
         const now = await page(`window.__TAURI_INTERNALS__.invoke('login_page_showing')`);
         return now?.open && now.secure && host.test(now.host ?? '') ? now.host : null;
       });
+      if (at === 'already') {
+        screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}`);
+        say(`${name}: already logged in on this computer, and Lobstack found that`);
+        await press("Don’t Allow", '[role=dialog]');
+        await wait(1_500);
+        continue;
+      }
       const its = (t) => URL.canParse(t.url) && host.test(new URL(t.url).hostname);
       const words = await until(`${name}'s page to have something on it`, 60_000, async () => {
         const text = (await page('document.body.innerText', null, its))?.trim() ?? '';
@@ -231,6 +241,10 @@ async function loggingIn() {
     await press('Cancel', '[role=dialog]');
     await wait(1_500);
   }
+  /* A plan with a key and no log in: it says so, and takes the key. */
+  await pressed('More plans…', '#win-settings');
+  await until('the rest of the plans', 10_000, () => page(`['Hugging Face', 'DeepSeek', 'OpenCode Go', 'MiniMax', 'Ollama Cloud'].every((n) => (document.querySelector('#win-settings')?.innerText ?? '').includes(n))`));
+  say('and every other plan is on the page');
   await press('Close Settings');
   if (missing.length) throw new Error(`Logging in does not work: ${missing.join('; ')}`);
 }

@@ -6,6 +6,7 @@ import { WindowButtons } from '../../components/TitleBar.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { FROM, fromSaid, localDo, moveDo, useLocalOffer, useMove } from '../bring.js';
 import { openSystemSettings, readLock, readMachine, setLock, useLock, useMachine } from '../machine.js';
+import { CompanyLogo } from '../CompanyLogo.js';
 import { changeModels, PLANS, planOf, startPlan, useConnecting, useModels } from '../models.js';
 import { Face, paint, useMe } from '../os/settings/me.js';
 import { PlanSheet } from '../os/settings/PlanSheet.js';
@@ -706,7 +707,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
               Log in to plans you already pay for
             </div>
             <div className={p('ob-plans')}>
-              {PLANS.map((w) => {
+              {PLANS.filter((w) => !w.more && w.id !== 'deepseek').map((w) => {
                 const x = view ? planOf(view, w.id) : undefined;
                 const on = x?.by != null;
                 return (
@@ -718,7 +719,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
                     disabled={!view || (!online && !on)}
                     onClick={() => (on ? void changeModels(actions, 'plan.logout', { plan: w.id }).then((ok) => ok && actions.store.toast('info', `Logged out of ${w.name}`, { label: 'Log In Again', run: () => startPlan(w.id) })) : startPlan(w.id))}
                   >
-                    <BrandTile k={w.id} size={32} />
+                    <CompanyLogo id={w.brand} name={w.name} size={32} />
                     <span className={p('grow')}>
                       <b>{w.name}</b>
                       <small>{on ? 'Logged in' : w.by}</small>

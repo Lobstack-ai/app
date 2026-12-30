@@ -14,6 +14,8 @@ import {
   type CatalogPage,
   ErrorCodes,
   PLAN_IDS,
+  PLAN_SELLER,
+  planOfSeller,
   ProtocolError,
   MODEL_MAKERS,
   OWN_CHOICE,
@@ -52,10 +54,11 @@ import { redact } from '../vault.js';
 import type { ModelsCatalog } from './catalog.js';
 import { addressOf } from './catalog.js';
 import { parseVia, sellerEngine, sellerOf, type EnginePool, type PoolEngine } from './engines.js';
-import { KEY_PLACES, type PlanKeys } from './keys.js';
+import { huggingFaceAgain, huggingFaceCan, huggingFaceLogin, huggingFaceOut, huggingFaceWho, LoggedOut, type HfLogin } from './huggingface.js';
+import { ASK_ABOUT, KEY_PLACES, SELLER_PLACES, type PlanKeys, type SellerKey } from './keys.js';
 import { everyday, worthShowing, type ListedModel, type ModelsList } from './list.js';
 import { openRouterKey, openRouterLogin, openRouterModels, openRouterPrivate, type OpenRouterModel } from './openrouter.js';
-import { makerPlan, nothingRuns, programFirst, waysFor, type PaySnapshot, type PlanState, type Way } from './resolver.js';
+import { aloneWays, makerPlan, nothingRuns, programFirst, waysFor, type PaySnapshot, type PlanState, type Way } from './resolver.js';
 import { cleanOrder, monthOf, nextMonth, type PlanRecord, type StateFile } from './state.js';
 
 /** A plan that ran out without saying for how long is asked again after this. */
@@ -69,11 +72,11 @@ const PAGE_WAIT_MS = 1_200;
 const DEFAULT_CAP_USD = 25;
 
 /** The programs that are a plan's own way in. Gemini's is not: see `KEY_ONLY`. */
-export const PLAN_PROGRAMS: Readonly<Partial<Record<PlanId, string>>> = { claude: 'acp:claude-code', openai: 'acp:codex', x: 'acp:grok-build', mistralai: 'acp:mistral-vibe' };
+export const PLAN_PROGRAMS: Readonly<Partial<Record<PlanId, string>>> = { claude: 'acp:claude-code', openai: 'acp:codex', x: 'acp:grok-build', kimi: 'acp:kimi', mistralai: 'acp:mistral-vibe' };
 const COPILOT_PROGRAM = 'acp:copilot';
 
-const PLAN_NAME: Readonly<Record<PlanId, string>> = { claude: 'Claude', openai: 'ChatGPT', googlegemini: 'Gemini', githubcopilot: 'GitHub Copilot', x: 'Grok', mistralai: 'Vibe', openrouter: 'OpenRouter' };
-const PROGRAM_NAME: Readonly<Partial<Record<PlanId, string>>> = { claude: 'Claude Code', openai: 'Codex', githubcopilot: 'GitHub Copilot', x: 'Grok Build', mistralai: 'Mistral Vibe' };
+const PLAN_NAME: Readonly<Record<PlanId, string>> = { claude: 'Claude', openai: 'ChatGPT', googlegemini: 'Gemini', githubcopilot: 'GitHub Copilot', x: 'Grok', kimi: 'Kimi', mistralai: 'Vibe', huggingface: 'Hugging Face', deepseek: 'DeepSeek', openrouter: 'OpenRouter', opencode: 'OpenCode Go', minimax: 'MiniMax', ollama: 'Ollama Cloud', stepfun: 'StepFun', poe: 'Poe' };
+const PROGRAM_NAME: Readonly<Partial<Record<PlanId, string>>> = { claude: 'Claude Code', openai: 'Codex', githubcopilot: 'GitHub Copilot', x: 'Grok Build', kimi: 'Kimi Code', mistralai: 'Mistral Vibe' };
 
 /**
  * Why a plan is connected with a key and not its login, in the words the
@@ -83,6 +86,23 @@ const PROGRAM_NAME: Readonly<Partial<Record<PlanId, string>>> = { claude: 'Claud
  */
 const KEY_ONLY: Readonly<Partial<Record<PlanId, string>>> = {
   googlegemini: 'Google doesn’t let other apps use a Google AI plan. Make a key in Google AI Studio and paste it here. Google bills what it uses.',
+  deepseek: 'DeepSeek has no plan to log in to. Make a key there and paste it here. You add money there, and DeepSeek takes from it what agents use.',
+  opencode: 'Your Go plan comes with a key for other apps. Copy it there and paste it here.',
+  minimax: 'Your plan has its own key, which starts with sk-cp. Copy it there and paste it here. MiniMax sells the plan for work you’re there for, so agents working on their own use another way.',
+  ollama: 'Ollama gives other apps a key for your plan. Make one there and paste it here.',
+  stepfun: 'Step Plan comes with a key for other apps. Copy it there and paste it here.',
+  poe: 'Poe gives other apps a key for your points. Copy it there and paste it here.',
+};
+
+/** What agents start on in a plan that sells many makers' models: the newest that matches, so it moves on by itself. */
+const STARTS_ON: Readonly<Partial<Record<PlanId, RegExp>>> = {
+  huggingface: /\/GLM-[\d.]+$/,
+  deepseek: /flash$/,
+  opencode: /^glm-[\d.]+$/,
+  minimax: /^MiniMax-M[\d.]+$/,
+  ollama: /^glm-[\d.]+$/,
+  stepfun: /^step-[\d.]+$/,
+  poe: /gemini-[\d.]+-flash$/,
 };
 
 const BACKENDS: Readonly<Record<string, { label: string; note: string }>> = {
@@ -136,6 +156,8 @@ interface Flow {
   ours: boolean;
   /** OpenRouter's key, in memory until it is allowed. */
   key: string | null;
+  /** Hugging Face's, the same way. */
+  hf?: HfLogin | null;
 }
 
 /** What an agent's run is told: the ways, best first, and what to say when there is none. */
@@ -192,8 +214,10 @@ export class ModelsService {
   start(): void {
     const look = (): void => {
       if (this.o.list.stale && !this.o.hereOnly()) void this.o.list.refresh().then((ok) => ok && this.o.emit.changed());
+      /* A long job can outlast the key it started with. */
+      if (!this.o.hereOnly()) void this.renew();
     };
-    this.timer = setInterval(look, 60 * 60_000);
+    this.timer = setInterval(look, 20 * 60_000);
     this.timer.unref();
     look();
   }
@@ -299,9 +323,45 @@ export class ModelsService {
     },
   };
 
+  private renewing: Promise<void> | null = null;
+  /**
+   * Hugging Face's log in lasts some hours. In its last quarter it is changed
+   * for a new one. The engine reads the key for each call (`sellerKeys`), so
+   * a job that is running just carries on.
+   */
+  private renew(): Promise<void> {
+    const seller = PLAN_SELLER.huggingface!;
+    const r = this.s.sellers[seller];
+    if (!r?.login || r.problem) return Promise.resolve();
+    return (this.renewing ??= (async () => {
+      const kept = await this.o.keys.readSeller(seller).catch(() => null);
+      if (!kept?.login) return;
+      this.sellerKeys.set(seller, kept.key);
+      if (kept.login.until - this.now > kept.login.lasts / 4) return;
+      try {
+        if (!kept.login.refresh) throw new LoggedOut('');
+        const next = await huggingFaceAgain(kept.login.refresh, this.fetch, this.now);
+        await this.o.keys.writeSeller(seller, next.key, next.login);
+        this.sellerKeys.set(seller, next.key);
+      } catch (err) {
+        if (!(err instanceof LoggedOut)) return log().info('models', 'a log in could not be renewed yet', { seller, err: said(err) });
+        /* Still good for a while: it is used to the end, and only then does it need the person. */
+        if (kept.login.until > this.now) return;
+        r.problem = 'Hugging Face logged Lobstack out. Log in again';
+        this.changed();
+      }
+    })().finally(() => (this.renewing = null)));
+  }
+  private readonly sellerKeys = new Map<string, string>();
+  /** The key a company's engine sends, as it is now. */
+  sellerKeyNow(seller: string): string | null {
+    return this.sellerKeys.get(seller) ?? null;
+  }
+
   /** Everything the resolver reads. */
   private async snapshot(wait = RUN_WAIT_MS): Promise<PaySnapshot> {
     const hereOnly = this.o.hereOnly();
+    if (!hereOnly) await this.renew();
     const plans: PaySnapshot['plans'] = {};
     const [copilot, gateway, keyed] = await Promise.all([
       hereOnly ? false : this.copilotOn(),
@@ -344,7 +404,7 @@ export class ModelsService {
       copilot: { on: copilot, restUntil: this.record('githubcopilot')?.restUntil ?? 0, offers: lists.get('copilot') ?? null },
       credits: { on: credits, restUntil: c && c.spentUsd >= c.capUsd ? Date.parse(nextMonth(this.now)) : (this.record('openrouter')?.restUntil ?? 0), offers: credits ? ((await this.openRouter(false))?.map((m) => m.id) ?? null) : null },
       gateway: { on: gateway, restUntil: this.gatewayRest, offers: lists.get('gateway') ?? null },
-      sellers: hereOnly ? {} : Object.fromEntries(Object.entries(this.s.sellers).filter(([, r]) => !r.problem).map(([id]) => [id, { name: this.sellerName(id), restUntil: this.sellerRest.get(id) ?? 0 }])),
+      sellers: hereOnly ? {} : Object.fromEntries(Object.entries(this.s.sellers).filter(([, r]) => !r.problem).map(([id]) => [id, { name: this.sellerName(id), restUntil: this.sellerRest.get(id) ?? 0, plan: planOfSeller(id), first: this.startsOn(id) }])),
       local: await this.localModels(),
       defaults,
       labels: { plan: (p) => `Your ${PLAN_NAME[p]} plan`, key: (p) => `Your ${KEY_PLACES[p]!.company} key` },
@@ -396,20 +456,25 @@ export class ModelsService {
    * have no say: the person never used the page and the agent names no pick,
    * so the engine this install runs on takes it, exactly as before.
    */
-  async waysForBot(bot: Bot): Promise<RunWays | null> {
+  async waysForBot(bot: Bot, opts: { alone?: boolean } = {}): Promise<RunWays | null> {
     const runtime = cleanRuntime(bot.runtime);
     if (runtime && !isOutsideAgentModel(runtime)) return null;
     const stored = this.storedFor(bot);
     if (stored === null) return null;
-    return this.waysForModel(stored, { runtime });
+    return this.waysForModel(stored, { runtime, ...opts });
   }
 
-  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean } = {}): Promise<RunWays | null> {
+  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean } = {}): Promise<RunWays | null> {
     if (!needsPlans(stored) && !this.s.used) return null;
     const snap = await this.snapshot();
     let ways = waysFor(stored, snap).filter((w) => (this.refused.get(w.key) ?? 0) <= this.now);
     if (opts.runtime) ways = programFirst(opts.runtime, ways);
     if (opts.side) ways = ways.filter((w) => !isOutsideAgentModel(w.engineModel));
+    if (opts.alone && ways.length) {
+      const held = ways[0]!.paid.plan;
+      ways = aloneWays(ways);
+      if (!ways.length) return { ways, none: `${held ? `${PLAN_NAME[held]} sells its plan` : 'This plan is'} for work you’re there for, so agents don’t use it on their own. Pick another model for this agent, or connect another plan in Settings › Models and Plans.` };
+    }
     if (!ways.length) {
       /* Setup starts a model coming to this computer, and people don't wait for it. */
       const coming = snap.gateway.on || readStoredModel(stored)?.kind === 'local' ? null : await this.o.local.coming?.();
@@ -458,7 +523,7 @@ export class ModelsService {
     if (seller) {
       this.sellerRest.set(seller, rest);
       const r = this.s.sellers[seller];
-      if (stop.why === 'logged_out' && r) r.problem = `${this.sellerName(seller)} doesn’t accept your key. Add a new one`;
+      if (stop.why === 'logged_out' && r) r.problem = r.login ? `${this.sellerName(seller)} logged Lobstack out. Log in again` : `${this.sellerName(seller)} doesn’t accept your key. Add a new one`;
     } else if (way.paid.way === 'gateway') this.gatewayRest = rest;
     else if (way.paid.way === 'key' && plan) {
       this.keyRest.set(plan, rest);
@@ -602,7 +667,7 @@ export class ModelsService {
       }
     }
     for (const id of Object.keys(this.s.sellers)) {
-      makers.splice(makers.length - 1, 0, { id, name: this.sellerName(id), plan: null });
+      makers.splice(makers.length - 1, 0, { id, name: this.sellerName(id), plan: planOfSeller(id) });
       for (const x of this.o.catalog.soldBy(id).slice(0, 6)) models.push(this.soldChoice(id, x, snap));
     }
     for (const l of snap.local) {
@@ -659,6 +724,16 @@ export class ModelsService {
     const spent = this.month();
     return Promise.all(
       PLAN_IDS.map(async (id): Promise<PlanView> => {
+        const seller = PLAN_SELLER[id];
+        if (seller) {
+          const s = this.s.sellers[seller];
+          const rest = this.sellerRest.get(seller) ?? 0;
+          return {
+            id, on: Boolean(s && !s.problem), by: s ? (s.login ? 'login' : 'key') : null, plan: s?.planName ?? null, account: s?.account ?? null, since: s?.since ?? null, used: null,
+            outUntil: null, credits: null, installMb: null,
+            problem: s?.problem ?? (s && rest > this.now ? `${PLAN_NAME[id]} says it has run out, and not for how long. Lobstack tries it again soon` : null),
+          };
+        }
         const r = this.record(id);
         const key = id === 'openrouter' ? snap.credits.on : Boolean(snap.plans[id]?.key) || (!this.s.left.includes(id) && (await this.o.keys.has(id).catch(() => false)));
         const login = id === 'githubcopilot' ? snap.copilot.on || (snap.hereOnly && Boolean(r)) : r?.by === 'login';
@@ -831,10 +906,19 @@ export class ModelsService {
   /* ---- the whole catalog, and keys for the companies in it ---- */
 
   private sellerName(id: string): string {
+    const plan = planOfSeller(id);
+    if (plan) return PLAN_NAME[plan];
     return this.o.catalog.seller(id)?.name ?? id;
   }
   private sold(seller: string, model: string): ReturnType<ModelsCatalog['soldBy']>[number] | undefined {
     return this.o.catalog.soldBy(seller).find((m) => m.model === model);
+  }
+  /** What agents use at a plan that is a company in the catalog, until somebody picks. */
+  private startsOn(seller: string): string | null {
+    const plan = planOfSeller(seller);
+    if (!plan) return null;
+    const all = this.o.catalog.soldBy(seller);
+    return (all.find((m) => STARTS_ON[plan]?.test(m.model)) ?? all[0])?.model ?? null;
   }
   private soldChoice(seller: string, m: ReturnType<ModelsCatalog['soldBy']>[number], snap: PaySnapshot): ModelChoice {
     const id = modelChoiceId({ kind: 'sell', seller, model: m.model });
@@ -854,7 +938,7 @@ export class ModelsService {
    * is kept, where the company's list needs one. Some hand their list to
    * anybody, so a yes from them would prove nothing: that is said, not hidden.
    */
-  async sellerKey(id: unknown, key: unknown): Promise<void> {
+  async sellerKey(id: unknown, key: unknown, login: SellerKey['login'] = null): Promise<void> {
     const seller = typeof id === 'string' ? id : '';
     const at = addressOf(seller);
     if (!at) return bad('Lobstack can’t use a key there.');
@@ -866,23 +950,32 @@ export class ModelsService {
       await this.o.pool.drop(engine);
       delete this.s.sellers[seller];
       this.sellerRest.delete(seller);
+      this.sellerKeys.delete(seller);
       return this.changed();
     }
     if (pasted.length > 1000 || /\s/.test(pasted)) return bad('That doesn’t look like a key. Copy it again, all of it.');
     if (this.o.hereOnly()) return bad('Agents only use models on this computer right now. Turn that off in Settings › Privacy and Security to add a key.');
+    /* A company whose list answers anybody is asked something that doesn't. */
+    const ask = ASK_ABOUT[seller];
+    const asked = ask ? await this.fetch(ask, { headers: { Authorization: `Bearer ${pasted}` }, redirect: 'manual', signal: AbortSignal.timeout(15_000) }).then((r) => r.status, () => 0) : 0;
+    if (asked === 401 || asked === 403) return bad(`${name} doesn’t know that key. Copy it again, all of it.`);
+    const known = asked >= 200 && asked < 300;
     const open = await this.fetch(`${at}/models`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
     const before = await this.o.keys.readSeller(seller).catch(() => null);
-    await this.o.keys.writeSeller(seller, pasted);
+    await this.o.keys.writeSeller(seller, pasted, login);
     await this.o.pool.drop(engine);
     const auth = await (await this.o.pool.get(engine)).auth().catch((err: unknown) => ({ authenticated: false, detail: said(err) }));
     if (!auth.authenticated && !/HTTP 404|not found/i.test(auth.detail)) {
       /* What was there before comes back: a wrong paste never costs a working key. */
-      await this.o.keys.writeSeller(seller, before?.key ?? '');
+      await this.o.keys.writeSeller(seller, before?.key ?? '', before?.login ?? null);
       await this.o.pool.drop(engine);
       const why = redact(auth.detail).replace(/^The vendor rejected that key:\s*/, '');
       return bad((/^Could not reach/.test(why) ? why : `${name} didn’t accept that key: ${why}`).slice(0, 400));
     }
-    this.s.sellers[seller] = { since: new Date(this.now).toISOString(), checked: auth.authenticated && !open, problem: null };
+    const who = seller === PLAN_SELLER.huggingface ? await huggingFaceWho(pasted, this.fetch).catch(() => null) : null;
+    this.s.sellers[seller] = { since: new Date(this.now).toISOString(), checked: known || (auth.authenticated && !open), problem: null, ...(login ? { login: true } : {}), account: who?.account ?? null, planName: who?.planName ?? null };
+    if (login) this.sellerKeys.set(seller, pasted);
+    else this.sellerKeys.delete(seller);
     this.sellerRest.delete(seller);
     this.s.used = true;
     this.changed();
@@ -944,7 +1037,7 @@ export class ModelsService {
     };
     this.flow = f;
     const why = KEY_ONLY[plan];
-    if (why) return this.step(f, { state: 'waiting', needsKey: true, url: KEY_PLACES[plan]!.page, message: why });
+    if (why) return this.step(f, { state: 'waiting', needsKey: true, url: (KEY_PLACES[plan] ?? SELLER_PLACES[plan])!.page, message: why });
     void this.connect(f).catch((err: unknown) => {
       if (this.flow !== f || f.abort.signal.aborted) return;
       log().info('models', 'connecting a plan did not finish', { plan, err: said(err) });
@@ -962,6 +1055,20 @@ export class ModelsService {
       this.step(f, { state: 'checking' });
       if (!(await openRouterKey(f.key, this.fetch))) throw new Error('OpenRouter didn’t accept its own key. Start again.');
       this.step(f, { state: 'ready' });
+      return;
+    }
+    if (plan === 'huggingface') {
+      if (!(await huggingFaceCan(this.fetch))) {
+        this.step(f, { state: 'waiting', needsKey: true, url: SELLER_PLACES.huggingface!.page, message: 'Hugging Face’s log-in page can’t be used from here right now. A key does the same job: make one there and paste it here.' });
+        return;
+      }
+      f.hf = await huggingFaceLogin({ signal, fetchImpl: this.fetch, now: () => this.now, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
+      if (signal.aborted) return;
+      this.step(f, { state: 'checking' });
+      const who = await huggingFaceWho(f.hf.key, this.fetch);
+      if (signal.aborted) return;
+      if (!who) throw new Error('Hugging Face didn’t accept its own key. Start again.');
+      this.step(f, { state: 'ready', account: who.account, planName: who.planName });
       return;
     }
     const runtime = plan === 'githubcopilot' ? COPILOT_PROGRAM : PLAN_PROGRAMS[plan]!;
@@ -1005,6 +1112,9 @@ export class ModelsService {
     this.flow = null;
     f.abort.abort();
     f.key = null;
+    const hf = f.hf;
+    f.hf = null;
+    if (hf) void huggingFaceOut(hf.key, this.fetch).catch(() => undefined);
     this.o.emit.step({ ...f.last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
     if (f.ours && f.last.state === 'ready') await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a login that wasn’t allowed could not be undone', { plan, err: said(err) }));
   }
@@ -1012,9 +1122,17 @@ export class ModelsService {
   /** A key the person made with the company. Asked about before it is kept. */
   async key(id: unknown, key: unknown): Promise<void> {
     const plan = this.plan(id);
+    const seller = PLAN_SELLER[plan];
+    if (seller) {
+      if (typeof key !== 'string' || !key.trim()) return bad('That doesn’t look like a key. Copy it again, all of it.');
+      await this.sellerKey(seller, key);
+      const f = this.flow;
+      if (f?.plan === plan) this.step(f, { state: 'ready', account: this.s.sellers[seller]?.account ?? null, planName: this.s.sellers[seller]?.planName ?? null });
+      return;
+    }
     const at = KEY_PLACES[plan];
     const pasted = typeof key === 'string' ? key.trim() : '';
-    if (!at) return bad('GitHub Copilot is connected by logging in, not with a key.');
+    if (!at) return bad(`${PLAN_NAME[plan]} is connected by logging in, not with a key.`);
     if (!pasted || pasted.length > 1000 || /\s/.test(pasted)) return bad('That doesn’t look like a key. Copy it again, all of it.');
     if (this.o.hereOnly()) return bad('Agents only use models on this computer right now. Turn that off in Settings › Privacy and Security to connect a plan.');
     if (plan === 'openrouter') {
@@ -1067,7 +1185,13 @@ export class ModelsService {
     const cap = p.capUsd === undefined ? undefined : Number(p.capUsd);
     if (cap !== undefined && !(Number.isFinite(cap) && cap >= 1 && cap <= 10_000)) return bad('A monthly limit is between $1 and $10,000.');
     const keepPrivate = p.keepPrivate === undefined ? undefined : p.keepPrivate === true;
-    if (f?.last.state === 'ready' && plan === 'openrouter' && f.key) await this.keepCredits(f.key, cap, keepPrivate);
+    const seller = PLAN_SELLER[plan];
+    if (f?.last.state === 'ready' && f.hf) {
+      await this.sellerKey(seller, f.hf.key, f.hf.login);
+      f.hf = null;
+    } else if (seller) {
+      if (!this.keyed(seller)) return bad(`${PLAN_NAME[plan]} isn’t connected yet. ${KEY_ONLY[plan] ? 'Add its key' : 'Log in'} first.`);
+    } else if (f?.last.state === 'ready' && plan === 'openrouter' && f.key) await this.keepCredits(f.key, cap, keepPrivate);
     else if (f?.last.state === 'ready' && f.facts) this.keep(plan, { ...f.facts, offers: f.offers }, f.ours);
     else if (plan === 'openrouter' && this.s.credits) Object.assign(this.s.credits, { ...(cap !== undefined ? { capUsd: cap } : {}), ...(keepPrivate !== undefined ? { keepPrivate } : {}) });
     else if (!this.record(plan)) return bad(`${PLAN_NAME[plan]} isn’t connected yet. Log in first.`);
@@ -1093,6 +1217,11 @@ export class ModelsService {
   /** What agents given a plan start on. */
   private async firstModel(plan: PlanId): Promise<string | null> {
     if (plan === 'openrouter') return this.firstOnOpenRouter();
+    const seller = PLAN_SELLER[plan];
+    if (seller) {
+      const model = this.startsOn(seller);
+      return model ? modelChoiceId({ kind: 'sell', seller, model }) : null;
+    }
     if (plan === 'githubcopilot') {
       const has = await this.offered('copilot');
       for (const maker of ['anthropic', 'openai', 'google', 'xai']) {
@@ -1129,13 +1258,20 @@ export class ModelsService {
   async logout(id: unknown): Promise<{ forgetVendor: ByokVendor | null }> {
     const plan = this.plan(id);
     await this.cancel(plan);
+    const seller = PLAN_SELLER[plan];
+    if (seller) {
+      const kept = plan === 'huggingface' && this.s.sellers[seller]?.login ? await this.o.keys.readSeller(seller).catch(() => null) : null;
+      await this.sellerKey(seller, '');
+      if (kept) void huggingFaceOut(kept.key, this.fetch).catch(() => undefined);
+      return { forgetVendor: null };
+    }
     const r = this.record(plan);
     let forgetVendor: ByokVendor | null = null;
     if (await this.o.keys.has(plan).catch(() => false)) {
       /* A vendor the engine itself may be running on is forgotten by the engine's own way (rpcModels.ts). */
       forgetVendor = KEY_PLACES[plan]?.vendor ?? null;
       if (!forgetVendor) await this.o.keys.write(plan, '');
-      await this.o.pool.drop(KEY_PLACES[plan]!.engine);
+      if (KEY_PLACES[plan]) await this.o.pool.drop(KEY_PLACES[plan]!.engine);
     }
     if (r?.by === 'login' && r.ours && plan !== 'openrouter') {
       await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a plan’s program could not be logged out', { plan, err: said(err) }));
@@ -1147,7 +1283,8 @@ export class ModelsService {
       this.s.credits = null;
       this.s.order = cleanOrder(this.s.order, false);
     }
-    this.offers.delete(plan === 'githubcopilot' ? 'copilot' : KEY_PLACES[plan]!.engine);
+    if (plan === 'githubcopilot') this.offers.delete('copilot');
+    else if (KEY_PLACES[plan]) this.offers.delete(KEY_PLACES[plan]!.engine);
     this.s.used = true;
     this.changed();
     return { forgetVendor };

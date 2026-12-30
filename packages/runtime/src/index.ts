@@ -28,7 +28,7 @@ export { MODELS_STAY_HERE, MultiplexRuntime, routedSessionId, type EngineRoute, 
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
 export { WayError, findOffered, idOfOffered, type OfferedModel, type PlanUse } from './acpPlans.js';
-export { ClaudeProgram, CodexProgram, CopilotProgram, AcpProgram, GrokProgram, type PlanProgram, type ProgramOptions, type ProgramFacts, type LoginStep } from './planPrograms.js';
+export { ClaudeProgram, CodexProgram, CopilotProgram, AcpProgram, GrokProgram, KimiProgram, type PlanProgram, type ProgramOptions, type ProgramFacts, type LoginStep } from './planPrograms.js';
 export * as astac from './astac/index.js';
 export { OutsideLinkHub, createOutsideAppRuntime, isOutsideAppModel, type LinkServer, type OutsideLink, type OutsideAppEngineOpts } from './outsideMcp.js';
 export { ConsentStore, networkKey, settingsKey, parseConsentKey } from './acpConsent.js';

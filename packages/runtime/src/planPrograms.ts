@@ -12,6 +12,7 @@
  *                 `model/list`, `account/login/start`, `account/logout`
  *   Copilot       `copilot login --device-code` (its status comes from its SDK, copilot.ts)
  *   Grok Build    `grok login --device-auth`, `grok logout`, and ACP for the rest
+ *   Kimi Code     `kimi login`, and ACP for the rest
  *   any other     ACP: `initialize`, `authenticate`, `auth/status`, `logout`
  *
  * WHERE THE PAGE OPENS. Inside LobstackOS (Brandon, 2026-12-28), so what is
@@ -58,8 +59,12 @@ export interface PlanProgram {
 
 const LOGIN_MS = 15 * 60_000;
 const ASK_MS = 30_000;
+/** Starting it as an agent. The first time, some unpack themselves (Grok) or are read through by Windows' own scanner: 30 seconds wasn't enough on a real one (2026-12-29). */
+const START_MS = 150_000;
 /** A program that is going to open its page has by now. Claude Code takes a second or two. */
 const PAGE_MS = 25_000;
+/** Moonshot's two homes for the same account page. */
+const KIMI_HOSTS = ['kimi.ai', 'kimi.com'] as const;
 const OUT: ProgramFacts = { loggedIn: false, account: null, planName: null, used: null, out: false, models: null };
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -194,7 +199,7 @@ abstract class Program implements PlanProgram {
    * With `session`, one is opened to read the models it offers and thrown
    * away: no prompt is sent, so nothing is spent.
    */
-  protected async ask<T>(fn: (agent: acp.ClientConnection['agent'], init: acp.InitializeResponse, dir: string) => Promise<T>, ms = ASK_MS, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
+  protected async ask<T>(fn: (agent: acp.ClientConnection['agent'], init: acp.InitializeResponse, dir: string) => Promise<T>, ms = START_MS, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
     const { launch, env } = await this.here();
     if (launch.prepare) await launch.prepare();
     const base = this.opts.workDir ?? tmpdir();
@@ -214,7 +219,7 @@ abstract class Program implements PlanProgram {
         return fn(conn.agent, init, dir);
       })();
       work.catch(() => undefined);
-      return await withTimeout(Promise.race([work, proc.exit.then(() => Promise.reject(new Error('It stopped before it answered.')))]), ms, launch.name);
+      return await withTimeout(Promise.race([work, proc.exit.then(() => Promise.reject(new Error('It stopped before it answered.')))]), ms, launch.name.replace(/ \(your login\)$/, ''));
     } finally {
       signal?.removeEventListener('abort', stop);
       try {
@@ -515,6 +520,40 @@ export class AcpProgram extends Program {
   }
 }
 
+/** Kimi Code, Moonshot AI's own program, on a Kimi plan. What plan it is and how much is left, it doesn't say. */
+export class KimiProgram extends AcpProgram {
+  constructor(opts: ProgramOptions) {
+    super(opts, KIMI_HOSTS);
+  }
+
+  override async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
+    const { launch, env } = await this.here();
+    onStep({ url: null, code: null });
+    /*
+     * It prints its page and its code, and opens the person's browser as well.
+     * It looks for the program that does that on PATH alone (2.11.1
+     * `resolveCommandPath`), and logging in needs nothing else there. The
+     * person's own copy may need PATH to start at all, so that one keeps it.
+     */
+    const own = { ...withScreen(env, this.opts.env) };
+    if (launch.install) for (const k of Object.keys(own)) if (k.toUpperCase() === 'PATH') own[k] = '';
+    let told = false;
+    const r = await run(launch, ['login'], own, {
+      ms: LOGIN_MS,
+      signal,
+      onOut: (all) => {
+        const url = /https:\/\/[^\s"']+\/authorize_device[^\s"']*(?=\s)/.exec(all)?.[0];
+        const code = /enter code: ([A-Z0-9-]{4,16})(?=\s)/.exec(all)?.[1];
+        if (told || !url || !code || !isPageOf(url, KIMI_HOSTS)) return;
+        told = true;
+        onStep({ url, code });
+      },
+    });
+    if (signal.aborted) return;
+    if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
+  }
+}
+
 /** A field a program puts somewhere in its own notes about the account, wherever that is. */
 function noted(v: unknown, key: string, depth = 0): string | null {
   if (!v || typeof v !== 'object' || depth > 4) return null;
@@ -529,7 +568,7 @@ export class GrokProgram extends Program {
       const launch = (await this.here()).launch;
       if (!init.authMethods?.some((m) => m.id === launch.savedLogin)) return OUT;
       try {
-        await useSavedLogin(agent, launch, init.authMethods, ASK_MS);
+        await useSavedLogin(agent, launch, init.authMethods, START_MS);
         const opened = await agent.request('session/new', { cwd, mcpServers: [] });
         const notes = { init: init._meta, opened: opened._meta };
         const tier = noted(notes, 'subscription_tier') ?? noted(notes, 'subscriptionTier');

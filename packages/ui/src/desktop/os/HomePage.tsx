@@ -24,6 +24,7 @@ import { Jobs } from '../lob/Jobs.js';
 import { jobsAt, useJobs } from '../lob/jobWords.js';
 import { plan } from '../lob/planWords.js';
 import { useThinksWith } from '../lob/thinksWith.js';
+import { CompanyLogo } from '../CompanyLogo.js';
 import { BrandTile } from '../Brand.js';
 import { planWords, useModels } from '../models.js';
 import { setupAskOf } from '../../components/SetupCard.js';
@@ -549,7 +550,7 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
           const w = planWords(x.id);
           return (
             <div key={x.id} className={p('crow')}>
-              <BrandTile k={w.brand} size={28} />
+              <CompanyLogo id={w.brand} name={w.name} size={28} />
               <span className={p('two grow')}>
                 <span>{w.name}</span>
                 <small>{x.by === 'key' ? 'Your key' : `Your ${w.name} plan`}</small>

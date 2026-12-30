@@ -30,11 +30,13 @@ export interface ListedModel {
 }
 
 /** Which of models.dev's sellers is each maker, and what its own models are called there. */
-const SELLERS: Readonly<Record<string, { seller: string; own: RegExp }>> = {
+const SELLERS: Readonly<Record<string, { seller: string; own: RegExp; name?: string }>> = {
   anthropic: { seller: 'anthropic', own: /^claude-/ },
   openai: { seller: 'openai', own: /^(?:gpt|o\d|codex)/ },
   google: { seller: 'google', own: /^gemini-/ },
   xai: { seller: 'xai', own: /^grok-/ },
+  /* What its plan has, under the plan's own names. */
+  kimi: { seller: 'kimi-code-plan-global', own: /^k/, name: 'Kimi' },
   mistral: { seller: 'mistral', own: /^(?:mistral|codestral|devstral|magistral)-/ },
   openrouter: { seller: 'openrouter', own: /\// },
 };
@@ -66,7 +68,7 @@ export function shortNote(description: string): string {
 export function readModelsDev(body: unknown, at: string): ModelList | null {
   if (!body || typeof body !== 'object') return null;
   const makers: ModelList['makers'] = {};
-  for (const [maker, { seller, own }] of Object.entries(SELLERS)) {
+  for (const [maker, { seller, own, name }] of Object.entries(SELLERS)) {
     const s = (body as Record<string, unknown>)[seller] as { name?: unknown; models?: Record<string, Record<string, unknown>> } | undefined;
     if (!s?.models || typeof s.models !== 'object') continue;
     const models: ListedModel[] = [];
@@ -91,7 +93,7 @@ export function readModelsDev(body: unknown, at: string): ModelList | null {
         beta: status === 'beta' || status === 'alpha',
       });
     }
-    if (models.length) makers[maker] = { name: str(s.name, 40) || maker, models };
+    if (models.length) makers[maker] = { name: name ?? (str(s.name, 40) || maker), models };
   }
   return Object.keys(makers).length ? { at, from: 'models.dev', makers } : null;
 }

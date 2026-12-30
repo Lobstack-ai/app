@@ -2167,7 +2167,7 @@ export class Orchestrator {
    */
   private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
     if (active.engine || !this.plans) return;
-    const found = await this.plans.waysForBot(bot);
+    const found = await this.plans.waysForBot(bot, { alone: active.unattended });
     if (!found) return;
     const [first, ...rest] = found.ways;
     if (!first) throw new Error(found.none);

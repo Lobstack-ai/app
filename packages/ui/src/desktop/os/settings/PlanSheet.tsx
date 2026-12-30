@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ModelsView, PayWay, PlanId, PlanProgress } from '@harness/core';
+import { PLAN_SELLER, type ModelsView, type PayWay, type PlanId, type PlanProgress } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { showLoginPage, type LoginShowing } from '../../../lib/loginPage.js';
 import { openUrl } from '../../../lib/openUrl.js';
+import { CompanyLogo } from '../../CompanyLogo.js';
 import { BrandTile } from '../../Brand.js';
 import { changeModels, modelFor, modelOf, planOf, planWords, startPlan, type PlanWords } from '../../models.js';
 import { G, p } from '../../p.js';
@@ -213,10 +214,10 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       <>
         <p className={p('muted')} style={{ margin: 0 }}>
           Make a key on{' '}
-          <button type="button" className={p('link')} onClick={() => void openUrl(`https://${w.keysAt}`)}>
+          <button type="button" className={p('link')} onClick={() => void openUrl(w.keysPage ?? `https://${w.keysAt}`)}>
             {w.keysAt}
           </button>{' '}
-          and paste it here. {w.by} bills you for what agents use
+          and paste it here. {w.why && got === null ? w.why : `${w.by} bills you for what agents use`}
         </p>
         {got?.needsKey && got.message ? <small className={p('muted lf-note')}>{got.message}</small> : null}
         <label className={p('fld')}>
@@ -289,7 +290,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       <div className={p('st-scrim')} onClick={close} />
       <div ref={box} className={p('st-sheet pl-sheet lf')} role="dialog" aria-modal="true" aria-label={`Connect ${w.name}`}>
         <div className={p('lf-h')}>
-          <BrandTile k={w.brand} size={40} />
+          <CompanyLogo id={w.brand} name={w.name} size={40} />
           <span className={p('two grow')}>
             <b>Connect {w.name}</b>
             <small className={p('muted')}>
@@ -323,13 +324,13 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
       ]
     : w.keyOnly
     ? [
-        [`Make a key on ${w.keysAt}`, `${w.by} doesn’t let other apps use a ${w.name} plan, so this uses a key. ${w.by} bills you for what agents use`],
+        [`Make a key on ${w.keysAt}`, w.why ?? `${w.by} doesn’t let other apps use a ${w.name} plan, so this uses a key. ${w.by} bills you for what agents use`],
         ['Paste it here', 'It’s kept in this computer’s own password store. Agents use it without seeing it'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
     : [
         [`Log in on ${w.host}`, `${w.by}’s own page opens right here. What you type there goes to ${w.by}, not to Lobstack`],
-        ['Allow Lobstack to use your plan', 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
+        ['Allow Lobstack to use your plan', PLAN_SELLER[w.id] ? `Lobstack gets a key that can only ask ${w.name}’s models for answers. ${w.by} bills what goes past your plan` : 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ];
   return (
@@ -375,7 +376,7 @@ function LogIn({ w, got, credits, paged, slow, onAgain }: { w: PlanWords; got: P
         <small className={p('muted')}>Your browser</small>
       </div>
       <div className={p('lf-page')}>
-        <BrandTile k={w.brand} size={48} />
+        <CompanyLogo id={w.brand} name={w.name} size={48} />
         <b>{w.by}’s log-in page</b>
         <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
