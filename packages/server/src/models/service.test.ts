@@ -689,6 +689,12 @@ describe('plans that are companies in the catalog', () => {
     k.service.connectPlan('huggingface');
     for (let i = 0; i < 100 && !k.steps.at(-1)?.needsKey; i++) await tick();
     expect(k.steps.at(-1)).toMatchObject({ state: 'waiting', needsKey: true });
+    /* The page works again: a second try starts clean, and isn't sent to a key by the first one's end. */
+    company(k);
+    const from = k.steps.length;
+    k.service.connectPlan('huggingface');
+    expect((await until(k, 'waiting')).url).toContain('/oauth/authorize');
+    expect(k.steps.slice(from).some((x) => x.needsKey)).toBe(false);
     await expect(k.service.key('huggingface', 'hf_bad_1234')).rejects.toThrow('Hugging Face doesn’t know that key');
     await k.service.key('huggingface', 'hf_good_1234');
     expect(k.steps.at(-1)).toMatchObject({ state: 'ready', planName: 'PRO' });

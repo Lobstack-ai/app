@@ -1012,7 +1012,8 @@ export class ModelsService {
   }
 
   private step(f: Flow, patch: Partial<PlanProgress>): PlanProgress {
-    const was = f.last;
+    /* What one step asked for is over at the next: "make a key" must not follow the person into another try. */
+    const { needsKey: _, ...was } = f.last;
     f.last = { ...was, url: null, code: null, progress: null, message: null, ...patch, n: (this.steps += 1) };
     /* Which site, never the address: it carries one-time secrets. Written down, so "it doesn't work" can be looked into. */
     if (f.last.state !== was.state || f.last.url !== was.url) {
@@ -1115,7 +1116,8 @@ export class ModelsService {
     const hf = f.hf;
     f.hf = null;
     if (hf) void huggingFaceOut(hf.key, this.fetch).catch(() => undefined);
-    this.o.emit.step({ ...f.last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
+    const { needsKey: _, ...last } = f.last;
+    this.o.emit.step({ ...last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
     if (f.ours && f.last.state === 'ready') await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a login that wasn’t allowed could not be undone', { plan, err: said(err) }));
   }
 
