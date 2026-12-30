@@ -320,7 +320,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * The person's plans (models/): the engines beside the default one, which
    * model each agent uses and what pays for it. Reached by the `via:` route.
    */
-  const away = cloud && config.publicUrl?.startsWith('https://') ? { callback: `${config.publicUrl.replace(/\/+$/, '')}${MCP_CALLBACK_PATH}` } : null;
+  /* Its own address has no path (lobstack-cloud control.ts), so only the origin counts. */
+  const away = cloud && config.publicUrl?.startsWith('https://') && URL.canParse(config.publicUrl) ? { callback: new URL(MCP_CALLBACK_PATH, config.publicUrl).href } : null;
   const models = createModels({
     config,
     away,
