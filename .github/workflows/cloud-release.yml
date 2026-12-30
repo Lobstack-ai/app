@@ -45,4 +45,13 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease --latest=false --title "Lobstack Cloud $CLOUD_VERSION" --notes "For Lobstack Cloud's own computers. To install Lobstack on yours, use the latest release."
+        # A tag made on GitHub's website comes with a release that is already there and empty: that one is filled.
+        run: |
+          about=(--prerelease --latest=false --title "Lobstack Cloud $CLOUD_VERSION" --notes "For Lobstack Cloud's own computers. To install Lobstack on yours, use the latest release.")
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Never over a file that is there: computers may already have it.
+            gh release upload "$GITHUB_REF_NAME" out/*
+            gh release edit "$GITHUB_REF_NAME" "${about[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --verify-tag "${about[@]}"
+          fi
