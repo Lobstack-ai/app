@@ -11,6 +11,7 @@ overrides:
   ws@8: ^8.23.0
   semver@7: ^7.8.6
   hono@4: ^4.13.26
+  mermaid>katex: ^0.18.3
   es-toolkit: ^1.53.1
 
 importers:
@@ -2243,10 +2244,6 @@ packages:
   json5@2.2.3:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
-    hasBin: true
-
-  katex@0.16.47:
-    resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
     hasBin: true
 
   katex@0.18.3:
@@ -4733,10 +4730,6 @@ snapshots:
 
   json5@2.2.3: {}
 
-  katex@0.16.47:
-    dependencies:
-      commander: 8.3.0
-
   katex@0.18.3:
     dependencies:
       commander: 8.3.0
@@ -4824,7 +4817,7 @@ snapshots:
       dompurify: 3.5.1
       es-toolkit: 1.54.0
       fastdom: 1.0.12
-      katex: 0.16.47
+      katex: 0.18.3
       khroma: 2.1.0
       marked: 16.4.2
       roughjs: 4.6.6
