@@ -71,6 +71,7 @@ import {
 import { RuntimeHost } from './runtimeHost.js';
 import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgents } from './outsideAgents.js';
 import { createModels, VIA_PREFIX } from './models/index.js';
+import { pageAnswer } from './models/pageLogin.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -319,8 +320,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * The person's plans (models/): the engines beside the default one, which
    * model each agent uses and what pays for it. Reached by the `via:` route.
    */
+  /* Its own address has no path (lobstack-cloud control.ts), so only the origin counts. */
+  const away = cloud && config.publicUrl?.startsWith('https://') && URL.canParse(config.publicUrl) ? { callback: new URL(MCP_CALLBACK_PATH, config.publicUrl).href } : null;
   const models = createModels({
     config,
+    away,
     version: DAEMON_VERSION,
     vault,
     base: () => runtime.inner,
@@ -928,7 +932,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   const handBackOrigin = relayOrigin(loadProduct().oauthRelay);
   const mcpSignIn = new McpSignIn({
-    redirectUri: () => `http://127.0.0.1:${listeningPort()}${MCP_CALLBACK_PATH}`,
+    redirectUri: () => away?.callback ?? `http://127.0.0.1:${listeningPort()}${MCP_CALLBACK_PATH}`,
     httpsRedirectUri: handBackOrigin ? `${handBackOrigin}${MCP_CALLBACK_PATH}` : null,
   });
 
@@ -1175,7 +1179,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // widened by a change to the other.
     readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
     mcpCallback: async (params) => {
-      const page = await mcpSignIn.callback(params);
+      const page = pageAnswer(params) ?? (await mcpSignIn.callback(params));
       return { status: page.status, html: callbackHtml(page) };
     },
   });

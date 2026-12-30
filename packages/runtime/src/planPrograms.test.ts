@@ -60,6 +60,25 @@ describe('the log-in page is found out, so LobstackOS can show it', () => {
     expect(readFileSync(join(dir, 'runs'), 'utf8').trim()).toBe('run');
   });
 
+  posixOnly('with the browser on another computer, Claude Code is given the code its page shows', async () => {
+    const { launch, dir } = program(`[ "$1 $2 $3" = "--cli auth login" ] || exit 3
+"$BROWSER" "https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback"
+printf 'If the browser didn’t open, visit:\\nhttps://claude.ai/oauth/authorize?z-abc\\nPaste code here if prompted > '
+read code; [ "$code" = "abc123#def456" ] && exit 0; echo "Couldn’t log in: That code wasn’t accepted."; exit 1`);
+    const login = async (text: string): Promise<LoginStep[]> => {
+      const steps: LoginStep[] = [];
+      await new ClaudeProgram({ launch: async () => launch, env: { ...process.env, HOME: dir }, workDir: join(dir, 'work'), away: true }).login((s) => {
+        steps.push(s);
+        void s.paste?.send(text);
+      }, new AbortController().signal);
+      return steps;
+    };
+    const steps = await login(' abc123#def456\n');
+    expect(steps.at(-1)).toMatchObject({ url: 'https://claude.ai/oauth/authorize?z-abc', code: null, paste: { what: 'code' } });
+    await expect(steps.at(-1)!.paste!.send('two words')).rejects.toThrow('doesn’t look like the code');
+    await expect(login('wrong-code')).rejects.toThrow(/^Couldn’t log in: That code wasn’t accepted\.$/);
+  });
+
   posixOnly('a login that fails says why, once', async () => {
     const { launch, dir } = program('echo run >> "$HOME/runs"; echo "You are offline" >&2; exit 1');
     await expect(new ClaudeProgram({ launch: async () => launch, env: { ...process.env, HOME: dir }, workDir: join(dir, 'work') }).login(() => undefined, new AbortController().signal)).rejects.toThrow('You are offline');

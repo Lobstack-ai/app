@@ -46,7 +46,7 @@ import {
   type WayStop,
   ROUTER_NAME,
 } from '@harness/core';
-import { idOfOffered, type AcpAgentLaunch, type ByokHost, type PlanProgram, type PlanUse } from '@harness/runtime';
+import { idOfOffered, type AcpAgentLaunch, type ByokHost, type Paste, type PlanProgram, type PlanUse } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import { log } from '../logger.js';
 import type { ByokVendor } from '../providers.js';
@@ -140,6 +140,8 @@ export interface ModelsServiceOptions {
     /** One that is downloading now. */
     coming?: () => Promise<{ name: string; percent: number } | null>;
   };
+  /** The person's browser is on another computer, and `callback` is this app's own https address for an answer. */
+  away?: { callback: string } | null;
   emit: { changed: () => void; step: (p: PlanProgress) => void };
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -158,6 +160,8 @@ interface Flow {
   key: string | null;
   /** Hugging Face's, the same way. */
   hf?: HfLogin | null;
+  /** Where what the person pastes goes, while a page asks for it. */
+  paste?: Paste | null;
 }
 
 /** What an agent's run is told: the ways, best first, and what to say when there is none. */
@@ -1011,10 +1015,11 @@ export class ModelsService {
     return PLAN_IDS.find((p) => p === id) ?? bad('Lobstack doesn’t know that plan.');
   }
 
-  private step(f: Flow, patch: Partial<PlanProgress>): PlanProgress {
+  private step(f: Flow, patch: Partial<PlanProgress>, paste: Paste | null = null): PlanProgress {
+    f.paste = paste;
     /* What one step asked for is over at the next: "make a key" must not follow the person into another try. */
-    const { needsKey: _, ...was } = f.last;
-    f.last = { ...was, url: null, code: null, progress: null, message: null, ...patch, n: (this.steps += 1) };
+    const { needsKey: _, paste: __, ...was } = f.last;
+    f.last = { ...was, ...(paste ? { paste: paste.what } : {}), url: null, code: null, progress: null, message: null, ...patch, n: (this.steps += 1) };
     /* Which site, never the address: it carries one-time secrets. Written down, so "it doesn't work" can be looked into. */
     if (f.last.state !== was.state || f.last.url !== was.url) {
       log().info('models', 'connecting a plan', { plan: f.plan, step: f.last.n, state: f.last.state, page: f.last.url && URL.canParse(f.last.url) ? new URL(f.last.url).host : null, needsKey: f.last.needsKey === true });
@@ -1051,7 +1056,7 @@ export class ModelsService {
     const { plan } = f;
     const { signal } = f.abort;
     if (plan === 'openrouter') {
-      f.key = await openRouterLogin({ signal, fetchImpl: this.fetch, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
+      f.key = await openRouterLogin({ signal, fetchImpl: this.fetch, away: this.o.away ? { through: this.o.away.callback } : null, onUrl: (url, paste) => this.step(f, { state: 'waiting', url }, paste) });
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       if (!(await openRouterKey(f.key, this.fetch))) throw new Error('OpenRouter didn’t accept its own key. Start again.');
@@ -1063,7 +1068,7 @@ export class ModelsService {
         this.step(f, { state: 'waiting', needsKey: true, url: SELLER_PLACES.huggingface!.page, message: 'Hugging Face’s log-in page can’t be used from here right now. A key does the same job: make one there and paste it here.' });
         return;
       }
-      f.hf = await huggingFaceLogin({ signal, fetchImpl: this.fetch, now: () => this.now, onUrl: (url) => this.step(f, { state: 'waiting', url }) });
+      f.hf = await huggingFaceLogin({ signal, fetchImpl: this.fetch, now: () => this.now, away: Boolean(this.o.away), onUrl: (url, paste) => this.step(f, { state: 'waiting', url }, paste) });
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       const who = await huggingFaceWho(f.hf.key, this.fetch);
@@ -1092,7 +1097,7 @@ export class ModelsService {
     if (signal.aborted) return;
     if (!facts?.loggedIn) {
       f.ours = true;
-      await program.login((s) => this.step(f, { state: 'waiting', url: s.url, code: s.code }), signal);
+      await program.login((s) => this.step(f, { state: 'waiting', url: s.url, code: s.code }, s.paste), signal);
       if (signal.aborted) return;
       this.step(f, { state: 'checking' });
       if (plan === 'githubcopilot') await this.o.pool.drop('copilot');
@@ -1116,9 +1121,18 @@ export class ModelsService {
     const hf = f.hf;
     f.hf = null;
     if (hf) void huggingFaceOut(hf.key, this.fetch).catch(() => undefined);
-    const { needsKey: _, ...last } = f.last;
+    const { needsKey: _, paste: __, ...last } = f.last;
     this.o.emit.step({ ...last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
     if (f.ours && f.last.state === 'ready') await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a login that wasn’t allowed could not be undone', { plan, err: said(err) }));
+  }
+
+  /** What the company's page gave the person to bring back. It is passed on, and never kept or written down. */
+  async paste(id: unknown, text: unknown): Promise<void> {
+    const plan = this.plan(id);
+    const f = this.flow;
+    if (f?.plan !== plan || !f.paste) return bad('That log in isn’t waiting any more. Start again.');
+    if (typeof text !== 'string' || !text.trim() || text.length > 8_000) return bad('Paste it first.');
+    await f.paste.send(text).catch((err: unknown) => bad(said(err)));
   }
 
   /** A key the person made with the company. Asked about before it is kept. */

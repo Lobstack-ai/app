@@ -357,6 +357,11 @@ export class Connection implements Transport {
     if (this.#status !== 'open') this.#open();
   }
 
+  /** Nobody is using this tab: let the cloud computer sleep (idle.ts). */
+  rest(): void {
+    if (this.#status === 'open') this.#rest('asleep');
+  }
+
   close(): void {
     this.#closed = true;
     if (this.#timer !== null) this.#clearTimer(this.#timer);

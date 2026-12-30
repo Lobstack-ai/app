@@ -228,7 +228,9 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                 : where === 'server'
                   ? 'Lobstack doesn’t charge for your server'
                   : offer
-                    ? `${usd(offer.pricePerHour)} for each hour it’s awake. It sleeps when nobody needs it, and stops at ${usd(offer.capUsd)} a month. You aren’t charged while we test it`
+                    ? offer.includedHours !== null
+                      ? `Your team shares ${offer.includedHours} awake hours a month. After that, ${usd(offer.pricePerHour)} an hour from your credit. It sleeps when nobody needs it, and stops at ${Math.round(offer.capUsd / offer.pricePerHour)} hours a month`
+                      : `${usd(offer.pricePerHour)} for each hour it’s awake. It sleeps when nobody needs it, and stops at ${usd(offer.capUsd)} a month. You aren’t charged while we test it`
                     : ''}
             </small>
             {where === 'cloud' && mine ? (

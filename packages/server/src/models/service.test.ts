@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { AgentRuntime, Bot, ModelDescriptor, PlanId, PlanProgress, RuntimeEvent, RuntimeEventHandler, StartSessionSpec, WayStop } from '@harness/core';
-import type { AcpAgentLaunch, PlanProgram, ProgramFacts } from '@harness/runtime';
+import type { AcpAgentLaunch, LoginStep, PlanProgram, ProgramFacts } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from '../bus.js';
 import { ConnectorManager } from '../connectors/manager.js';
@@ -92,7 +92,7 @@ interface Kit {
   seen: Array<{ engine: string; spec: StartSessionSpec; prompt: string; model: string | undefined }>;
   behave: Record<string, Behave>;
   steps: PlanProgress[];
-  programs: { facts: ProgramFacts; loggedOut: number; logins: number };
+  programs: { facts: ProgramFacts; loggedOut: number; logins: number; page?: (done: () => void) => LoginStep };
   net: { spentMonth: number; keyOk: boolean; openList: boolean; answer?: (url: string, init?: RequestInit) => Response | null };
   flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
   dir: string;
@@ -110,7 +110,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const seen: Kit['seen'] = [];
   const behave: Kit['behave'] = {};
   const steps: PlanProgress[] = [];
-  const programs = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
+  const programs: Kit['programs'] = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
   const net: Kit['net'] = { spentMonth: 1.25, keyOk: true, openList: false };
   const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
   const local: string[] = [];
@@ -147,6 +147,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     login: async (onStep) => {
       programs.logins += 1;
       onStep({ url: null, code: null });
+      if (programs.page) await new Promise<void>((done) => onStep(programs.page!(done)));
       programs.facts = { ...LOGGED_IN };
     },
     logout: async () => void (programs.loggedOut += 1),
@@ -200,6 +201,30 @@ async function connectClaude(k: Kit): Promise<void> {
   await k.service.finish(k.store, { plan: 'claude', agents: [k.bot.id] });
 }
 const SONNET = 'pick:anthropic/claude-sonnet-5-5';
+
+describe('a page that gives the person something to bring back', () => {
+  it('takes it while it is asked for, and never repeats it', async () => {
+    const k = await kit();
+    k.programs.facts = { ...k.programs.facts, loggedIn: false };
+    await expect(k.service.paste('claude', 'abc')).rejects.toThrow('isn’t waiting');
+    const got: string[] = [];
+    k.programs.page = (done) => ({ url: 'https://claude.ai/oauth/authorize?x', code: null, paste: { what: 'code', send: async (t) => {
+      if (t === 'bad') throw new Error('Copy it again.');
+      got.push(t);
+      done();
+    } } });
+    k.service.connectPlan('claude');
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.paste; i++) await tick();
+    expect(k.steps.at(-1)).toMatchObject({ state: 'waiting', paste: 'code' });
+    await expect(k.service.paste('openai', 'abc')).rejects.toThrow('isn’t waiting');
+    await expect(k.service.paste('claude', 'bad')).rejects.toThrow('Copy it again.');
+    await k.service.paste('claude', 'one-time-secret');
+    for (let i = 0; i < 100 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
+    expect(got).toEqual(['one-time-secret']);
+    expect(k.steps.at(-1)).not.toHaveProperty('paste');
+    expect(JSON.stringify(k.steps)).not.toContain('one-time-secret');
+  });
+});
 
 describe('somebody with no plan and no account', () => {
   const start = async (): Promise<Kit> => {
@@ -493,7 +518,7 @@ describe('what is let out, and to whom', () => {
     const k = await kit();
     const h = modelsHandlers({ forget: async () => undefined, replaced: async () => undefined });
     const params: Record<string, unknown> = { model: 'auto', order: ['plans'], plan: 'claude', key: 'x', q: '', value: 'auto', agents: [] };
-    expect(Object.keys(h)).toHaveLength(14);
+    expect(Object.keys(h)).toHaveLength(15);
     for (const [name, fn] of Object.entries(h)) {
       await expect((async () => (fn as (p: unknown, d: RpcDeps) => unknown)(params, k.deps('person')))(), name).rejects.toThrow(/Only the person/);
     }

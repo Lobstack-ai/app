@@ -190,7 +190,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} onAgain={() => void login()} onPaste={async (text) => void (await actions.transport.request('plan.paste', { plan: id, text }))} />;
     foot = (
       <>
         {here ? (
@@ -372,7 +372,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   );
 }
 
-function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; onAgain: () => void }): JSX.Element {
+function LogIn({ w, got, credits, paged, slow, late, onAgain, onPaste }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; onAgain: () => void; onPaste: (text: string) => Promise<void> }): JSX.Element {
   const bad = got?.state === 'error' || got?.state === 'cancelled';
   const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.url ? `Waiting for you on ${w.host}` : paged && got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Getting ${w.by}’s page`;
   return (
@@ -393,8 +393,12 @@ function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; 
         <b>{w.by}’s log-in page</b>
         <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : late ? `Still getting it. The first time can take a minute or two${got?.state === 'waiting' ? `. If ${w.host} opened in your browser, log in there` : ''}` : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
-          <Code code={got.code} />
+          <>
+            <Code code={got.code} />
+            {w.id === 'openai' ? <small className={p('muted')}>Type this code there. If ChatGPT says codes are turned off, turn on device codes in its Security settings, then try again</small> : null}
+          </>
         ) : null}
+        {got?.paste && got.url && !bad ? <PasteBack key={got.url} w={w} what={got.paste} onPaste={onPaste} /> : null}
         {bad || slow ? (
           <Btn kind="white" onClick={onAgain}>
             Try Again
@@ -412,6 +416,44 @@ function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; 
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** This app is on another computer than the browser, so the page's answer is carried here by hand. */
+function PasteBack({ w, what, onPaste }: { w: PlanWords; what: 'code' | 'address'; onPaste: (text: string) => Promise<void> }): JSX.Element {
+  const [text, setText] = useState('');
+  const [at, setAt] = useState<'typing' | 'sending' | 'sent'>('typing');
+  const [wrong, setWrong] = useState<string | null>(null);
+  const send = async (): Promise<void> => {
+    if (!text.trim() || at !== 'typing') return;
+    setAt('sending');
+    setWrong(null);
+    try {
+      await onPaste(text);
+      setText('');
+      setAt('sent');
+    } catch (err) {
+      setWrong(err instanceof Error ? err.message : String(err));
+      setAt('typing');
+    }
+  };
+  return (
+    <form
+      className="os-lfpaste"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <label className={p('fld')}>
+        <span>{what === 'code' ? `After you log in, ${w.by} shows a code. Paste it here` : 'After you log in, your browser says it can’t open a page on localhost. That’s expected. Copy that page’s address and paste it here'}</span>
+        <input value={text} autoComplete="off" spellCheck={false} disabled={at !== 'typing'} aria-invalid={wrong !== null} onChange={(e) => setText(e.target.value)} />
+      </label>
+      {wrong ? <small role="alert">{wrong}</small> : null}
+      <Btn kind="white" type="submit" disabled={!text.trim() || at !== 'typing'}>
+        {at === 'typing' ? 'Continue' : 'Checking'}
+      </Btn>
+    </form>
   );
 }
 

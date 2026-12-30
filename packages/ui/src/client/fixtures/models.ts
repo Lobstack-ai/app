@@ -178,6 +178,7 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       return first;
     }
     case 'plan.cancel':
+    case 'plan.paste':
       return { ok: true };
     case 'plan.finish': {
       if (!plan(id).by) connect('login');

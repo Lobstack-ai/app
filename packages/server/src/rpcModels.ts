@@ -68,6 +68,10 @@ export function modelsHandlers(hooks: EngineKeyHooks): Handlers {
       await mine(deps).cancel(p?.plan);
       return { ok: true };
     },
+    'plan.paste': async (p, deps) => {
+      await mine(deps).paste(p?.plan, p?.text);
+      return { ok: true };
+    },
     'plan.finish': async (p, deps) => {
       const s = mine(deps);
       tell(deps, await s.finish(deps.store, p ?? {}));

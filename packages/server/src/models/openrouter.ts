@@ -11,7 +11,7 @@
 
 import { rememberSecretForRedaction } from '../vault.js';
 import { shortNote } from './list.js';
-import { askOnPage } from './pageLogin.js';
+import { askOnPage, type PageLogin } from './pageLogin.js';
 
 export const OPENROUTER = 'https://openrouter.ai';
 
@@ -28,7 +28,8 @@ export interface LoginOptions {
   fetchImpl?: typeof fetch;
   signal: AbortSignal;
   /** The page to open. */
-  onUrl: (url: string) => void;
+  onUrl: PageLogin['onUrl'];
+  away?: PageLogin['away'];
   label?: string;
 }
 
@@ -39,6 +40,7 @@ export async function openRouterLogin(opts: LoginOptions): Promise<string> {
     path: '/openrouter',
     signal: opts.signal,
     onUrl: opts.onUrl,
+    ...(opts.away ? { away: opts.away } : {}),
     url: (at) => {
       const url = new URL(`${OPENROUTER}/auth`);
       for (const [k, v] of Object.entries({ callback_url: at.redirect, code_challenge: at.challenge, code_challenge_method: 'S256', state: at.state, key_label: opts.label ?? 'Lobstack' })) url.searchParams.set(k, v);

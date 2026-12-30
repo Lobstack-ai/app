@@ -12,7 +12,7 @@
  * the account's name. It runs out, and is changed for a new one before it does.
  */
 
-import { askOnPage } from './pageLogin.js';
+import { askOnPage, type PageLogin } from './pageLogin.js';
 import type { SellerKey } from './keys.js';
 
 export const HUGGING_FACE = 'https://huggingface.co';
@@ -54,13 +54,15 @@ async function token(body: Record<string, string>, f: typeof fetch, now: number)
   return { key: j.access_token, login: { refresh: typeof j.refresh_token === 'string' && j.refresh_token ? j.refresh_token : null, until: now + lasts, lasts } };
 }
 
-export async function huggingFaceLogin(o: { signal: AbortSignal; onUrl: (url: string) => void; fetchImpl: typeof fetch; now: () => number }): Promise<HfLogin> {
+export async function huggingFaceLogin(o: { signal: AbortSignal; onUrl: PageLogin['onUrl']; /** Their browser is on another computer. */ away?: boolean; fetchImpl: typeof fetch; now: () => number }): Promise<HfLogin> {
   const { code, verifier, redirect } = await askOnPage({
     name: 'Hugging Face',
     path: '/huggingface',
     host: '127.0.0.1',
     signal: o.signal,
     onUrl: o.onUrl,
+    /* The file about us names where it may send the answer, and a cloud computer's own address can't be in it. */
+    ...(o.away ? { away: { through: null } } : {}),
     url: (at) => {
       const u = new URL(`${HUGGING_FACE}/oauth/authorize`);
       for (const [k, v] of Object.entries({ client_id: CLIENT_ID, redirect_uri: at.redirect, response_type: 'code', scope: SCOPES, state: at.state, code_challenge: at.challenge, code_challenge_method: 'S256' })) u.searchParams.set(k, v);
