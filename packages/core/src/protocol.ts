@@ -2054,6 +2054,8 @@ export interface MethodParams {
   /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
   'plan.start': { plan: PlanId };
   'plan.cancel': { plan: PlanId };
+  /** The code or the address the company's page ended on, when `plan.step` asks for one (`paste`). */
+  'plan.paste': { plan: PlanId; text: string };
   /** The person allowed it: keep it, and give it to these agents. */
   'plan.finish': { plan: PlanId; agents: Id[]; capUsd?: number; keepPrivate?: boolean };
   /** A key from the company instead of a login. Checked before it is kept. */
@@ -2871,6 +2873,7 @@ export interface MethodResults {
   'models.sellerKey': ModelsView;
   'plan.start': PlanProgress;
   'plan.cancel': { ok: true };
+  'plan.paste': { ok: true };
   'plan.finish': ModelsView;
   'plan.key': ModelsView;
   'plan.logout': ModelsView;
