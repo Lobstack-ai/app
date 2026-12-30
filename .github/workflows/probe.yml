@@ -1,0 +1,11 @@
+name: Mac recording, tried alone
+on: { push: { branches: ['claude/probe-mac-ear'] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm init -y >/dev/null && npm i playwright-core@1.62.1 >/dev/null && npx playwright-core install webkit | tail -1
+      - run: node probe.mjs

@@ -1,7 +1,0 @@
-/* The flat symbol, in the color of whatever it is in. */
-.lmark {
-  display: inline-block;
-  flex: none;
-  background: currentColor;
-  mask: url('/desktop/drift.svg') center / contain no-repeat;
-}
