@@ -59,7 +59,7 @@ export class Bench {
     if (!doc?.model) return null;
     const at = doc.model.getAlternativeVersionId();
     try {
-      const c = await s.actions.transport.request('code.astacCheck', { text: doc.model.getValue() });
+      const c = await s.actions.transport.request('code.astacCheck', { ...s.place, text: doc.model.getValue() });
       if (doc.model.isDisposed() || doc.model.getAlternativeVersionId() !== at) return c;
       this.checks.set(path, c);
       const { monaco } = s;
@@ -86,7 +86,7 @@ export class Bench {
     const far: Problem[] = [];
     for (const path of files.slice(0, 60)) {
       const f = await s.ask('code.read', { path }).catch(() => null);
-      const c = f?.text != null ? await s.actions.transport.request('code.astacCheck', { text: f.text }).catch(() => null) : null;
+      const c = f?.text != null ? await s.actions.transport.request('code.astacCheck', { ...s.place, text: f.text }).catch(() => null) : null;
       for (const p of c?.problems ?? []) far.push({ path, line: Math.max(1, p.line), col: Math.max(1, p.col), text: p.msg, bad: true });
     }
     s.far = far;
@@ -202,7 +202,7 @@ export class Bench {
     this.busy = true;
     s.changed();
     try {
-      const own = /^test\s+"/m.test(text) ? (await s.actions.transport.request('code.astacTest', { text })).tests : [];
+      const own = /^test\s+"/m.test(text) ? (await s.actions.transport.request('code.astacTest', { ...s.place, text })).tests : [];
       const list: Tested[] = own.map((t) => ({ name: t.name, ok: t.ok, sum: 'Written in this file', checks: t.ok ? [] : [[t.problem ?? 'It failed', false] as const] }));
       // One that has to be given something can only be started by its own tests.
       if (!(own.length && this.agentIn(path)?.needs.length)) {
@@ -227,7 +227,7 @@ export class Bench {
   async consider(path: string): Promise<void> {
     const text = this.text(path);
     try {
-      const { install } = await this.s.actions.transport.request('code.astacInstall', { text });
+      const { install } = await this.s.actions.transport.request('code.astacInstall', { ...this.s.place, text });
       this.install = { path, text, look: install, problem: null };
     } catch (err) {
       this.install = { path, text, look: null, problem: err instanceof Error ? err.message : String(err) };
@@ -242,7 +242,7 @@ export class Bench {
       return s.note('The program changed. Look at it again first');
     }
     try {
-      const { install, bot } = await s.actions.transport.request('code.astacInstall', { text: i.text, go: true });
+      const { install, bot } = await s.actions.transport.request('code.astacInstall', { ...s.place, text: i.text, go: true });
       this.install = null;
       s.changed();
       const { name, cron, runs } = install.agent;

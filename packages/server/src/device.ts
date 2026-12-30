@@ -37,6 +37,7 @@ export class ThisDevice {
   private readonly os: NodeJS.Platform;
   private readonly ask: () => Promise<string | null>;
   private warming: Promise<void> | null = null;
+  private cloud = false;
 
   constructor(
     readonly appVersion: string,
@@ -48,7 +49,14 @@ export class ThisDevice {
   }
 
   info(): DeviceInfo {
-    return { kind: 'desktop', platform: desktopPlatform(this.os), name: this.name, appVersion: this.appVersion };
+    const what = this.cloud ? ({ kind: 'cloud', platform: 'cloud' } as const) : ({ kind: 'desktop', platform: desktopPlatform(this.os) } as const);
+    return { ...what, name: this.name, appVersion: this.appVersion };
+  }
+
+  /** A computer in Lobstack Cloud, by the name its person gave it. Its hostname is the host's own. */
+  inCloud(name: string): void {
+    this.cloud = true;
+    this.name = computerNameOrNull(name, '') ?? this.name;
   }
 
   /** The `X-Lobstack-Device` value, as of now. */

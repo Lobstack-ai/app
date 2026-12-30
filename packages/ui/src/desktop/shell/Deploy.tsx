@@ -32,7 +32,7 @@ const COMMAND = `git clone https://github.com/Lobstack-ai/app\ncd app\ncp .env.e
 const STEPS = ['Making a private place for it', 'Copying agents', 'Opening it for you'] as const;
 const usd = (n: number): string => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
 /** Why the cloud can't be picked now. Null: it can. */
-const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking' : c.status === 'offline' ? 'You’re offline' : c.status === 'unavailable' ? 'Not open to you yet' : null);
+const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking' : c.status === 'offline' ? 'You’re offline' : c.status === 'plan' ? 'Comes with the Team plan' : c.status === 'unavailable' ? 'Not open to you yet' : null);
 
 export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const actions = useActions();
@@ -234,7 +234,9 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                 : where === 'server'
                   ? 'Lobstack doesn’t charge for your server'
                   : offer
-                    ? `${usd(offer.pricePerHour)} for each hour it’s awake. It sleeps when nobody needs it, and stops at ${usd(offer.capUsd)} a month. You aren’t charged while we test it`
+                    ? offer.includedHours !== null
+                      ? `Your team shares ${offer.includedHours} awake hours a month. After that, ${usd(offer.pricePerHour)} an hour from your credit. It sleeps when nobody needs it, and stops at ${Math.round(offer.capUsd / offer.pricePerHour)} hours a month`
+                      : `${usd(offer.pricePerHour)} for each hour it’s awake. It sleeps when nobody needs it, and stops at ${usd(offer.capUsd)} a month. You aren’t charged while we test it`
                     : ''}
             </small>
             {where === 'cloud' && mine ? (

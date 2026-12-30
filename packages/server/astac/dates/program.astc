@@ -1,5 +1,5 @@
-// Dates: days, written as Text like "2026-12-28". Put this file beside your program and add:
-//   import "dates.astc"
+package "dates@1.1.0"
+// Days, written as Text like "2026-12-28": add them, count between them, and skip weekends.
 
 // Days counted from one fixed day, so two days can be taken from each other. 0 for something that isn't a day.
 fn day_number(day: Text) -> Int {
@@ -29,7 +29,7 @@ fn day_from(number: Int) -> Text {
   "{y}-{two(m)}-{two(d)}"
 }
 
-// The day some days later, or earlier with a minus.
+// The day some days later, or earlier with a minus. Give it a real day: see day_number.
 fn add_days(day: Text, n: Int) -> Text { day_from(day_number(day) + n) }
 
 // How many days from one to the other.
@@ -46,7 +46,7 @@ fn is_weekend(day: Text) -> Bool {
   w == "Saturday" or w == "Sunday"
 }
 
-// The next day people work, counting this one.
+// The next day people work, counting this one. It knows weekends, not holidays.
 fn next_workday(day: Text) -> Text {
   var d = day
   while is_weekend(d) { d = add_days(d, 1) }

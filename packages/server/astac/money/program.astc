@@ -1,5 +1,5 @@
-// Exact Money: sums that add up to the cent. Put this file beside your program and add:
-//   import "money.astc"
+package "money@1.1.0"
+// Sums that add up to the cent.
 
 // A share of an amount, in whole percent, to the cent.
 fn percent(of: Money, p: Int) -> Money { of * p / 100 }

@@ -19,7 +19,7 @@ import type { RpcDeps } from './rpc.js';
 import { updateSkill } from './skillService.js';
 import { installerFor } from './astacTools.js';
 import { installAstac } from './codeAstac.js';
-import { filesOf, filled, PackageRefused, packageOf, putBooks } from './storeAstac.js';
+import { filesOf, filled, PackageRefused, packageOf, putBooks, SHELF } from './storeAstac.js';
 import { RatingRefused, type StoreRatings } from './storeRatings.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
@@ -86,7 +86,7 @@ export const reportHandlers: { [M in Methods]: Handler<M> } = {
   'astac.check': async (p) => {
     const program = String(p.program);
     if (program.length > 200_000) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That program is too long to check here.');
-    const r = astac.install({ source: program, files: [], by: 'You', why: '', day: new Date().toISOString().slice(0, 10) });
+    const r = astac.install({ source: program, files: SHELF, by: 'You', why: '', day: new Date().toISOString().slice(0, 10) });
     return r.ok ? { ok: true, problem: null, can: r.agent.can, asks: r.agent.asksFirst } : { ok: false, problem: astac.problemText(r.problems.slice(0, 1)), can: [], asks: [] };
   },
   'store.services': async (p, deps) => {

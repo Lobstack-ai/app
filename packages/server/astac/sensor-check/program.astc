@@ -1,5 +1,5 @@
-// Sensor Check: can you trust this reading? Put this file beside your program and add:
-//   import "sensor-check.astc"
+package "sensor-check@1.0.0"
+// Can you trust this reading?
 // It isn't a safety system. Emergency stops and fences stay in charge.
 
 // Either a value, or why there isn't one. Your program has to say what it does in both cases.

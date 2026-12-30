@@ -405,11 +405,11 @@ async function astac(a: readonly string[], sh: Shell): Promise<Reply> {
   const text = await read(file);
   const wrong = (list: readonly AstacProblem[]): Reply => ({ pre: `${list.map((x) => shown(x, file, text)).join('\n\n')}\n\n${many(list.length, 'problem')} found. Nothing ran.` });
   if (sub === 'check') {
-    const r = await ask('code.astacCheck', { text });
+    const r = await ask('code.astacCheck', { ...place, text });
     return r.ok ? { text: `${file} looks good.`, tone: 'ok' } : wrong(r.problems);
   }
   if (sub === 'test') {
-    const { tests, checked } = await ask('code.astacTest', { text });
+    const { tests, checked } = await ask('code.astacTest', { ...place, text });
     if (!checked.ok) return wrong(checked.problems);
     if (!tests.length) return { text: `${file} has no tests written in it. Testing in Lobstack Code tries its asks with yes and with no.`, tone: 'dim' };
     return { pre: `${tests.map((t) => `${t.ok ? 'pass' : 'FAIL'}  ${t.name}${t.problem ? `\n      ${t.problem}` : ''}`).join('\n')}\n\n${tests.filter((t) => t.ok).length} of ${tests.length} passed · ${file}` };

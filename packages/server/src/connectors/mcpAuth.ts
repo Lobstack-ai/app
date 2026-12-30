@@ -47,6 +47,9 @@ import { redact, rememberSecretForRedaction } from '../vault.js';
  *     the browser goes through the hand-back page on lobstack.ai instead,
  *     which passes the answer on to this same loopback route. See "THE HTTPS
  *     HAND-BACK" below.
+ *     On a Lobstack Cloud computer the browser is on another machine, so it
+ *     comes back to this app's own https address, at the same path. The door
+ *     in front lets through only the person whose computer it is.
  *   - Keeping a token fresh. The runtime and the Copilot engine both take an
  *     http server as a URL plus headers, so the token is handed over as a
  *     plain `Authorization: Bearer` header, renewed before a run when it is
@@ -550,7 +553,8 @@ export class McpSignIn {
   ): Promise<{ claimId: string; url: string; expiresAt: string }> {
     let redirect: string;
     let state: string;
-    if (input.httpsRedirect) {
+    /* On a cloud computer this app has an https address of its own, which every server takes. */
+    if (input.httpsRedirect && !this.redirectUri.startsWith('https:')) {
       if (!this.opts.httpsRedirectUri) {
         throw new Error(`${input.label} only signs in through lobstack.ai’s secure sign-in page, and this build has none set.`);
       }

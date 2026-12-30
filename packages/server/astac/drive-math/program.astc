@@ -1,5 +1,5 @@
-// Drive Math: sums for a robot on two driven wheels. Put this file beside your program and add:
-//   import "drive-math.astc"
+package "drive-math@1.0.0"
+// Sums for a robot on two driven wheels.
 // Metres, seconds and degrees. A turn to the left is more than 0.
 // It isn't a safety system. Emergency stops and fences stay in charge.
 

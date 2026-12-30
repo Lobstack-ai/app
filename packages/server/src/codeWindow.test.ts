@@ -360,6 +360,20 @@ describe('Astac', () => {
     expect(t.tests).toMatchObject([{ ok: true }]);
   });
 
+  it('uses the packages in the project, and an agent installed from it takes them along', async () => {
+    const text = 'import "rates@1.0.0"\nimport "money@1.1.0" only percent\nagent Fees {\n  uses notify\n  fn main() { notify.tell("{percent($200, rate())}") }\n}\ntest "t" { Fees.run()\n expect trial.did("notify.tell \\"$14.00") }\n';
+    expect((await rpc('code.astacCheck', { text })).problems[0]!.msg).toContain('"rates@1.0.0" isn\'t here');
+    mkdirSync(at('packages'));
+    writeFileSync(at('packages/rates@1.0.0.astc'), 'package "rates@1.0.0"\n// Ours.\n\nfn rate() -> Int { 7 }\n');
+    expect(await call('code.astacCheck', { text })).toMatchObject({ ok: true });
+    expect((await call('code.astacTest', { text })).tests).toMatchObject([{ ok: true }]);
+    expect(await call('code.astacTry', { text, answers: '' })).toMatchObject({ ok: true, stopped: null });
+    expect((await call('code.astacInstall', { text, go: true })).bot).toMatchObject({ name: 'Fees' });
+    /* A problem inside one isn't on a line of the file that is open. */
+    writeFileSync(at('packages/rates@1.0.0.astc'), 'package "rates@1.0.0"\n\n\nfn rate() -> Int { "7" }\n');
+    expect((await call('code.astacCheck', { text })).problems).toMatchObject([{ line: 0, msg: expect.stringMatching(/^In rates@1\.0\.0, line 4: /) }]);
+  });
+
   it('installs what was shown, as an agent, and only with go', async () => {
     const look = await rpc('code.astacInstall', { text: LEDGER });
     expect(look).toMatchObject({ bot: null, install: { fresh: true, agent: { name: 'Ledger', limit: '$500.00' } } });

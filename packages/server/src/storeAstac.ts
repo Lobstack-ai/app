@@ -9,6 +9,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { astac } from '@harness/runtime';
 import { ASTAC_PACKAGES } from './astacPackages.js';
 
 /** The books that come with one go in its own folder, and nowhere else. */
@@ -34,8 +35,13 @@ export function packageOf(id: string): AstacPackage {
   if (!found) throw new PackageRefused('There’s no package by that name.');
   return found;
 }
-/** What goes in a project: one file beside its programs, or a folder of them. */
-export const filesOf = (id: string, pack: AstacPackage): Array<{ file: string; text: string }> => (pack.program ? [{ file: `${id}.astc`, text: pack.program }] : Object.entries(pack.files).map(([file, text]) => ({ file, text })));
+/** What goes in a project: a package where programs look for it, or a folder of programs. */
+export const filesOf = (id: string, pack: AstacPackage): Array<{ file: string; text: string }> => (pack.program ? [{ file: `packages/${id}@${pack.version}.astc`, text: pack.program }] : Object.entries(pack.files).map(([file, text]) => ({ file, text })));
+
+/** The shared parts that come with LobstackOS, where the language looks for them. */
+export const SHELF: ReadonlyArray<astac.StateFile> = Object.entries(ASTAC_PACKAGES)
+  .filter(([, p]) => p.program.startsWith('package "'))
+  .map(([id, p]) => [`${astac.PACKAGES}${id}@${p.version}.astc`, p.program]);
 
 const bad = (s: Setting, why: string): never => {
   throw new PackageRefused(`${String(s.ask ?? s.id).replace(/[?.]$/, '')}: ${why}`);

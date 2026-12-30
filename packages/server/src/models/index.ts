@@ -48,6 +48,8 @@ export interface ModelsDeps {
   hereOnly: () => boolean;
   /** A model that is downloading to this computer now. */
   coming?: () => Promise<{ name: string; percent: number } | null>;
+  /** This is a cloud computer: the browser is somewhere else, and this is where an answer can reach it. */
+  away?: { callback: string } | null;
   emit: { changed: () => void; step: (p: PlanProgress) => void };
 }
 
@@ -115,7 +117,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
 
   const launch = async (runtime: string) => (await d.catalog.launches()).find((a) => a.id === outsideAgentId(runtime)) ?? null;
   const programs = new Map<PlanId, PlanProgram>();
-  const programOf = (runtime: string): ProgramOptions => ({ launch: () => launch(runtime), env: d.agentEnv, workDir: join(config.sessionDir, 'acp'), clientName, clientVersion: d.version });
+  const programOf = (runtime: string): ProgramOptions => ({ launch: () => launch(runtime), env: d.agentEnv, workDir: join(config.sessionDir, 'acp'), clientName, clientVersion: d.version, away: Boolean(d.away) });
   programs.set('claude', new ClaudeProgram(programOf('acp:claude-code')));
   programs.set('openai', new CodexProgram(programOf('acp:codex')));
   programs.set('mistralai', new AcpProgram(programOf('acp:mistral-vibe'), ['mistral.ai']));
@@ -131,6 +133,7 @@ export function createModels(d: ModelsDeps): { service: ModelsService; pool: Eng
     pool,
     base: d.base,
     hereOnly: d.hereOnly,
+    away: d.away ?? null,
     gatewayOn: async () => Boolean((await gateway()).apiKey),
     program: (plan) => programs.get(plan) ?? null,
     launch,

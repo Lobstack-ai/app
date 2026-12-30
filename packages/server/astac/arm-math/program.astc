@@ -1,5 +1,5 @@
-// Arm Math: sums for a robot arm. Put this file beside your program and add:
-//   import "arm-math.astc"
+package "arm-math@1.0.0"
+// Sums for a robot arm.
 // Angles are in degrees. Lengths can be any unit, as long as it's the same one everywhere.
 // It isn't a safety system. Emergency stops and fences stay in charge.
 

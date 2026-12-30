@@ -5,7 +5,7 @@
   "name": "Arm Math",
   "sub": "Astac",
   "line": "Joint limits, reach and gentle moves for a robot arm",
-  "about": "Find the joint angles that put the hand on a point, or the reason it can’t get there. Check joint limits, turn degrees into radians, and work out the poses between two others. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "about": "Find the joint angles that put the hand on a point, or the reason it can’t get there. Check joint limits, turn degrees into radians, and work out the poses between two others. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"arm-math@1.0.0\".",
   "needs": [],
   "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
   "settings": [],
@@ -90,7 +90,7 @@
   "name": "Battery",
   "sub": "Astac",
   "line": "Hours left, when to charge, and whether a job fits",
-  "about": "Work out how long a robot can go on, when to send it to its charger, and whether a job fits with a reserve left over. Includes a rough guess of how worn a battery is from its cycles. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "about": "Work out how long a robot can go on, when to send it to its charger, and whether a job fits with a reserve left over. Includes a rough guess of how worn a battery is from its cycles. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"battery@1.0.0\".",
   "needs": [],
   "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
   "settings": [],
@@ -283,16 +283,16 @@
  },
  {
   "id": "cookbook",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Astac Cookbook",
   "sub": "Astac",
-  "line": "Fourteen whole agents to copy and change",
-  "about": "Fourteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
+  "line": "Fifteen whole agents to copy and change",
+  "about": "Fifteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
   "needs": [],
   "doesnt": "Nothing in it runs until you run it",
   "settings": [],
   "library": true,
-  "tests": 22,
+  "tests": 23,
   "inside": [
    [
     "01-tell-me.astc",
@@ -349,6 +349,10 @@
    [
     "14-gets-better.astc",
     "An agent that proposes a better version of itself"
+   ],
+   [
+    "15-shared-parts.astc",
+    "An agent made with packages, so the hard parts are already written"
    ]
   ],
   "can": [],
@@ -359,11 +363,11 @@
  },
  {
   "id": "dates",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Dates",
   "sub": "Astac",
   "line": "Add days, count between them, and skip weekends",
-  "about": "Work with days as people write them, like 2026-12-28. Add days, count the days between two, find the weekday, and get the next day people work. Leap years are handled.",
+  "about": "Work with days as people write them, like 2026-12-28. Add days, count the days between two, find the weekday, and get the next day people work. Leap years are handled. In any program here, write import \"dates@1.1.0\".",
   "needs": [],
   "doesnt": "It can’t touch anything. It only works on what you hand it",
   "settings": [],
@@ -380,7 +384,7 @@
    ],
    [
     "add_days",
-    "The day some days later, or earlier with a minus"
+    "The day some days later, or earlier with a minus. Give it a real day: see day_number"
    ],
    [
     "days_between",
@@ -396,7 +400,7 @@
    ],
    [
     "next_workday",
-    "The next day people work, counting this one"
+    "The next day people work, counting this one. It knows weekends, not holidays"
    ],
    [
     "days_in",
@@ -419,7 +423,7 @@
   "name": "Drive Math",
   "sub": "Astac",
   "line": "Wheel speeds, stopping distance and travel time",
-  "about": "For a robot on two driven wheels. Turn a speed and a turn into wheel speeds, see how much room it needs to stop, how long a trip takes, and change speed a little at a time. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "about": "For a robot on two driven wheels. Turn a speed and a turn into wheel speeds, see how much room it needs to stop, how long a trip takes, and change speed a little at a time. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"drive-math@1.0.0\".",
   "needs": [],
   "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
   "settings": [],
@@ -617,11 +621,11 @@
  },
  {
   "id": "money",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Exact Money",
   "sub": "Astac",
   "line": "Split an amount so it adds up to the cent",
-  "about": "Take a percent of an amount, or split one between people so that the parts add up to the whole. The odd cents go to the first ones.",
+  "about": "Take a percent of an amount, or split one between people so that the parts add up to the whole. The odd cents go to the first ones. In any program here, write import \"money@1.1.0\".",
   "needs": [],
   "doesnt": "It can’t touch anything. It only works on what you hand it",
   "settings": [],
@@ -692,11 +696,11 @@
  },
  {
   "id": "private",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Private Details",
   "sub": "Astac",
   "line": "Cover emails and card numbers before you log them",
-  "about": "Covers the name in an email address and long runs of digits, such as card and account numbers, and keeps the last four. For notes, logs and anything somebody else will read.",
+  "about": "Covers the name in an email address and long runs of digits, such as card and account numbers, and keeps the last four. For notes, logs and anything somebody else will read. In any program here, write import \"private@1.1.0\".",
   "needs": [],
   "doesnt": "It can’t touch anything. It only works on what you hand it",
   "settings": [],
@@ -706,6 +710,10 @@
    [
     "cover_email",
     "Covers the part of an email address before the @, for logs: a***@a.com"
+   ],
+   [
+    "cover_emails",
+    "Covers every email address in a text, and leaves the rest as it is"
    ],
    [
     "cover_numbers",
@@ -862,7 +870,7 @@
   "name": "Safe Zone",
   "sub": "Astac",
   "line": "Does a point or a path touch a zone to keep out of?",
-  "about": "Check a point or a straight path against boxes and circles, with a margin around them. Work out how much to slow down as a person gets closer. When a number is missing or wrong, it counts as inside. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "about": "Check a point or a straight path against boxes and circles, with a margin around them. Work out how much to slow down as a person gets closer. When a number is missing or wrong, it counts as inside. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"safe-zone@1.0.0\".",
   "needs": [],
   "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
   "settings": [],
@@ -911,7 +919,7 @@
   "name": "Sensor Check",
   "sub": "Astac",
   "line": "Tells you when a reading can’t be trusted",
-  "about": "Find readings that stand out, are too old, are stuck or slowly drift. Smooth them with a moving average, and let three sensors vote. When they don’t agree, it says so and picks nothing. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "about": "Find readings that stand out, are too old, are stuck or slowly drift. Smooth them with a moving average, and let three sensors vote. When they don’t agree, it says so and picks nothing. It isn’t a safety system: emergency stops and fences stay in charge. In any program here, write import \"sensor-check@1.0.0\".",
   "needs": [],
   "doesnt": "It isn’t a safety system. Emergency stops and fences stay in charge",
   "settings": [],
@@ -981,7 +989,7 @@
   "extras": true,
   "tests": 4,
   "inside": [],
-  "recipes": 14,
+  "recipes": 15,
   "chapters": 10,
   "can": [
    "ask an AI model, up to 20 times per run",
@@ -997,11 +1005,11 @@
  },
  {
   "id": "tables",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Tables",
   "sub": "Astac",
   "line": "Read and write spreadsheet files without breaking them",
-  "about": "Read a CSV by its headings, with commas and quotes inside a cell left alone. Write one back with every value made safe, so nothing in it can run as a formula.",
+  "about": "Read a CSV by its headings, with commas and quotes inside a cell left alone. Write one back with every value made safe, so nothing in it can run as a formula. In any program here, write import \"tables@1.1.0\".",
   "needs": [],
   "doesnt": "It can’t touch anything. It only works on what you hand it",
   "settings": [],
@@ -1014,11 +1022,11 @@
    ],
    [
     "table",
-    "Each line under the headings, looked up by heading: row.get(\"Email\")"
+    "Each line under the headings, looked up by heading: row.get(\"Email\"). Spaces around a value and empty lines are left out"
    ],
    [
     "cell",
-    "A value made safe to put in a CSV file. One that starts a spreadsheet formula gets a mark in front, so it can't run"
+    "A value made safe to put in a CSV file: quoted when it has a comma, a quote or a new line in it. One that starts a spreadsheet formula gets a ' in front, so it can't run"
    ]
   ],
   "can": [],
@@ -1029,11 +1037,11 @@
  },
  {
   "id": "tidy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Tidy Text",
   "sub": "Astac",
   "line": "File names, short lines and clear questions",
-  "about": "Turn a name into one fit for a file, cut a long line at a word, count things in plain words, and ask for a yes the same clear way every time.",
+  "about": "Turn a name into one fit for a file, cut a long line at a word, count things in plain words, and ask for a yes the same clear way every time. In any program here, write import \"tidy@1.1.0\".",
   "needs": [],
   "doesnt": "It can’t touch anything. It only works on what you hand it",
   "settings": [],

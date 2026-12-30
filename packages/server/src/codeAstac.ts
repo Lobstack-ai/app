@@ -7,11 +7,14 @@
  * approve. An installed agent runs for real, and asks as every agent does.
  */
 
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ErrorCodes, ProtocolError, type AstacAgentWords, type AstacChecked, type AstacInstall, type AstacTested, type AstacTried, type Bot, type CodePlace } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { ChangesDeps } from './changes.js';
 import { filesIn, placeOf, readIn } from './codeService.js';
 import { personTimeZone } from './routines.js';
+import { SHELF } from './storeAstac.js';
 
 const PROGRAM_MAX = 400_000;
 const FILES = 400;
@@ -30,14 +33,32 @@ const words = (a: Partial<AstacAgentWords> & { name: string }): AstacAgentWords 
 });
 const checked = (r: astac.Looked): AstacChecked => ({
   ok: r.ok,
-  problems: (r.problems ?? []).map((p) => ({ line: p.line ?? 0, col: p.col ?? 0, end: p.end ?? 0, msg: p.msg, help: p.help ?? null })),
+  /* A line of something it imports by name isn't a line of the file that is open. */
+  problems: (r.problems ?? []).map((p) => (astac.byName(p.file) ? { line: 0, col: 0, end: 0, msg: astac.problemText([{ ...p, help: null }]), help: p.help ?? null } : { line: p.line ?? 0, col: p.col ?? 0, end: p.end ?? 0, msg: p.msg, help: p.help ?? null })),
   agents: (r.agents ?? []).map(words),
 });
 
-export const checkAstac = (p: { text: string }): AstacChecked => checked(astac.look('check', program(p.text)));
+const PACKAGE = /^[a-z][a-z0-9-]*@\d+\.\d+\.\d+\.astc$/;
+type Where = Partial<CodePlace>;
 
-export function testAstac(p: { text: string }): AstacTested {
-  const r = astac.look('test', program(p.text));
+/** The packages in the person's project, where programs import them from: packages/dates@1.1.0.astc. */
+export async function projectPackages(deps: ChangesDeps, p: Where): Promise<astac.StateFile[]> {
+  if (p.repoId === undefined) return [];
+  const at = { ...p, repoId: p.repoId };
+  const names = await readdir(join(placeOf(deps, at).root, 'packages')).catch(() => [] as string[]);
+  const all = names.filter((n) => PACKAGE.test(n)).sort().slice(0, 50).map(async (n): Promise<astac.StateFile[]> => {
+    const f = await readIn(deps, { ...at, path: `packages/${n}` }).catch(() => null);
+    return f?.text && f.size <= FILE_MAX && !/[\u0001\u0002]/.test(f.text) ? [[`${astac.PACKAGES}${n}`, f.text]] : [];
+  });
+  return (await Promise.all(all)).flat();
+}
+/** What comes with LobstackOS first: under one name and version there is one package. */
+const here = async (deps: ChangesDeps, p: Where): Promise<astac.StateFile[]> => [...SHELF, ...(await projectPackages(deps, p))];
+
+export const checkAstac = async (deps: ChangesDeps, p: Where & { text: string }): Promise<AstacChecked> => checked(astac.look('check', program(p.text), { files: await here(deps, p) }));
+
+export async function testAstac(deps: ChangesDeps, p: Where & { text: string }): Promise<AstacTested> {
+  const r = astac.look('test', program(p.text), { files: await here(deps, p) });
   return { checked: checked(r), tests: (r.tests ?? []).map((t) => ({ name: t.name, ok: t.ok, problem: typeof t.problem === 'string' ? t.problem : (t.problem?.msg ?? null) })) };
 }
 
@@ -48,10 +69,10 @@ export async function tryAstac(deps: ChangesDeps, p: CodePlace & { text: string;
   const text = program(p.text);
   const answers = String(p.answers ?? '').replace(/[^yn]/g, '').slice(0, 200);
   placeOf(deps, p);
-  const files: Array<[string, string]> = [];
+  const files = await here(deps, p);
   let size = 0;
   for (const path of (await filesIn(deps, p)).files) {
-    if (files.length >= FILES || size > ALL_MAX) break;
+    if (files.length >= FILES + SHELF.length || size > ALL_MAX) break;
     const f = await readIn(deps, { ...p, path }).catch(() => null);
     if (!f?.text || f.size > FILE_MAX || /[\u0001\u0002]/.test(f.text)) continue;
     files.push([path, f.text]);

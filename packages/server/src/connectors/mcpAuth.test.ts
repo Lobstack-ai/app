@@ -866,6 +866,22 @@ describe('the https hand-back, misconfigured', () => {
     expect(() => new McpSignIn({ redirectUri: loopback, httpsRedirectUri: HAND_BACK })).not.toThrow();
   });
 
+  it('on a cloud computer the browser comes back to its own https address, whatever the server asked for', async () => {
+    const CALENDLY = 'https://mcp.calendly.com';
+    const fake = await startFake(CALENDLY);
+    const own = `https://quiet-otter-1.lobstack.cloud${MCP_CALLBACK_PATH}`;
+    const mcp = new McpSignIn({ redirectUri: own, httpsRedirectUri: HAND_BACK, fetch: rewriting(fake, CALENDLY) });
+    try {
+      for (const httpsRedirect of [true, false]) {
+        const { url } = await mcp.start({ serverUrl: `${CALENDLY}/mcp`, label: 'Calendly', httpsRedirect }, () => undefined);
+        expect(new URL(url).searchParams.get('redirect_uri')).toBe(own);
+      }
+    } finally {
+      mcp.stopAll();
+      fake.server.close();
+    }
+  });
+
   it('refuses to start when the daemon’s own port is one the page will not forward to', async () => {
     const mcp = new McpSignIn({ redirectUri: 'http://127.0.0.1:80/oauth/mcp/callback', httpsRedirectUri: HAND_BACK });
     await expect(

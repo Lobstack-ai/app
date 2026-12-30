@@ -79,7 +79,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
-import type { PastRunsView } from './astacAgent.js';
+import type { AstacRuleDraft, AstacRulesView, PastRunsView } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -227,15 +227,17 @@ import type {
  * 26: a computer in Lobstack Cloud, seen and made from the app (`cloud.get`,
  * `cloud.create`).
  *
- * 27: a team's jobs (`channel.update` plays, `relay.start` channelId, play and
- * capUsd), and alarms an agent or the person sets (`alarm.*`, `agent.told`),
- * and the voice that reads things out (`speech.*`).
+ * 27: rules for a workspace's Astac agents (`astacRules.*`).
+ *
+ * 28: a team's jobs (`channel.update` plays, `relay.start` channelId, play and
+ * capUsd), alarms an agent or the person sets (`alarm.*`, `agent.told`), and
+ * the voice that reads things out (`speech.*`).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1567,6 +1569,15 @@ export interface MethodParams {
   'store.astac': { id: string; settings?: Record<string, string>; go?: boolean };
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
+  /** The rules that hold this workspace's Astac agents (server/src/rpcAstacRules.ts). Owner only, all of these. */
+  'astacRules.get': Record<string, never>;
+  /** Write one from a sentence, with a model. Nothing is turned on. `instead`: the rule it would replace. */
+  'astacRules.write': { say: string; instead?: string };
+  /** Read one somebody wrote as code. */
+  'astacRules.look': { code: string; instead?: string };
+  'astacRules.set': { code: string; instead?: string };
+  /** `null` takes all of them away, which works even when they can't be read. */
+  'astacRules.remove': { name: string | null };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -1778,12 +1789,13 @@ export interface MethodParams {
   'code.settle': CodePlace & { threadId: string; path: string; id: string; yes: boolean };
 
   /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
-  'code.astacCheck': { text: string };
+  /** With where the file is, a program can import the packages in that project too. */
+  'code.astacCheck': Partial<CodePlace> & { text: string };
   /** `answers`: y or n for each thing it asks, in order. */
   'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string>; /** Also every line it went through, for Debug. */ trace?: boolean };
-  'code.astacTest': { text: string };
+  'code.astacTest': Partial<CodePlace> & { text: string };
   /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
-  'code.astacInstall': { text: string; go?: boolean };
+  'code.astacInstall': Partial<CodePlace> & { text: string; go?: boolean };
 
   /* Running and debugging the project's own programs (server/src/codeRun.ts). Owner only: they run as the person, as in their terminal. */
   'code.ways': CodePlace & { path?: string };
@@ -2081,6 +2093,8 @@ export interface MethodParams {
   /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
   'plan.start': { plan: PlanId };
   'plan.cancel': { plan: PlanId };
+  /** The code or the address the company's page ended on, when `plan.step` asks for one (`paste`). */
+  'plan.paste': { plan: PlanId; text: string };
   /** The person allowed it: keep it, and give it to these agents. */
   'plan.finish': { plan: PlanId; agents: Id[]; capUsd?: number; keepPrivate?: boolean };
   /** A key from the company instead of a login. Checked before it is kept. */
@@ -2692,6 +2706,11 @@ export interface MethodResults {
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
   'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'astacRules.get': AstacRulesView;
+  'astacRules.write': AstacRuleDraft;
+  'astacRules.look': AstacRuleDraft;
+  'astacRules.set': AstacRulesView;
+  'astacRules.remove': AstacRulesView;
   'store.services': { services: PaidService[] };
   'store.astac': PackageLook;
   'skill.updates': { updates: SkillUpdate[] };
@@ -2902,6 +2921,7 @@ export interface MethodResults {
   'models.sellerKey': ModelsView;
   'plan.start': PlanProgress;
   'plan.cancel': { ok: true };
+  'plan.paste': { ok: true };
   'plan.finish': ModelsView;
   'plan.key': ModelsView;
   'plan.logout': ModelsView;

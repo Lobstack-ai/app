@@ -37,6 +37,7 @@ import { AgentProcess, agentEnv, agentSignInMethod, needsSignIn, useSavedLogin, 
 import { commandFor } from './acpAgents.js';
 import { isoOf, modelChoicesOf, type OfferedModel } from './acpPlans.js';
 import { catchPage, isPageOf } from './loginPage.js';
+import { comesBackHere, deliverTo, type Paste } from './awayLogin.js';
 import { inRoom } from './room.js';
 
 export interface ProgramFacts extends PlanFacts {
@@ -48,6 +49,8 @@ export interface ProgramFacts extends PlanFacts {
 export interface LoginStep {
   url: string | null;
   code: string | null;
+  /** The page gives them something to bring back. Only when their browser is on another computer. */
+  paste?: Paste;
 }
 
 export interface PlanProgram {
@@ -77,7 +80,7 @@ interface Ran {
 }
 
 /** Run the program once and read what it prints. */
-function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string, string>, opts: { ms: number; signal?: AbortSignal; onOut?: (all: string) => void }): Promise<Ran> {
+function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string, string>, opts: { ms: number; signal?: AbortSignal; onOut?: (all: string) => void; /** Given a way to type to it, once it runs. */ onIn?: (type: (line: string) => void) => void }): Promise<Ran> {
   const command = launch.program ?? launch.command;
   return new Promise((resolve, reject) => {
     const cmd = commandFor(command, [...(launch.programArgs ?? []), ...args]);
@@ -114,6 +117,7 @@ function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string
     child.stdout.on('data', add);
     child.stderr.on('data', add);
     child.stdin.on('error', () => undefined);
+    opts.onIn?.((line) => void child.stdin.write(`${line}\n`));
     const done = (): void => {
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
@@ -132,7 +136,7 @@ function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string
 
 /** The last line of what a program said, for a person. Never a web address: those carry one-time secrets. */
 function lastWords(out: string): string {
-  const lines = out.split('\n').map((l) => l.trim()).filter((l) => l && !/https?:\/\//.test(l) && !/^paste code/i.test(l));
+  const lines = out.split('\n').map((l) => l.trim()).map((l) => l.replace(/^paste code[^>]*>?\s*/i, '')).filter((l) => l && !/https?:\/\//.test(l));
   return (lines[lines.length - 1] ?? '').slice(0, 200);
 }
 
@@ -148,6 +152,8 @@ export interface ProgramOptions {
   launch: () => Promise<AcpAgentLaunch | null>;
   env: NodeJS.ProcessEnv;
   workDir?: string;
+  /** The person's browser is on another computer: this one is in the cloud. */
+  away?: boolean;
   /** How long a program has to open its page. */
   pageMs?: number;
   clientName?: string;
@@ -174,7 +180,8 @@ abstract class Program implements PlanProgram {
         const done = login(c.env, first.signal);
         done.catch(() => undefined);
         const url = await Promise.race([c.page(this.opts.pageMs ?? PAGE_MS, first.signal), done.then(() => null)]);
-        if (url && isPageOf(url, hosts)) onStep({ url, code: null });
+        const back = url && this.opts.away ? comesBackHere(url) : null;
+        if (url && isPageOf(url, hosts)) onStep({ url, code: null, ...(back ? { paste: deliverTo(back) } : {}) });
         else if (!signal.aborted) stop();
         await done;
         if (signal.aborted || !first.signal.aborted) return;
@@ -274,13 +281,45 @@ export class ClaudeProgram extends Program {
   }
 
   async login(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
+    if (this.opts.away) return this.loginAway(onStep, signal);
     const { launch, env } = await this.here();
-    /* The page it opens comes back to it by itself. The address it prints is for pasting a code, which we never ask for. */
+    /* The page it opens comes back to it by itself. The address it prints is for pasting a code, which is for a browser on another computer. */
     await this.shown(['claude.ai', 'claude.com', 'anthropic.com'], onStep, signal, async (extra, stop) => {
       const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], { ...withScreen(env, this.opts.env), ...extra }, { ms: LOGIN_MS, signal: stop });
       if (stop.aborted) return;
       if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
     });
+  }
+
+  /** Its own way for a browser somewhere else: the address it prints ends on a page with a code, and the code is pasted here. */
+  private async loginAway(onStep: (step: LoginStep) => void, signal: AbortSignal): Promise<void> {
+    const { launch, env } = await this.here();
+    onStep({ url: null, code: null });
+    /* The page it opens by itself comes back to this computer, so that one goes nowhere. */
+    const c = catchPage(this.opts.env, this.opts.workDir);
+    let type: (line: string) => void = () => undefined;
+    let told = false;
+    try {
+      const r = await run(launch, ['--cli', 'auth', 'login', '--claudeai'], { ...env, ...(c?.env ?? {}) }, {
+        ms: LOGIN_MS,
+        signal,
+        onIn: (t) => void (type = t),
+        onOut: (all) => {
+          const url = /https:\/\/[^\s"']+\/oauth\/authorize\?[^\s"']+(?=\s)/.exec(all)?.[0];
+          if (told || !url || !isPageOf(url, ['claude.ai', 'claude.com', 'anthropic.com'])) return;
+          told = true;
+          onStep({ url, code: null, paste: { what: 'code', send: async (text) => {
+            const code = text.trim();
+            if (!/^[\w\-.~#=+/]{8,2000}$/.test(code)) throw new Error('That doesn’t look like the code. Copy it again, all of it.');
+            type(code);
+          } } });
+        },
+      });
+      if (signal.aborted) return;
+      if (r.code !== 0) throw new Error(lastWords(r.out) || 'The login didn’t finish.');
+    } finally {
+      c?.end();
+    }
   }
 
   async logout(): Promise<void> {
@@ -415,10 +454,13 @@ export class CodexProgram extends Program {
         if (method === 'account/login/completed') finish(params['success'] === true ? null : new Error(str(params['error']) ?? 'The login didn’t finish.'));
         if (method === 'closed') finish(new Error('Codex stopped before the login finished.'));
       });
-      const started = await s.request('account/login/start', { type: 'chatgpt' });
-      const url = str(started['authUrl']);
-      if (!url || !url.startsWith('https://auth.openai.com/')) throw new Error('Codex gave no page to log in on.');
-      onStep({ url: String(started['authUrl']), code: null });
+      /* Its page comes back to this computer. With the browser on another one, it is a page and a code to type there. */
+      const started = await s.request('account/login/start', { type: this.opts.away ? 'chatgptDeviceCode' : 'chatgpt' });
+      const url = str(started[this.opts.away ? 'verificationUrl' : 'authUrl']);
+      const code = this.opts.away ? str(started['userCode']) : null;
+      if (!url || !url.startsWith('https://auth.openai.com/') || (this.opts.away && !code)) throw new Error('Codex gave no page to log in on.');
+      /* The address whole: `str` cuts a long one short. */
+      onStep({ url: String(started[this.opts.away ? 'verificationUrl' : 'authUrl']), code });
       const cancel = (): void => {
         void s.request('account/login/cancel', { loginId: started['loginId'] }).catch(() => undefined).then(() => finish(null));
       };

@@ -4655,6 +4655,7 @@ export class FixtureTransport implements Transport {
         case 'models.sellerKey':
         case 'plan.start':
         case 'plan.cancel':
+        case 'plan.paste':
         case 'plan.finish':
         case 'plan.key':
         case 'plan.logout':
@@ -4684,6 +4685,11 @@ export class FixtureTransport implements Transport {
         case 'money.unapprove':
         case 'store.services':
         case 'astac.check':
+        case 'astacRules.get':
+        case 'astacRules.write':
+        case 'astacRules.look':
+        case 'astacRules.set':
+        case 'astacRules.remove':
         case 'local.detect':
         case 'local.pull':
         case 'local.pullStop':
@@ -5107,7 +5113,7 @@ export class FixtureTransport implements Transport {
         /* Accounts and devices: this Mac, an iPhone and a Windows PC. `?devices=offline` shows the offline state. */
         case 'account.get':
           return fixtureAccount();
-        /* Lobstack Cloud. `?cloud=soon` is a person it is not open to, `out` one who is logged out; `have`, `capped` and `broken` have one. */
+        /* Lobstack Cloud. `?cloud=soon` is a person it is not open to, `plan` one whose plan doesn't have it, `out` one who is logged out; `have`, `capped` and `broken` have one. */
         case 'cloud.get':
           return fixtureCloudView();
         case 'cloud.create': {
@@ -6774,8 +6780,8 @@ const fixtureCloud: { computer: CloudComputer | null } = {
 };
 function fixtureCloudView(): CloudView {
   const { computer } = fixtureCloud;
-  const status = !providerState.lobstack.key || fixtureCloudAsk === 'out' ? 'signed-out' : fixtureCloudAsk === 'soon' ? 'unavailable' : fixtureCloudAsk === 'offline' ? 'offline' : 'ready';
-  return { status, computer: status === 'ready' ? computer : null, offer: status === 'ready' && !computer ? { pricePerHour: 0.1, capUsd: 10 } : null, openUrl: 'https://www.lobstack.ai/cloud' };
+  const status = !providerState.lobstack.key || fixtureCloudAsk === 'out' ? 'signed-out' : fixtureCloudAsk === 'plan' ? 'plan' : fixtureCloudAsk === 'soon' ? 'unavailable' : fixtureCloudAsk === 'offline' ? 'offline' : 'ready';
+  return { status, computer: status === 'ready' ? computer : null, offer: status === 'ready' && !computer ? { pricePerHour: 0.1, capUsd: 10, includedHours: null } : null, openUrl: 'https://www.lobstack.ai/cloud' };
 }
 
 function fixtureAccount(): AccountView {

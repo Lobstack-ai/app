@@ -1,6 +1,6 @@
 {
   "id": "money",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Exact Money",
   "sub": "Astac",
   "line": "Split an amount so it adds up to the cent",

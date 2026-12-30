@@ -12,6 +12,7 @@ import { askAgainToast, permissionCell, standingSub, standingWhat } from '../../
 import { countsLine, groupPermissions, type PermGroup } from '../../../views/PermissionGroups.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick, Pop } from '../../parts.js';
+import { AstacRules } from './AstacRules.js';
 import { Ask, errorText, Lead, Quiet, Scard, Sh3, Shl, Srow, Trow, useGo } from './rows.js';
 
 /** Privacy and Security › What Agents Can Do: every yes that was given for good, every rule, and this computer. */
@@ -28,6 +29,7 @@ export function Permissions(): JSX.Element {
   return (
     <>
       <Lead>Paying someone new, deleting, sending as you and anything that can’t be undone always ask you first, whatever is allowed here</Lead>
+      <AstacRules />
       <Standing bots={bots} />
       <Rules bots={bots} open={open} />
       <Sh3>Each Agent</Sh3>

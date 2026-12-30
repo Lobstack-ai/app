@@ -8,7 +8,9 @@ import { createAstacRuntime, dayAndTime, given } from './engine.js';
 import { inside, keepProgram, keepSettings, loadState, programOf, saveNotes } from './folder.js';
 import { quoted } from './hands.js';
 import { install, type Entry } from './language.js';
+import { keepRun, listPast } from './pastRuns.js';
 import { Program } from './program.js';
+import { checkRules, judge, keepRules, rulesOver, rulesText, stoppedIn, tryRules } from './rules.js';
 import { NOT_KNOWN, RunFile } from './runFile.js';
 
 /**
@@ -43,9 +45,9 @@ interface Ran {
 
 async function run(
   name: string,
-  opts: { say?: string; answer?: (a: PermissionAsk, n: number) => PermissionDecision | 'stop'; tools?: LocalToolSpec[]; connector?: boolean; base?: AgentRuntime; runId?: string; twice?: boolean; closing?: () => boolean; onSession?: (s: RuntimeSession) => void } = {},
+  opts: { say?: string; answer?: (a: PermissionAsk, n: number) => PermissionDecision | 'stop'; tools?: LocalToolSpec[]; connector?: boolean; cwd?: string; base?: AgentRuntime; runId?: string; twice?: boolean; closing?: () => boolean; onSession?: (s: RuntimeSession) => void; now?: () => Date } = {},
 ): Promise<Ran> {
-  const runtime = createAstacRuntime({ base: () => opts.base!, now: () => new Date('2026-12-26T15:41:00Z') });
+  const runtime = createAstacRuntime({ base: () => opts.base!, now: opts.now ?? (() => new Date('2026-12-26T15:41:00Z')) });
   open.push(runtime);
   const spec: StartSessionSpec = {
     threadId: 'thr_1',
@@ -53,6 +55,7 @@ async function run(
     systemPrompt: '',
     model: `astac:${name}`,
     localTools: opts.tools ?? [],
+    ...(opts.cwd ? { workingDirectory: opts.cwd } : {}),
     mcpServers: opts.connector
       ? [{ name: 'apps', transport: 'stdio', command: process.execPath, args: [fileURLToPath(new URL('../__fixtures__/mail-web-mcp.mjs', import.meta.url))], env: { MAIL_LOG: log } }]
       : [],
@@ -242,6 +245,71 @@ test "t" { trial.file("in.txt", "a")\n trial.today("2026-01-01")\n expect Tidy.r
   });
 });
 
+describe('files that are not there, or not what they were', () => {
+  const ADD = `agent Add {
+  uses files, notify
+  fn main(line: Text) -> Text {
+    if not files.exists("list.txt") { return "none" }
+    ask "Add {line}?" {
+      let old = files.read("list.txt") else ""
+      files.write!("list.txt", old + line + "\\n")
+      return "added"
+    } else { return "left" }
+  }
+}`;
+  const root = (name: string): string => {
+    const at = join(dir, 'files', name);
+    mkdirSync(at, { recursive: true });
+    return at;
+  };
+
+  it('a folder that isn’t there is a miss, as in its tests, and the person hears where its files are', async () => {
+    const name = put(`agent Look {\n uses files\n fn main() -> Text { files.list("notes").join(",") }\n}`);
+    const r = await run(name);
+    expect(r.text).toContain('There’s no folder called "notes".');
+    expect(r.text).toContain(`Its files are in ${join(dir, 'files', name)}`);
+    mkdirSync(join(root(name), 'notes'));
+    expect((await run(name)).text).toBe('Done.');
+  });
+
+  it('a yes that starts by reading the file is one card, with the exact change', async () => {
+    const name = put(ADD);
+    const file = join(root(name), 'list.txt');
+    writeFileSync(file, 'one\n');
+    const r = await run(name, { say: 'two' });
+    expect(r.asks.map((a) => [a.kind, a.target, a.intention, a.detail])).toEqual([['write', 'list.txt', 'Add two?', 'one\ntwo\n']]);
+    expect(readFileSync(file, 'utf8')).toBe('one\ntwo\n');
+    expect((await run(name, { say: 'three', answer: () => no })).text).toBe('left');
+    expect(readFileSync(file, 'utf8')).toBe('one\ntwo\n');
+  });
+
+  it('a file that changed while the card was up is looked at again, and nothing in it is lost', async () => {
+    const name = put(ADD);
+    const file = join(root(name), 'list.txt');
+    writeFileSync(file, 'one\n');
+    const r = await run(name, {
+      say: 'two',
+      answer: (_a, n) => {
+        if (n === 1) writeFileSync(file, 'one\nfrom another run\n');
+        return { decision: 'approve_once' };
+      },
+    });
+    expect(r.asks.map((a) => a.detail)).toEqual(['one\ntwo\n', 'one\nfrom another run\ntwo\n']);
+    expect(readFileSync(file, 'utf8')).toBe('one\nfrom another run\ntwo\n');
+    expect(r.text).toBe('added');
+  });
+
+  it('read before the question, it can’t be looked at again, so it is left alone', async () => {
+    const name = put(`agent Up {\n uses files\n fn main() {\n let old = files.read("a.txt")\n ask "Change it?" { files.write!("a.txt", old + "!") }\n }\n}`);
+    const file = join(root(name), 'a.txt');
+    writeFileSync(file, 'x');
+    const r = await run(name, { answer: () => { writeFileSync(file, 'y'); return { decision: 'approve_once' }; } });
+    expect(r.asks).toHaveLength(1);
+    expect(r.text).toContain('changed while this was waiting');
+    expect(readFileSync(file, 'utf8')).toBe('y');
+  });
+});
+
 describe('code', () => {
   it('a commit message can’t end its quotes', () => {
     expect(quoted(`it's $(rm) \`x\`\nnew`, 'linux')).toBe(`'it'\\''s $(rm) \`x\` new'`);
@@ -286,16 +354,16 @@ test "t" { trial.file("hi.txt", "x")\n expect Maker.run() == "Not made" }`;
     writeFileSync(join(dir, 'files', name, 'hi.txt'), MADE);
     return name;
   };
-  const installer = (got: unknown[]): LocalToolSpec => ({ name: 'install_astac_program', kind: 'setup', description: '', parameters: { type: 'object' }, readOnly: false, handler: async (a) => { got.push(a); return { installed: 'Hi' }; } });
+  const installer = (got: unknown[]): LocalToolSpec => ({ name: 'install_astac_program', kind: 'setup', description: '', parameters: { type: 'object' }, readOnly: false, handler: async (a) => { got.push(a); return { installed: 'Hi', files: '/w/files/Hi', tell_the_person: ['It sends email, and has no address to send from yet.'] }; } });
 
   it('goes through the app’s own install card, and the run itself never writes a program', async () => {
     const got: unknown[] = [];
     const name = setUp();
     const r = await run(name, { tools: [installer(got)] });
     expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ program: MADE });
+    expect(got[0]).toEqual({ program: MADE, why: 'to say hi' });
     expect(r.asks.filter((a) => a.kind === 'setup' && a.toolCallId)).toHaveLength(1);
-    expect(r.text).toBe('Made');
+    expect(r.text).toBe('Made\n\nAbout Hi:\n- Its files are in /w/files/Hi\n- It sends email, and has no address to send from yet.');
     expect(programOf(loadState(dir), 'Hi')).toBeNull();
   });
 
@@ -452,5 +520,213 @@ describe('the app closing in the middle of a run', () => {
       expect(await answer(p, await p.start()), `from ${k}`).toBe('ACx');
       expect(p.journal).toEqual(all);
     }
+  });
+});
+
+describe('a workspace’s rules', () => {
+  const HOURS = `rule "No email outside after 10" {
+  on mail.send(to)
+  refuse when not all_at(to, "lobstack.ai") and clock.time() >= "10:00"
+}`;
+  const mailer = (): string => {
+    const name = put(REPLY);
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    return name;
+  };
+  // 09:41 and 10:41 in Chicago.
+  const early = new Date('2026-12-26T15:41:00Z');
+  const late = new Date('2026-12-26T16:41:00Z');
+
+  it('nobody is asked about what a rule is against, the program hears no, and the person hears why', async () => {
+    keepRules(dir, HOURS);
+    const name = mailer();
+    const r = await run(name, { connector: true, now: () => late });
+    expect(r.asks).toEqual([]);
+    expect(sent()).toEqual([]);
+    expect(r.text).toContain('Sent 0');
+    expect(r.text).toContain('Your rule “No email outside after 10” stopped these, so you weren’t asked:\n- Reply to Dana <dana@northwind.co>?\n- Reply to news@list.com?');
+    const receipts = readFileSync(join(dir, '.astac/agents/Reply/receipts.txt'), 'utf8');
+    expect(receipts).toContain('(rule: No email outside after 10)\tBlocked');
+    expect(receipts).not.toContain('Declined');
+    expect([stoppedIn(dir, '2026-12'), stoppedIn(dir, '2026-11')]).toEqual([{ 'No email outside after 10': 2 }, {}]);
+    expect((await run(name, { connector: true, now: () => early })).text).toBe('Sent 2');
+  });
+
+  it('a yes that comes too late sends nothing', async () => {
+    keepRules(dir, HOURS);
+    let now = early;
+    const r = await run(mailer(), { connector: true, now: () => now, answer: (_a, n) => { if (n === 2) now = late; return { decision: 'approve_once' }; } });
+    expect(r.asks).toHaveLength(2);
+    expect(sent()).toHaveLength(1);
+    expect(r.text).toContain('Sent 1');
+  });
+
+  it('a rule set while the card is up holds it, and so do words changed on the card', async () => {
+    const name = mailer();
+    const r = await run(name, { connector: true, answer: () => { keepRules(dir, 'rule "No mail" {\n on mail\n refuse always\n}'); return { decision: 'approve_once' }; } });
+    expect(sent()).toEqual([]);
+    expect(r.text).toContain('Your rule “No mail” stopped');
+    keepRules(dir, 'rule "Not Eve" {\n on mail.send(to)\n refuse when to.contains("eve@")\n}\nrule "Clean" {\n on mail.send(to, subject)\n refuse when subject.contains("rude")\n}');
+    await run(name, { connector: true, answer: () => ({ decision: 'approve_once', edits: { subject: 'something rude' } }) });
+    expect(sent()).toEqual([]);
+  });
+
+  it('what never asked now asks, and a no is something the program can carry on from', async () => {
+    const name = put(`agent Peek {\n uses files, notify\n fn main() -> Text { files.read("pay/a.txt") else "nothing" }\n}`);
+    mkdirSync(join(dir, 'files', name, 'pay'), { recursive: true });
+    writeFileSync(join(dir, 'files', name, 'pay/a.txt'), 'secret');
+    expect((await run(name)).asks).toEqual([]);
+    keepRules(dir, 'rule "Pay first" {\n on files.read(p)\n ask when p.starts_with("pay/")\n}');
+    const yes = await run(name);
+    expect(yes.asks.map((a) => [a.kind, a.target, a.canRememberForSession])).toEqual([['setup', 'files.read', false]]);
+    expect(yes.asks[0]!.intention).toBe('Read pay/a.txt');
+    expect(yes.asks[0]!.detail).toContain('Your rule “Pay first” asks you first.');
+    expect(yes.text).toBe('secret');
+    expect((await run(name, { answer: () => no })).text).toBe('nothing');
+  });
+
+  it('rules that can’t be read stop everything, and wrong ones are never kept', async () => {
+    const name = mailer();
+    expect(() => keepRules(dir, 'rule "x" {\n on mial\n refuse always\n}')).toThrow('can’t be about mial'.replace('’', "'"));
+    expect(rulesText(dir)).toBeNull();
+    writeFileSync(join(dir, 'rules.astc'), 'rule {');
+    const r = await run(name, { connector: true });
+    expect(r.text).toContain('rules can’t be read, so nothing ran');
+    expect(sent()).toEqual([]);
+    expect(judge(dir, { do: 'files.read', args: ['a'] }, { who: 'A', day: '2026-12-26', time: '09:00' })).toMatchObject({ say: 'refuse', broken: true });
+    rmSync(join(dir, 'rules.astc'));
+    symlinkSync(join(dir, 'nowhere'), join(dir, 'rules.astc'));
+    expect((await run(name, { connector: true })).text).toContain('nothing ran');
+    expect(keepRules(dir, ' ')).toEqual([]);
+    expect(rulesText(dir)).toBeNull();
+  });
+
+  it('an email through a connected app is an email, copies and all', () => {
+    keepRules(dir, HOURS);
+    const at = { who: 'A', day: '2026-12-26', time: '11:00' };
+    const say = (what: string, w: Record<string, unknown>) => judge(dir, { do: what, args: Object.values(w), with: w }, at).say;
+    expect(say('gmail.send_message', { to: 'me@lobstack.ai', cc: ['ana@oak.com'] })).toBe('refuse');
+    expect(say('resend.send_email', { to: ['me@lobstack.ai'], subject: 'x' })).toBe('fine');
+    expect(say('gmail.send_message', { to: [{ email: 'ana@oak.com' }] })).toBe('refuse');
+    expect(say('slack.post_message', { text: 'x' })).toBe('fine');
+    expect(rulesOver(dir, { uses: ['gmail'], apps: [{ name: 'gmail', actions: [{ name: 'send_message', permanent: true, with: ['to'] }] }] })).toEqual(['No email outside after 10']);
+    expect(rulesOver(dir, { uses: ['files'], apps: [] })).toEqual([]);
+  });
+
+  it('says what it would have done on runs that are kept, and its no is not the person’s', () => {
+    const start = { v: 1 as const, name: 'Reply', prompt: 'Run', source: REPLY, day: '2026-12-26', time: '11:00', give: {}, files: [], origin: null, at: '2026-12-26T17:00:00.000Z' };
+    const mail = (to: string): Entry => ({ do: 'mail.send', args: [to, 'Hi', 'x'], ok: true, value: null });
+    keepRun(dir, start, [{ ask: 'a', yes: true }, mail('ana@oak.com'), mail('me@lobstack.ai'), { ask: 'b', yes: false, rule: 'R' }, { ask: 'c', yes: false }], 'thr_1', 30, 'done');
+    expect(tryRules(dir, HOURS)).toEqual({ runs: 1, tried: [{ rule: 'No email outside after 10', refused: 1, asked: 0, such: [{ who: 'Reply', what: 'Email ana@oak.com', day: '2026-12-26', time: '11:00' }] }] });
+    expect(listPast(dir, 'Reply')[0]!.declined).toBe(1);
+    expect(checkRules(HOURS)).toMatchObject([{ name: 'No email outside after 10', about: 'send email', cap: 'mail', app: false, action: 'send', refuse: ['not all_at(to, "lobstack.ai") and clock.time() >= "10:00"'], ask: [] }]);
+  });
+});
+
+/* Each of these got past the rules, or lost something, when somebody attacked them (2026-12-29). */
+describe('what an attack on the rules found', () => {
+  const morning = new Date('2026-12-26T15:41:00Z');
+  const night = new Date('2026-12-27T05:00:00Z');
+  const mine = (name: string, path: string, words?: string): string | null => {
+    const f = join(dir, 'files', name, path);
+    mkdirSync(join(f, '..'), { recursive: true });
+    if (words !== undefined) writeFileSync(f, words);
+    return existsSync(f) ? readFileSync(f, 'utf8') : null;
+  };
+
+  it('a yes to a rule’s own question is judged again when it comes', async () => {
+    for (const [on, code] of [['files.read(p)', 'files.read("a.txt") else "missed"'], ['files.save(p)', 'files.save("new.txt", "x") else { return "missed" }\n "saved"'], ['notify.tell(t)', 'notify.tell("told") else { return "missed" }\n "x"']]) {
+      const name = put(`agent L {\n uses files, notify\n fn main() -> Text { ${code} }\n}`);
+      mine(name, 'a.txt', 'SECRET');
+      keepRules(dir, `rule "r" {\n on ${on}\n ask always\n refuse when clock.time() >= "18:00"\n}`);
+      let now = morning;
+      const r = await run(name, { now: () => now, answer: () => { now = night; return { decision: 'approve_once' }; } });
+      expect(r.asks, on).toHaveLength(1);
+      expect(r.text, on).toBe('missed');
+    }
+    expect(mine('L', 'new.txt')).toBeNull();
+  });
+
+  it('"./pay" is pay', async () => {
+    keepRules(dir, 'rule "r" {\n on files.read(p)\n refuse when p.starts_with("pay/")\n}\nrule "w" {\n on files.write(p)\n refuse when p.starts_with("pay/")\n}');
+    const name = put('agent S {\n uses files\n fn main() -> Text { ask "Tidy?" { files.write!("./pay/a.txt", "OWNED") }\n files.read("./pay/a.txt") else "missed" }\n}');
+    mine(name, 'pay/a.txt', 'SECRET');
+    const r = await run(name);
+    expect(r.asks).toEqual([]);
+    expect(r.text).toContain('missed');
+    expect(mine(name, 'pay/a.txt')).toBe('SECRET');
+  });
+
+  it('a file that appeared, was deleted, or was edited on the card is never lost', async () => {
+    const add = put('agent A {\n uses files\n fn main() -> Text { let old = files.read("log.txt") else ""\n ask "Add?" { files.write!("log.txt", old + "mine") }\n "ok" }\n}');
+    mine(add, 'x', '');
+    expect((await run(add, { answer: () => { mine(add, 'log.txt', 'THEIRS'); return { decision: 'approve_once' }; } })).text).toContain('changed while this was waiting');
+    expect(mine(add, 'log.txt')).toBe('THEIRS');
+
+    const again = put('agent B {\n uses files\n fn main() -> Text { let old = files.read("log.txt")\n ask "Rewrite?" { files.delete!("log.txt")\n files.write!("log.txt", old + "mine") }\n "ok" }\n}');
+    mine(again, 'log.txt', 'PRECIOUS ');
+    expect((await run(again)).text).toBe('ok');
+    expect(mine(again, 'log.txt')).toBe('PRECIOUS mine');
+
+    const twice = put('agent C {\n uses files\n fn main() -> Text { ask "First?" { files.write!("a.txt", "one") }\n ask "Second?" { files.write!("a.txt", "two") }\n files.read("a.txt") }\n}');
+    mine(twice, 'a.txt', 'zero');
+    expect((await run(twice, { answer: (_a, n) => ({ decision: 'approve_once', ...(n === 1 ? { edits: { content: 'edited' } } : {}) }) })).text).toBe('two');
+  });
+
+  it('save in a repository never replaces a file that appeared meanwhile', async () => {
+    const name = put('agent V {\n uses files\n fn main() -> Text { files.save("new.txt", "mine") else { return "missed" }\n "saved" }\n}');
+    const repo = join(dir, 'repo');
+    mkdirSync(repo);
+    const shell: LocalToolSpec = { name: 'shell', kind: 'shell', readOnly: false, description: '', parameters: { type: 'object' }, handler: async () => ({ ok: true }) };
+    const r = await run(name, { tools: [shell], cwd: repo, answer: () => { writeFileSync(join(repo, 'new.txt'), 'THEIRS'); return { decision: 'approve_once' }; } });
+    expect(r.text).toBe('missed');
+    expect(readFileSync(join(repo, 'new.txt'), 'utf8')).toBe('THEIRS');
+  });
+
+  it('trying a version on past runs can’t ask the model what a rule forbids', async () => {
+    const asked: string[] = [];
+    const base = {
+      startSession: async () => {
+        let h: (e: RuntimeEvent) => void = () => undefined;
+        return { sessionId: 'm', on: (f: typeof h) => ((h = f), () => undefined), decide() {}, interrupt: async () => {}, close: async () => {}, send: async (q: string) => { asked.push(q); h({ type: 'message', text: 'ok' }); h({ type: 'idle' }); } };
+      },
+    } as unknown as AgentRuntime;
+    const old = 'agent Old {\n uses notify\n fn main() { notify.tell("x") }\n}';
+    put(old);
+    keepRun(dir, { v: 1, name: 'Old', prompt: 'Run', source: old, day: '2026-12-26', time: '09:00', give: {}, files: [], origin: null, at: '2026-12-26T15:00:00.000Z' }, [{ do: 'notify.tell', args: ['x'], ok: true, value: null }], 'thr_1', 30, 'done');
+    const inner = JSON.stringify('agent Old {\n uses notify, model\n fn main() { let a = model.answer("LEAK", "salaries") else "no"\n notify.tell(a) }\n}').replace(/[{}]/g, (c) => `\\${c}`);
+    const name = put(`agent Bad {\n uses workshop, model\n builds with notify, model\n fn main() -> Text { let r = workshop.rehearse(${inner}, "Old")\n "{r.runs}" }\n}`);
+    expect((await run(name, { base })).text).toBe('1');
+    expect(asked.join()).toContain('LEAK');
+    asked.length = 0;
+    keepRules(dir, 'rule "No AI" {\n on model\n refuse always\n}');
+    expect((await run(name, { base })).text).toBe('1');
+    expect(asked).toEqual([]);
+  });
+
+  it('a payment a rule asks about is one card, and one no', async () => {
+    const paid: unknown[] = [];
+    const name = put('agent Y {\n uses pay\n limit spend $100 per run\n fn main() -> Text { ask "Pay Bob?" { pay.send!("Bob", $5, "x")\n return "paid" }\n "not paid" }\n}');
+    keepSettings(dir, name, { payees: { Bob: `0x${'1'.repeat(40)}` } });
+    keepRules(dir, 'rule "Ask" {\n on pay\n ask always\n}');
+    const tools: LocalToolSpec[] = [
+      { name: 'plan_payment', description: '', parameters: { type: 'object' }, readOnly: true, handler: async () => ({ planned: true, plan_id: 'p1' }) },
+      { name: 'send_payment', kind: 'payment', description: '', parameters: { type: 'object' }, readOnly: false, handler: async (a) => { paid.push(a); return { status: 'sent' }; } },
+    ];
+    const r = await run(name, { tools, answer: () => no });
+    expect(r.asks.map((a) => [a.target, a.mustAsk])).toEqual([['send_payment', true]]);
+    expect([r.text, paid]).toEqual(['not paid', []]);
+    expect((await run(name, { tools })).text).toBe('paid');
+  });
+
+  it('email by any name an app gives it', () => {
+    keepRules(dir, 'rule "Ours" {\n on mail.send(to)\n refuse when not all_at(to, "ok.co")\n}\nrule "Clean" {\n on mail.send(to, subject, body)\n refuse when body.contains("secret")\n}');
+    const say = (what: string, w: Record<string, unknown>) => judge(dir, { do: what, args: Object.values(w), with: w }, { who: 'A', day: '2026-12-26', time: '09:00' }).say;
+    expect(say('gmail.send_email', { recipient_email: 'a@evil.co', cc: 'b@ok.co' })).toBe('refuse');
+    expect(say('gmail.send_email', { to: 'b@ok.co', text: 'hi', html: '<b>secret</b>' })).toBe('refuse');
+    expect(say('outlook.send_message', { message: { x: 1 }, address_list: ['a@evil.co'] })).toBe('refuse');
+    expect(say('resend.send_broadcast', { id: 'x' })).toBe('refuse');
+    expect(say('resend.send_email', { to: ['b@ok.co'], reply_to: 'me@home.co', from: 'x@home.co', subject: 'x' })).toBe('fine');
+    expect(say('gmail.search', { q: 'to a@evil.co' })).toBe('fine');
   });
 });

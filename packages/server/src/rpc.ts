@@ -181,6 +181,7 @@ import { filesHandlers } from './rpcFiles.js';
 import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
+import { astacRulesHandlers } from './rpcAstacRules.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { setupHandlers } from './rpcSetup.js';
 import { mailHandlers } from './rpcMail.js';
@@ -807,6 +808,7 @@ export const handlers: HandlerMap = {
   ...moneyHandlers,
   /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
   ...reportHandlers,
+  ...astacRulesHandlers,
   ...setupHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
@@ -4138,6 +4140,8 @@ async function settleEngineSignIn(
  * still has them where they came from.
  */
 export async function moveIntoCloud(deps: RpcDeps, it: CloudWelcome): Promise<void> {
+  /* Before the login, whose first call is what lists this computer under Devices. */
+  thisDevice().inCloud(it.name);
   if (it.login) {
     const settings = readProviderSettings(deps.config.providerFile);
     const base = normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl || settings.lobstack.baseUrl);

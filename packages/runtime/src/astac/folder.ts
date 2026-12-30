@@ -3,6 +3,7 @@
  *
  *   <dir>/.astac/agents/<Name>/   v1.astc, v2.astc, current.txt, history.txt, receipts.txt
  *   <dir>/.astac/notes/…          what agents wrote down
+ *   <dir>/.astac/packages/         shared parts agents can import: dates@1.1.0.astc
  *   <dir>/files/<Name>/           the files an agent works on, when it has no repository
  *   <dir>/settings.json           addresses the person gave it (who it pays, what it sends mail from)
  *
@@ -13,7 +14,7 @@
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { AppPin } from './apps.js';
-import type { StateFile } from './language.js';
+import { PACKAGES, type StateFile } from './language.js';
 
 const PROGRAMS = '.astac/agents/';
 /** Notes past this are not loaded into a run, and the run says so. */
@@ -55,14 +56,17 @@ export function programOf(state: readonly StateFile[], name: string): string | n
 }
 
 /** Programs in `after` whose newest version isn't the one in `before`. */
-export function newPrograms(before: readonly StateFile[], after: readonly StateFile[]): Array<{ name: string; source: string }> {
+export function newPrograms(before: readonly StateFile[], after: readonly StateFile[]): Array<{ name: string; source: string; why: string }> {
   const was = new Map(before);
-  const out: Array<{ name: string; source: string }> = [];
+  const at = new Map(after);
+  const out: Array<{ name: string; source: string; why: string }> = [];
   for (const [path, text] of after) {
     const name = /^\.astac\/agents\/([^/]+)\/current\.txt$/.exec(path)?.[1];
     if (!name || was.get(path) === text) continue;
     const source = programOf(after, name);
-    if (source !== null) out.push({ name, source });
+    /* "v2\t2026-12-29\tSmith\t<why, in its author's words>" */
+    const why = at.get(`${PROGRAMS}${name}/history.txt`)?.trimEnd().split('\n').at(-1)?.split('\t').slice(3).join(' ') ?? '';
+    if (source !== null) out.push({ name, source, why });
   }
   return out;
 }
@@ -86,12 +90,12 @@ export function saveNotes(dir: string, before: readonly StateFile[], after: read
   for (const [path, text] of after) {
     kept.add(path);
     const old = was.get(path);
-    if (path.startsWith(PROGRAMS) || old === text) continue;
+    if (path.startsWith(PROGRAMS) || path.startsWith(PACKAGES) || old === text) continue;
     const file = join(dir, path);
     const now = existsSync(file) ? readFileSync(file, 'utf8') : '';
     put(file, old !== undefined && now !== old && text.startsWith(old) ? now + text.slice(old.length) : text);
   }
-  for (const [path] of before) if (!kept.has(path) && !path.startsWith(PROGRAMS)) rmSync(join(dir, path), { force: true });
+  for (const [path] of before) if (!kept.has(path) && !path.startsWith(PROGRAMS) && !path.startsWith(PACKAGES)) rmSync(join(dir, path), { force: true });
 }
 
 /** Keep an installed program. Its version counts only once all of it is there, so `current.txt` goes last. */
@@ -101,6 +105,14 @@ export function keepProgram(dir: string, files: readonly StateFile[]): void {
   for (const [path, text] of [...mine.filter(([p]) => !last(p)), ...mine.filter(([p]) => last(p))]) {
     const file = join(dir, path);
     if (!existsSync(file) || readFileSync(file, 'utf8') !== text) put(file, text);
+  }
+}
+
+/** Put packages where agents can import them. The ones that come with the app are always as it has them. */
+export function stock(dir: string, packages: readonly StateFile[]): void {
+  for (const [path, text] of packages) {
+    const file = join(dir, path);
+    if (path.startsWith(PACKAGES) && (!existsSync(file) || readFileSync(file, 'utf8') !== text)) put(file, text);
   }
 }
 

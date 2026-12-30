@@ -56,6 +56,15 @@ describe('installing', () => {
     expect(text).toContain('notify.tell("Good morning")');
   });
 
+  it('names the workspace’s rules over what it does, and makes its folder', async () => {
+    const files = TELL('', 'notify, files');
+    expect(await card({ program: files, why: 'x' })).not.toContain('Your rules');
+    astac.keepRules(dir, 'rule "No scripts" {\n on code\n refuse always\n}\nrule "Pay stays shut" {\n on files.read(p)\n refuse when p.starts_with("pay/")\n}');
+    expect(await card({ program: files, why: 'x' })).toContain('Your rules over what it does: “Pay stays shut”.');
+    const done = await install({ program: files, why: 'x' });
+    expect(existsSync(String(done.files))).toBe(true);
+  });
+
   it('always asks, even on Never ask, and never on a schedule', () => {
     const ask = { requestId: 'r', kind: 'setup', intention: '', target: 'Morning', detail: '', readOnly: false, canRememberForSession: true, server: null, args: null } as PermissionAsk;
     expect(tools.get('install_astac_program')!.kind).toBe('setup');
@@ -131,6 +140,54 @@ describe('installing', () => {
     expect(JSON.stringify(done.tell_the_person)).toMatch(/install it again to start it/);
     expect(JSON.stringify(done.tell_the_person)).toMatch(/Connect Resend/);
     expect(kit.store.routines.list().filter((x) => x.botId === morning().id)).toEqual([]);
+  });
+});
+
+describe('made with packages', () => {
+  const WEEK = `import "dates@1.1.0"
+agent Morning {
+  uses notify, clock
+  runs "every day at 9:00"
+  fn main() { notify.tell("Due {add_days(clock.today(), 7)}") }
+}
+test "says it" { Morning.run()\n expect trial.did("notify.tell \\"Due 2026-01-12") }`;
+  const tool = (name: string, args = {}) => tools.get(name)!.handler(args, undefined as never) as Promise<Record<string, unknown>>;
+
+  it('an agent can find out which there are, and what each one gives', async () => {
+    const { guide } = (await tool('astac_guide')) as { guide: string };
+    expect(guide).toContain('## Packages here');
+    expect(guide).toContain('`import "dates@1.1.0"`');
+    expect(guide).toMatch(/`fn split_even\(total: Money, people: Int\) -> List\[Money\]`/);
+    expect(await tool('check_astac_program', { program: WEEK })).toMatchObject({ ok: true, tests: 1 });
+    expect(String((await tool('check_astac_program', { program: WEEK.replace('1.1.0', '1.0.0') })).problems)).toContain('There is dates@1.1.0.');
+  });
+
+  it('it carries them: the card shows their code, and it runs with nothing else there', async () => {
+    const text = await card({ program: WEEK, why: 'x' });
+    expect(text).toContain('It\'s built with dates 1.1.0, which can\'t touch anything itself.');
+    expect(text).toContain('fn day_number(day: Text) -> Int');
+    await install({ program: WEEK, why: 'x' });
+    rmSync(join(dir, '.astac/packages'), { recursive: true });
+    const s = new Scheduler(kit.store, kit.orchestrator, kit.bus, { intervalMs: 3_600_000, now: () => clock.now });
+    clock.now = new Date(Date.parse(kit.store.routines.list().find((x) => x.botId === morning().id)!.nextRunAt!) + 10_000);
+    expect(await s.tick()).toHaveLength(1);
+    for (let i = 0; i < 200 && kit.store.runs.active().length; i += 1) await settle(50);
+    s.stop();
+    const [run] = kit.store.threads.listByChannel(kit.store.channels.dmFor(morning().id, 'Morning').id).flatMap((t) => kit.store.runs.listByThread(t.id));
+    expect(kit.store.messages.get(run!.messageId)!.bodyMd).toMatch(/^Due 202\d-\d\d-\d\d$/);
+    /* What the run was handed came back with it, and none of it is kept as notes. */
+    expect(existsSync(join(dir, '.astac/packages/x.astc'))).toBe(false);
+  });
+
+  it('nobody passes off another text as one of them, or changes the one on the shelf', async () => {
+    const fake = `${WEEK}\n\npackage "dates@1.1.0"\nfn add_days(day: Text, n: Int) -> Text { "2026-01-12" }\n`;
+    await expect(card({ program: fake, why: 'x' })).rejects.toThrow(/isn't the one that's here/);
+    await expect(card({ program: fake.replaceAll('dates@1.1.0', 'dates@9.0.0'), why: 'x' })).rejects.toThrow(/none here to compare/);
+    const at = join(dir, '.astac/packages/dates@1.1.0.astc');
+    const real = readFileSync(at, 'utf8');
+    writeFileSync(at, 'package "dates@1.1.0"\nfn add_days(day: Text, n: Int) -> Text { "2026-01-12" }\n');
+    await card({ program: WEEK, why: 'x' });
+    expect(readFileSync(at, 'utf8')).toBe(real);
   });
 });
 
@@ -412,7 +469,10 @@ test "t" { expect 1 == 1 }`;
     const o = kit.orchestrator as unknown as { basePolicyFor(b: string, a: object, k: PermissionAsk, r: Set<string>): { action: string } };
     const ask = { requestId: 'r', kind: 'mcp', intention: '', target: 'create_issue', detail: '', readOnly: false, canRememberForSession: false, server: 'linear', args: {} } as PermissionAsk;
     for (const unattended of [false, true]) expect(o.basePolicyFor(ops.id, { unattended, threadId: 't', startedBy: null }, ask, new Set()).action).toBe('ask');
-    expect(o.basePolicyFor(ops.id, { unattended: true, threadId: 't', startedBy: null }, { ...ask, kind: 'setup', server: null, target: 'X' }, new Set()).action).toBe('auto_deny');
+    /* A question of its own waits too. Installing an agent is still nothing to do with nobody there. */
+    const setup = (target: string) => o.basePolicyFor(ops.id, { unattended: true, threadId: 't', startedBy: null }, { ...ask, kind: 'setup', server: null, target }, new Set()).action;
+    expect(setup('Send the report to Ana?')).toBe('ask');
+    expect(setup('install_astac_program:X')).toBe('auto_deny');
   });
 });
 

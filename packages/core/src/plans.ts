@@ -206,4 +206,10 @@ export interface PlanProgress {
   planName: string | null;
   /** The company has no login another app may use: `url` is where a key is made, `message` says why, and `plan.key` takes it. */
   needsKey?: true;
+  /**
+   * This app is on another computer than the person's browser, so the page's
+   * answer has to be brought here with `plan.paste`: a `code` it shows, or the
+   * `address` of the page that won't open at the end.
+   */
+  paste?: 'code' | 'address';
 }

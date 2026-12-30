@@ -1,5 +1,5 @@
-// Safe Zone: is a point inside a zone, and does a path cross one? Put this file beside your program and add:
-//   import "safe-zone.astc"
+package "safe-zone@1.0.0"
+// Is a point inside a zone, and does a path cross one?
 // The edge counts as inside. Something that isn't a number counts as inside too.
 // It isn't a safety system. Emergency stops and fences stay in charge.
 

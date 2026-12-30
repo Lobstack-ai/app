@@ -17,7 +17,7 @@ import { openFileVault } from './vault.js';
 import { loadConfig } from './config.js';
 import { readCredential, readProviderSettings, writeCredential, writeProviderSettings } from './providers.js';
 import { AccountService } from './account.js';
-import { ThisDevice, computerNameOrNull, setThisDevice } from './device.js';
+import { ThisDevice, computerNameOrNull, setThisDevice, thisDevice } from './device.js';
 import { DeviceSignIn } from './engineSignIn.js';
 import { log, setLogger, type Logger } from './logger.js';
 import { fakeAccountSite, type FakeAccountSite } from './__fixtures__/fakeAccount.js';
@@ -362,7 +362,7 @@ describe('a cloud computer', () => {
   it('says what one would cost, or why there is none to have', async () => {
     const openUrl = `${BASE}/cloud`;
     for (const [answer, want] of [
-      [[200, offer], { status: 'ready', computer: null, offer: { pricePerHour: 0.1, capUsd: 10 } }],
+      [[200, offer], { status: 'ready', computer: null, offer: { pricePerHour: 0.1, capUsd: 10, includedHours: null } }],
       [[200, { available: false, computer: null }], { status: 'unavailable', computer: null, offer: null }],
       [[503, { error: 'x', code: 'CLOUD_NOT_READY' }], { status: 'unavailable', computer: null, offer: null }],
       [[404, {}], { status: 'unavailable', computer: null, offer: null }],
@@ -419,6 +419,7 @@ describe('a cloud computer', () => {
     expect(first.busy()).toBe(false);
     expect(s.sent.map((r) => [r.path, r.body])).toEqual([['/api/cloud/welcome', {}], ['/api/cloud/welcome', {}], ['/api/cloud/welcome', { done: true }]]);
     expect(await readCredential(there.deps.vault, 'lobstack')).toBe(key);
+    expect(thisDevice().info()).toMatchObject({ kind: 'cloud', platform: 'cloud', name: 'Office' });
     expect([names, done, there.store.bots.list().map((b) => b.name)]).toEqual([['Office'], [true], ['Rae']]);
     expect(existsSync(marker)).toBe(true);
     /* The next start asks nothing. */

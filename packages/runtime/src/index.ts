@@ -29,6 +29,7 @@ export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, t
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
 export { agentPlaces, haveRoom, inRoom, roomPath, setRoom, type RoomSettings } from './room.js';
 export { WayError, findOffered, idOfOffered, type OfferedModel, type PlanUse } from './acpPlans.js';
+export { comesBackHere, deliverTo, type Paste } from './awayLogin.js';
 export { ClaudeProgram, CodexProgram, CopilotProgram, AcpProgram, GrokProgram, KimiProgram, type PlanProgram, type ProgramOptions, type ProgramFacts, type LoginStep } from './planPrograms.js';
 export * as astac from './astac/index.js';
 export { OutsideLinkHub, createOutsideAppRuntime, isOutsideAppModel, type LinkServer, type OutsideLink, type OutsideAppEngineOpts } from './outsideMcp.js';

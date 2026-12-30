@@ -1,10 +1,10 @@
 {
   "id": "cookbook",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Astac Cookbook",
   "sub": "Astac",
-  "line": "Fourteen whole agents to copy and change",
-  "about": "Fourteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
+  "line": "Fifteen whole agents to copy and change",
+  "about": "Fifteen small agents, each one whole, tested and explained line by line: ask before acting, pay within a limit, remember between runs, watch a page, work as a team of two, and more. Start from the closest one and change it.",
   "needs": [],
   "doesnt": "Nothing in it runs until you run it",
   "settings": [],

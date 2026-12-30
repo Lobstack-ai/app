@@ -1,5 +1,5 @@
 {
-  "version": 27,
+  "version": 28,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -23,6 +23,11 @@
     "artifact.saveVersion",
     "artifact.taste",
     "astac.check",
+    "astacRules.get",
+    "astacRules.look",
+    "astacRules.remove",
+    "astacRules.set",
+    "astacRules.write",
     "autonomy.list",
     "autonomy.revoke",
     "backup.adopt",
@@ -367,6 +372,7 @@
     "plan.finish",
     "plan.key",
     "plan.logout",
+    "plan.paste",
     "plan.start",
     "print.asked",
     "print.make",

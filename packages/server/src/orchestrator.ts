@@ -110,6 +110,7 @@ import {
   countsAsFirstAnswer,
   type PastRunsView,
   astacProgram,
+  isAstacInstall,
   astacRunsDays,
   botRuntime,
   MAIN_SPACE,
@@ -142,6 +143,7 @@ import type { Alarms } from './alarms.js';
 import { carryOnRuns, originOf } from './astacRuns.js';
 import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
+import { SHELF } from './storeAstac.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
@@ -3291,7 +3293,11 @@ export class Orchestrator {
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
     const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors, project: worktree?.path ?? null }));
-    if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
+    if (astacProgram(botRuntime(bot))) {
+      localTools.push(buildWebSendTool());
+      // One that writes others finds these the way it finds everything else: in its folder.
+      astac.stock(programs, SHELF);
+    }
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
     const coding = this.coding.has(thread.id) && worktree !== null;
@@ -4228,6 +4234,8 @@ export class Orchestrator {
       if (strict) return strict;
       const outcome: PolicyOutcome = this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
       if (outcome.action !== 'auto_approve') return outcome;
+      /* A workspace rule wants the person asked about this one (runtime astac/rules.ts). */
+      if (ask.mustAsk) return active.unattended ? { action: 'auto_deny', reason: 'A rule of this workspace has you asked first, and nobody is here to ask.' } : { action: 'ask' };
       /* Small enough for the agent's own rules, but past the budget of the job it is for: the person is asked. */
       const space = spaceFor(this.store, active.threadId, bot.id);
       const amount = paymentOnCard(ask)?.amountUsd;
@@ -4279,11 +4287,12 @@ export class Orchestrator {
    * card, and with nobody watching the card waits in Approvals with the run
    * behind it (a program keeps its place, even if the app closes) where any
    * other agent would be refused. Nothing here can turn a card into a yes.
-   * A rule that says no, a tool that is off, and installing stay refused.
+   * A question of its own (`ask`) waits the same way. A rule that says no, a
+   * tool that is off, and installing stay refused.
    */
   private programPolicy(outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
-    if (outcome.action === 'auto_approve' && ask.kind === 'mcp' && !ask.readOnly) return { action: 'ask' };
-    if (outcome.action !== 'auto_deny' || !active.unattended || !['mcp', 'write'].includes(ask.kind)) return outcome;
+    if (outcome.action === 'auto_approve' && ((ask.kind === 'mcp' && !ask.readOnly) || ask.mustAsk)) return { action: 'ask' };
+    if (outcome.action !== 'auto_deny' || !active.unattended || !(['mcp', 'write'].includes(ask.kind) || (ask.kind === 'setup' && !isAstacInstall(ask)))) return outcome;
     const there = again(false);
     return there.action === 'auto_deny' ? outcome : { action: 'ask' };
   }

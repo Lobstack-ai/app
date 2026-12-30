@@ -14,7 +14,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ const cookbook = pages(join(at, 'cookbook'), 'cookbook');
 
 const astac = process.env.ASTAC || 'astac';
 const tmp = mkdtempSync(join(tmpdir(), 'store-astac-'));
+mkdirSync(join(tmp, 'packages'));
 const fill = (text, settings) => {
   const v = Object.fromEntries(settings.map((s) => [s.id, s.default]));
   if (v.page) v.site = new URL(v.page).host;
@@ -44,6 +45,14 @@ const tested = (name, text) => {
 const inside = (program) => [...program.matchAll(/((?:^\/\/[^\n]*\n)+)fn (\w+)\(/gm)].map(([, said, name]) => [name, said.replace(/^\/\/ ?/gm, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')]);
 
 const packages = {};
+/* The shared parts first, where the programs under test look for them. */
+for (const id of readdirSync(at)) {
+  const file = join(at, id, 'program.astc');
+  if (!existsSync(file) || !read(file).startsWith('package "')) continue;
+  const { version } = JSON.parse(read(join(at, id, 'package.json')));
+  if (!read(file).startsWith(`package "${id}@${version}"\n`)) throw new Error(`${id}/program.astc isn't ${id}@${version}, as its package.json says`);
+  writeFileSync(join(tmp, 'packages', `${id}@${version}.astc`), read(file));
+}
 const listings = [];
 for (const id of readdirSync(at).sort()) {
   const about = JSON.parse(read(join(at, id, 'package.json')));
@@ -61,6 +70,8 @@ for (const id of readdirSync(at).sort()) {
   const { books: _books, ...said } = about;
   listings.push({
     ...said,
+    // The line a program uses it with, as it is in the file.
+    ...(program.startsWith('package "') ? { about: `${about.about} In any program here, write import "${id}@${about.version}".` } : {}),
     tests,
     inside: about.library ? (program ? inside(program) : Object.entries(files).map(([name, text]) => [name.slice(9), /^\/\/ RECIPE \d+: (.*?)\.?$/m.exec(text)[1]])) : [],
     ...(about.books ? { recipes: Object.keys(cookbook).length, chapters: Object.keys(files).length - Object.keys(cookbook).length } : {}),

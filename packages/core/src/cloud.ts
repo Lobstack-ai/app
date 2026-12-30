@@ -10,16 +10,16 @@ export interface CloudComputer {
   address: string;
   /** `new`: being set up. `broken`: it would not start. */
   state: 'new' | 'asleep' | 'awake' | 'broken';
-  /** At its spending cap, or switched off by Lobstack. */
-  paused: 'cap' | 'off' | null;
+  /** At its own cap; its team's hours used up; its plan without Cloud; or switched off by Lobstack. */
+  paused: 'cap' | 'hours' | 'plan' | 'off' | null;
 }
 
 export interface CloudView {
-  /** `unavailable`: not offered to this person yet, or the site has none. */
-  status: 'signed-out' | 'again' | 'offline' | 'unavailable' | 'ready';
+  /** `unavailable`: not offered to this person yet, or the site has none. `plan`: it comes with a plan they don't have. */
+  status: 'plan' | 'signed-out' | 'again' | 'offline' | 'unavailable' | 'ready';
   computer: CloudComputer | null;
   /** What one would cost. Null when there is one, or it cannot be had. */
-  offer: { pricePerHour: number; capUsd: number } | null;
+  offer: { pricePerHour: number; capUsd: number; /** Awake hours a month the plan includes, shared by the team. Null while it is being tried, when nobody is charged. */ includedHours: number | null } | null;
   /** The page that opens it, on any screen. */
   openUrl: string;
 }
@@ -29,13 +29,14 @@ const STATES: readonly string[] = ['new', 'asleep', 'awake', 'broken'];
 /** The site's answer, or null when it is not one. */
 export function parseCloud(body: unknown): Pick<CloudView, 'status' | 'computer' | 'offer'> | null {
   if (!body || typeof body !== 'object') return null;
-  const b = body as { available?: unknown; computer?: unknown; firstCapUsd?: unknown; pricePerHour?: unknown };
+  const b = body as { available?: unknown; computer?: unknown; firstCapUsd?: unknown; pricePerHour?: unknown; needsPlan?: unknown; includedHours?: unknown };
+  if (b.available === false && b.needsPlan === true) return { status: 'plan', computer: null, offer: null };
   if (b.available !== true) return b.available === false ? { status: 'unavailable', computer: null, offer: null } : null;
   if (b.computer === null) {
     const [pricePerHour, capUsd] = [b.pricePerHour, b.firstCapUsd];
     /* Never offered without its price. */
     if (typeof pricePerHour !== 'number' || typeof capUsd !== 'number') return null;
-    return { status: 'ready', computer: null, offer: { pricePerHour, capUsd } };
+    return { status: 'ready', computer: null, offer: { pricePerHour, capUsd, includedHours: typeof b.includedHours === 'number' && b.includedHours > 0 ? b.includedHours : null } };
   }
   const c = b.computer as Partial<Record<keyof CloudComputer, unknown>> | undefined;
   if (!c || typeof c.id !== 'string' || typeof c.address !== 'string' || typeof c.state !== 'string' || !STATES.includes(c.state)) return null;
@@ -47,7 +48,8 @@ export function parseCloud(body: unknown): Pick<CloudView, 'status' | 'computer'
       name: typeof c.name === 'string' && c.name ? c.name.slice(0, 60) : 'My cloud computer',
       address: c.address.slice(0, 200),
       state: c.state as CloudComputer['state'],
-      paused: c.paused === 'cap' || c.paused === 'off' ? c.paused : null,
+      /* A reason this app doesn't know yet is still a pause. */
+      paused: c.paused === 'cap' || c.paused === 'hours' || c.paused === 'plan' ? c.paused : c.paused ? 'off' : null,
     },
   };
 }

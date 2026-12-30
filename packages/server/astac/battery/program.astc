@@ -1,5 +1,5 @@
-// Battery: how long is left, and does the job fit? Put this file beside your program and add:
-//   import "battery.astc"
+package "battery@1.0.0"
+// How long is left, and does the job fit?
 // Charge is in percent, size in watt hours, and what the robot uses in watts.
 // These are estimates from the numbers you give. Leave a reserve.
 

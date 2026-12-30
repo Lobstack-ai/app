@@ -33,6 +33,8 @@ export interface Transport {
   onOpen(handler: () => void): Unsubscribe;
   onStatus(handler: (status: ConnectionStatus) => void): Unsubscribe;
   status(): ConnectionStatus;
+  /** Let go because nobody is there. Only the real connection has a computer to rest. */
+  rest?(): void;
   /** Abandon backoff and try again now. */
   retry(): void;
   close(): void;
