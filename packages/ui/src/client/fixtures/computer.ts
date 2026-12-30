@@ -1,4 +1,4 @@
-import { type EventPayloads, BASE_SEPOLIA, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { type AstacRule, type AstacRuleDraft, type AstacRulesView, type EventPayloads, BASE_SEPOLIA, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 import { WORDS } from './settings.js';
 
@@ -120,6 +120,52 @@ const spending = (w: ComputerWorld): MoneySpending => {
 
 export const isLocked = (): boolean => locked;
 
+/* Rules for Astac agents. Nothing here reads a rule: every sentence comes back as the same one about email. */
+const mailRule = (name: string): AstacRule => ({
+  name,
+  about: 'send email',
+  lines: [{ refuse: true, words: 'anyone it’s going to isn’t at northwind.co, and it’s 6:00 pm or later', code: 'refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"' }],
+  code: `rule "${name}" {\n  on mail.send(to)\n  refuse when not all_at(to, "northwind.co") and clock.time() >= "18:00"\n}`,
+  over: ['Ledger', 'Chaser', 'Scout'],
+  stopped: 0,
+});
+let rules: AstacRule[] = [
+  { ...mailRule('No email outside the company after 6 pm'), stopped: 3 },
+  { name: 'Ask me before the contracts folder is opened', about: 'read a file', lines: [{ refuse: false, words: 'the file is in the folder “contracts”', code: 'ask when path.lower().starts_with("contracts/")' }], code: 'rule "Ask me before the contracts folder is opened" {\n  on files.read(path)\n  ask when path.lower().starts_with("contracts/")\n}', over: ['Ledger'], stopped: 0 },
+];
+function demoRules(method: string, p: Record<string, unknown>): AstacRulesView | AstacRuleDraft {
+  const view = (): AstacRulesView => ({ rules, problem: null, holds: ['Ledger', 'Chaser', 'Scout', 'Smith', 'Watchtower'] });
+  const named = /^\s*rule\s+"([^"]*)"/.exec(String(p['code'] ?? ''))?.[1];
+  const one = (): AstacRule => rules.find((r) => r.code === p['code']) ?? mailRule(named ?? String(p['say'] ?? ''));
+  switch (method) {
+    case 'astacRules.write':
+    case 'astacRules.look':
+      if (one().about === 'read a file') return { ok: true, rule: one(), runs: 41, refused: 0, asked: 2, such: ['oakline.txt', 'fly.txt'].map((f) => ({ who: 'Ledger', what: `Read contracts/${f}`, day: '2026-12-26', time: '16:00' })) };
+      return {
+        ok: true,
+        rule: one(),
+        runs: 41,
+        refused: 3,
+        asked: 0,
+        such: [
+          { who: 'Chaser', what: 'Email ana@oaklinefencing.com', day: '2026-12-28', time: '19:10' },
+          { who: 'Chaser', what: 'Email billing@fly.io', day: '2026-12-28', time: '19:10' },
+          { who: 'Scout', what: 'Email press@harbor.org', day: '2026-12-18', time: '21:32' },
+        ],
+      };
+    case 'astacRules.set': {
+      const next = one();
+      rules = p['instead'] ? rules.map((r) => (r.name === p['instead'] ? next : r)) : [...rules, next];
+      return view();
+    }
+    case 'astacRules.remove':
+      rules = p['name'] === null ? [] : rules.filter((r) => r.name !== p['name']);
+      return view();
+    default:
+      return view();
+  }
+}
+
 export function demoComputer(method: string, p: Record<string, unknown>, w: ComputerWorld): unknown {
   switch (method) {
     case 'machine.state':
@@ -239,6 +285,12 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       return pullsNow([]);
     case 'local.pulls':
       return pullsNow((p['sizes'] as string[] | undefined) ?? []);
+    case 'astacRules.get':
+    case 'astacRules.write':
+    case 'astacRules.look':
+    case 'astacRules.set':
+    case 'astacRules.remove':
+      return demoRules(method, p);
     case 'astac.check':
       return { ok: true, problem: null, can: [], asks: [] };
     case 'store.services': {

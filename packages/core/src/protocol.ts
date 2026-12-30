@@ -76,7 +76,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
-import type { PastRunsView } from './astacAgent.js';
+import type { AstacRuleDraft, AstacRulesView, PastRunsView } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -224,11 +224,13 @@ import type {
  * 26: a computer in Lobstack Cloud, seen and made from the app (`cloud.get`,
  * `cloud.create`).
  *
+ * 27: rules for a workspace's Astac agents (`astacRules.*`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1538,6 +1540,15 @@ export interface MethodParams {
   'store.astac': { id: string; settings?: Record<string, string>; go?: boolean };
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
+  /** The rules that hold this workspace's Astac agents (server/src/rpcAstacRules.ts). Owner only, all of these. */
+  'astacRules.get': Record<string, never>;
+  /** Write one from a sentence, with a model. Nothing is turned on. `instead`: the rule it would replace. */
+  'astacRules.write': { say: string; instead?: string };
+  /** Read one somebody wrote as code. */
+  'astacRules.look': { code: string; instead?: string };
+  'astacRules.set': { code: string; instead?: string };
+  /** `null` takes all of them away, which works even when they can't be read. */
+  'astacRules.remove': { name: string | null };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -2645,6 +2656,11 @@ export interface MethodResults {
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
   'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'astacRules.get': AstacRulesView;
+  'astacRules.write': AstacRuleDraft;
+  'astacRules.look': AstacRuleDraft;
+  'astacRules.set': AstacRulesView;
+  'astacRules.remove': AstacRulesView;
   'store.services': { services: PaidService[] };
   'store.astac': PackageLook;
   'skill.updates': { updates: SkillUpdate[] };

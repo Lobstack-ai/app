@@ -184,6 +184,10 @@ export interface RuleWords {
   /** When it refuses and when it has the person asked, in the rule's own words. "always" for always. */
   refuse: string[];
   ask: string[];
+  /** The rule as written. */
+  code: string;
+  /** Each line in plain words, worked out from the code. Null when they can't say it exactly. */
+  lines: Array<{ refuse: boolean; words: string | null; code: string }>;
 }
 /** Something an agent did or is about to do, by whom and when. */
 export type JudgedAct = Act & { who: string; day: string; time: string };

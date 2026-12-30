@@ -1,0 +1,173 @@
+/**
+ * Settings › What Agents Can Do › Rules for Your Astac Agents.
+ *
+ * A PERSON'S SENTENCE BECOMES A RULE THEY CAN CHECK. A model writes the rule,
+ * the language checks it, and what the person is shown is worked out from the
+ * code: what it stops, when, and what it would have stopped on work already
+ * done. Nothing the model says about its own rule is ever shown, and nothing
+ * holds anybody until the person turns it on.
+ *
+ * No agent has a tool that reaches these: they are for the owner's window.
+ */
+
+import { ErrorCodes, isOutsideAgentModel, ProtocolError, astacProgram, type AstacRule, type AstacRuleDraft, type AstacRulesView, type Bot, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
+import { astac } from '@harness/runtime';
+import { askLightModel } from './lightModel.js';
+import { personTimeZone } from './routines.js';
+import type { RpcDeps } from './rpc.js';
+
+type Methods = 'astacRules.get' | 'astacRules.write' | 'astacRules.look' | 'astacRules.set' | 'astacRules.remove';
+type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
+
+const SAY_MAX = 500;
+const NAME_MAX = 100;
+const TRIES = 3;
+const WRITE_MS = 60_000;
+/** Everybody's, so one of these is never "the company's". */
+const PUBLIC_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|fastmail|zoho)\./i;
+
+const wrong = (message: string): never => {
+  throw new ProtocolError(ErrorCodes.CONFLICT, message);
+};
+function dirOf(deps: RpcDeps): string {
+  if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only the person who owns this computer can see and set its rules.');
+  return deps.orchestrator.astacPrograms();
+}
+const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** Every Astac agent here, and what its program can touch. */
+function agentsHere(deps: RpcDeps, dir: string): Array<{ name: string; powers: astac.AgentPowers }> {
+  const files = astac.loadState(dir);
+  return deps.store.bots.list().filter((b) => !b.archived).flatMap((b) => {
+    const source = astac.programOf(files, astacProgram(b.runtime) ?? '');
+    const r = source === null ? null : astac.install({ source, files: [], by: '', why: '', day: '2026-01-01' });
+    return r?.ok ? [{ name: b.name, powers: r.agent }] : [];
+  });
+}
+
+function view(deps: RpcDeps, dir: string): AstacRulesView {
+  const here = agentsHere(deps, dir);
+  const holds = here.map((a) => a.name);
+  try {
+    const source = astac.rulesText(dir);
+    return { rules: source === null ? [] : rowsOf(astac.checkRules(source), here, dir), problem: null, holds };
+  } catch (err) {
+    return { rules: [], problem: said(err), holds };
+  }
+}
+
+function rowsOf(rules: readonly astac.RuleWords[], here: ReturnType<typeof agentsHere>, dir: string): AstacRule[] {
+  const stopped = astac.stoppedIn(dir, astac.dayAndTime(new Date(), personTimeZone())[0].slice(0, 7));
+  return rules.map((r) => ({ name: r.name, about: r.about, lines: r.lines, code: r.code, over: here.filter((a) => astac.touches(r, a.powers)).map((a) => a.name), stopped: stopped[r.name] ?? 0 }));
+}
+
+/** The rules there are, with this one in the place of `instead`, or at the end. */
+function together(dir: string, code: string, instead: string | undefined): string {
+  const now = astac.rulesText(dir) ?? '';
+  const old = instead === undefined || !now ? null : (astac.checkRules(now).find((r) => r.name === instead)?.code ?? null);
+  // A function, so nothing in the code is read as a pattern.
+  return old === null ? `${now.trimEnd()}${now.trim() ? '\n\n' : ''}${code.trim()}\n` : now.replace(old, () => code.trim());
+}
+
+/** One rule, on its own and with the rest: what it says, and what it would have done. */
+function look(deps: RpcDeps, dir: string, code: string, instead: string | undefined): AstacRuleDraft {
+  try {
+    const alone = astac.checkRules(code);
+    if (alone.length !== 1) return { ok: false, ask: null, problem: 'Write one rule at a time.', code };
+    const all = astac.checkRules(together(dir, code, instead));
+    const mine = all.find((r) => r.name === alone[0]!.name)!;
+    const { runs, tried } = astac.tryRules(dir, code);
+    const { refused, asked, such } = tried[0]!;
+    return { ok: true, rule: rowsOf([mine], agentsHere(deps, dir), dir)[0]!, runs, refused, asked, such };
+  } catch (err) {
+    return { ok: false, ask: null, problem: said(err), code };
+  }
+}
+
+/** Whose model writes it: an agent with one of its own, and its best one. This is something a person will live under. */
+function writer(deps: RpcDeps): Bot | null {
+  const b = deps.store.bots.list().find((x) => !x.archived && !astacProgram(x.runtime) && !isOutsideAgentModel(x.modelPolicy.primary));
+  return b ? { ...b, modelPolicy: { ...b.modelPolicy, light: b.modelPolicy.primary } } : null;
+}
+
+/** The sentence as a rule's name: one line, and nothing in it that means something in code. */
+export function nameFrom(say: string): string {
+  const one = say.replace(/["\u201c\u201d]/g, '\u2019').replace(/[\\{}\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/\.$/, '').trimEnd();
+  return one.length > NAME_MAX ? `${one.slice(0, NAME_MAX - 1).trimEnd()}…` : one;
+}
+/** Its name is what the person said, whatever the model called it, so the two can be compared. */
+const named = (code: string, name: string): string => code.replace(/^(\s*rule\s+)"(?:[^"\\\n]|\\.)*"/m, (_, a: string) => `${a}"${name}"`);
+
+function about(deps: RpcDeps, here: ReturnType<typeof agentsHere>, dir: string): string {
+  const addresses = [...here.map((a) => astac.settingsOf(dir, a.powers.name).mailFrom ?? ''), ...(deps.mail?.accounts() ?? []).map((a) => a.address)];
+  const domains = [...new Set(addresses.flatMap((a) => /@([\w.-]+\.[a-z]{2,})/i.exec(a)?.[1]?.toLowerCase() ?? []))].filter((d) => !PUBLIC_MAIL.test(d));
+  const apps = new Map<string, Set<string>>();
+  for (const a of here) for (const x of a.powers.apps) for (const act of x.actions) apps.set(x.name, (apps.get(x.name) ?? new Set()).add(`${act.name}(${act.with.join(', ')})`));
+  return [
+    `The agents here: ${here.map((a) => a.powers.name).join(', ') || 'none yet'}.`,
+    domains.length ? `The company's own email is at: ${domains.join(', ')}.` : 'Nobody has said what the company\u2019s email domain is.',
+    ...(apps.size ? [`Connected apps these agents use, with what each action takes: ${[...apps].map(([n, v]) => `${n}: ${[...v].join('; ')}`).join('. ')}.`] : ['These agents use no connected apps yet.']),
+  ].join('\n');
+}
+
+const SYSTEM =
+  'You turn one sentence from a person into one rule in Astac. Reply with the rule alone, no explanation. ' +
+  'Say no more and no less than the sentence does. If it says "agents" or "nobody", it means every agent. ' +
+  'If you need one fact to write it that you weren’t given, such as a domain, an address or a channel id, reply with ASK: and one short, plain question instead. Never guess a fact. ' +
+  'If a rule can’t do it, because it would allow something, count over time, or act by itself, reply with NO: and one short, plain sentence saying why.';
+
+async function write(deps: RpcDeps, dir: string, say: string, instead: string | undefined): Promise<AstacRuleDraft> {
+  const text = say.replace(/\p{Cc}/gu, ' ').trim();
+  if (!text) return { ok: false, ask: null, problem: 'Say what the rule is first.', code: null };
+  if (text.length > SAY_MAX) return { ok: false, ask: null, problem: `That’s long for one rule. Keep it under ${SAY_MAX} letters, or make two.`, code: null };
+  const bot = writer(deps);
+  if (!bot) return { ok: false, ask: null, problem: 'No agent here has a model that can write it. Give one a model in Models, or write the code yourself.', code: null };
+  const name = nameFrom(text);
+  const base = `${astac.guide('rules')}\n\n${about(deps, agentsHere(deps, dir), dir)}\n\nOne rule, called "${name}", with no functions of its own. The sentence:\n"""\n${text}\n"""`;
+  let last: AstacRuleDraft | null = null;
+  for (let i = 0; i < TRIES; i += 1) {
+    const again = last && !last.ok ? `\n\nYour last try:\n${last.code}\n\nWhat was wrong with it:\n${last.problem}` : '';
+    const answer = (await askLightModel(deps.runtime, { threadId: deps.store.channels.dmFor(bot.id, bot.name).id, bot, system: SYSTEM, prompt: base + again }, WRITE_MS, { store: deps.store, source: 'writing' }))?.trim();
+    if (!answer) return { ok: false, ask: null, problem: `${bot.name}’s model didn’t answer. Try again in a moment.`, code: null };
+    const other = /^(ASK|NO):\s*(.+)/s.exec(answer);
+    if (other) {
+      const words = other[2]!.replace(/\s+/g, ' ').trim().slice(0, 300);
+      return other[1] === 'ASK' ? { ok: false, ask: words, problem: null, code: null } : { ok: false, ask: null, problem: words, code: null };
+    }
+    const code = named(/```\w*\n([\s\S]*?)```/.exec(answer)?.[1]?.trim() ?? answer, name);
+    last = look(deps, dir, code, instead);
+    if (last.ok) return last;
+  }
+  return last ? { ...last, ...(last.ok ? {} : { problem: 'I couldn’t write that one so that it works. Try saying it another way.' }) } : { ok: false, ask: null, problem: null, code: null };
+}
+
+export const astacRulesHandlers: { [M in Methods]: Handler<M> } = {
+  'astacRules.get': (_p, deps) => view(deps, dirOf(deps)),
+  'astacRules.write': (p, deps) => write(deps, dirOf(deps), String(p.say ?? ''), p.instead),
+  'astacRules.look': (p, deps) => look(deps, dirOf(deps), String(p.code ?? ''), p.instead),
+  'astacRules.set': (p, deps) => {
+    const dir = dirOf(deps);
+    const r = look(deps, dir, String(p.code ?? ''), p.instead);
+    if (!r.ok) return wrong(r.problem ?? 'That isn’t a rule yet.');
+    astac.keepRules(dir, together(dir, String(p.code), p.instead));
+    return view(deps, dir);
+  },
+  'astacRules.remove': (p, deps) => {
+    const dir = dirOf(deps);
+    if (p.name === null) {
+      astac.keepRules(dir, '');
+      return view(deps, dir);
+    }
+    const now = astac.rulesText(dir) ?? '';
+    let rules: astac.RuleWords[] = [];
+    try {
+      rules = now ? astac.checkRules(now) : [];
+    } catch (err) {
+      wrong(said(err));
+    }
+    const gone = rules.find((r) => r.name === p.name) ?? wrong('That rule isn’t there any more.');
+    // The last one takes the file with it: functions with no rule are no rules.
+    astac.keepRules(dir, rules.length === 1 ? '' : now.replace(gone.code, () => '').replace(/\n{3,}/g, '\n\n').trimStart());
+    return view(deps, dir);
+  },
+};
