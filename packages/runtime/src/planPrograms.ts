@@ -520,6 +520,13 @@ export class AcpProgram extends Program {
   }
 }
 
+/**
+ * Which of Moonshot's two log-in pages. Left to itself the program sometimes
+ * takes the Chinese one, which wants a +86 phone number (a Windows computer in
+ * the US, 2026-12-29).
+ */
+export const kimiRegion = (zone = Intl.DateTimeFormat().resolvedOptions().timeZone): 'mainland-cn' | 'global' => (/^(?:Asia\/(?:Shanghai|Urumqi|Chongqing|Chungking|Harbin|Kashgar)|PRC)$/.test(zone) ? 'mainland-cn' : 'global');
+
 /** Kimi Code, Moonshot AI's own program, on a Kimi plan. What plan it is and how much is left, it doesn't say. */
 export class KimiProgram extends AcpProgram {
   constructor(opts: ProgramOptions) {
@@ -538,7 +545,8 @@ export class KimiProgram extends AcpProgram {
     const own = { ...withScreen(env, this.opts.env) };
     if (launch.install) for (const k of Object.keys(own)) if (k.toUpperCase() === 'PATH') own[k] = '';
     let told = false;
-    const r = await run(launch, ['login'], own, {
+    /* The older program somebody may have doesn't know the word. */
+    const r = await run(launch, ['login', ...(launch.install ? ['--region', kimiRegion()] : [])], own, {
       ms: LOGIN_MS,
       signal,
       onOut: (all) => {

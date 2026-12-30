@@ -8,7 +8,7 @@ import type { AcpAgentLaunch } from './acp.js';
 import { OutsideAgentCatalog } from './acpAgents.js';
 import { resolveCopilotCli } from './copilot.js';
 import { catchPage, isPageOf } from './loginPage.js';
-import { ClaudeProgram, copilotExe, CopilotProgram, GrokProgram, KimiProgram, type LoginStep } from './planPrograms.js';
+import { ClaudeProgram, copilotExe, CopilotProgram, GrokProgram, KimiProgram, kimiRegion, type LoginStep } from './planPrograms.js';
 
 const posixOnly = it.skipIf(process.platform === 'win32');
 
@@ -86,7 +86,7 @@ printf 'To sign in, open this URL in your browser:\\n\\n  https://accounts.x.ai/
   });
 
   posixOnly('Kimi Code’s page comes with its code, and nothing it could open a browser with is left to find', async () => {
-    const { launch, dir } = program(`echo "[$1] [$PATH]" > "$HOME/ran"
+    const { launch, dir } = program(`echo "[$*] [$PATH]" > "$HOME/ran"
 echo 'Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=ABCD-1234' >&2
 echo 'If the browser did not open, paste the URL above and enter code: ABCD-1234' >&2
 echo 'Code expires in 1800s.' >&2`);
@@ -98,9 +98,11 @@ echo 'Code expires in 1800s.' >&2`);
       { url: null, code: null },
       { url: 'https://www.kimi.ai/code/authorize_device?user_code=ABCD-1234', code: 'ABCD-1234' },
     ]);
-    expect(readFileSync(join(dir, 'ran'), 'utf8').trim()).toMatch(/^\[login\] \[(?!.*bin:.*bin:.*bin)/);
+    expect(readFileSync(join(dir, 'ran'), 'utf8').trim()).toMatch(/^\[login --region (?:global|mainland-cn)\] \[(?!.*bin:.*bin:.*bin)/);
+    expect([kimiRegion('America/Chicago'), kimiRegion('Europe/Berlin'), kimiRegion('Asia/Shanghai')]).toEqual(['global', 'global', 'mainland-cn']);
     /* Their own copy may need PATH to start. */
     await new KimiProgram({ launch: async () => launch, env, workDir: join(dir, 'work') }).login(() => undefined, new AbortController().signal);
+    expect(readFileSync(join(dir, 'ran'), 'utf8')).toMatch(/^\[login\] /);
     expect(readFileSync(join(dir, 'ran'), 'utf8')).toContain(process.env.PATH!.split(':')[0]!);
   });
 
