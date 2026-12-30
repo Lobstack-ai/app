@@ -2,7 +2,7 @@
 # switch-version.sh against a tiny stand-in for the app. Run: scripts/cloud/switch-version.test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); port=$((20000 + RANDOM % 20000))
-cleanup() { [[ -f $t/pid ]] && kill "$(cat "$t/pid")" 2>/dev/null; rm -rf "$t"; }; trap cleanup EXIT
+cleanup() { [[ -f $t/pid ]] && kill "$(cat "$t/pid")" 2>/dev/null || true; rm -rf "$t"; }; trap cleanup EXIT
 mkdir -p "$t"/versions/{one,two,crash,mute} "$t/data/work"
 
 # Each version writes its name in the "database" as it starts, the way a migration would.
@@ -36,10 +36,17 @@ in_use() { basename "$(readlink "$t/current")"; }
 
 is 'a good version is switched to' "$(go two)" 0;           is '  and is in use' "$(in_use)" two
 is '  and really started' "$(cat "$t/data/app.db")" 'one;two;'
-echo mine >"$t/data/work/notes.txt"
+echo mine >"$t/data/work/notes.txt"; echo deep >"$t/data/work/deep.db"; chmod 700 "$t/data"; chmod 750 "$t/data/work"
 is 'one that falls over is left' "$(go crash)" 1;           is '  and the last good one is in use' "$(in_use)" two
 is '  with the database as it was' "$(cat "$t/data/app.db")" 'one;two;two;'
 is '  and the file the person made' "$(cat "$t/data/work/notes.txt")" mine
+is '  and the folders still theirs alone' "$(stat -c %a "$t/data" "$t/data/work" | xargs)" '700 750'
+is '  and a database further in' "$(cat "$t/data/work/deep.db")" deep
 is 'one that never answers is left' "$(go mute)" 1;         is '  and the last good one is in use' "$(in_use)" two
 is 'an app that will not stop is left alone' "$(STOP_CMD=$t/deaf START_CMD=$t/deaf go one)" 3; is '  with nothing changed' "$(in_use)" two
 is 'a version that is not there is refused' "$(go nope)" 64; is 'so is a path' "$(go ../one)" 64
+
+# The starting computer: no data yet, and no app to answer. Neither version works there, and data/ must still be its owner's.
+"$t/stop"; sleep 2; mkdir -p "$t/empty/data"; chmod 700 "$t/empty/data"; ln -s "$t/versions" "$t/empty/versions"; ln -s "$t/empty/versions/one" "$t/empty/current"
+c=0; STOP_CMD=$t/deaf START_CMD=$t/deaf WAIT_SECONDS=4 "$here/switch-version.sh" "$t/empty" two >/dev/null 2>&1 || c=$?
+is 'with nothing to answer, neither works' "$c" 2; is '  and an empty data folder keeps its mode' "$(stat -c %a "$t/empty/data")" 700
