@@ -183,6 +183,7 @@ const PLANS = [
   ['Grok', /(^|\.)(x\.ai|grok\.com)$/],
   /* The one for the rest of the world: the other wants a Chinese phone number. */
   ['Kimi', /(^|\.)kimi\.ai$/],
+  ['Hugging Face', /(^|\.)huggingface\.co$/],
 ];
 
 /** Log In for every plan that has one: its company's own page has to come up, inside the app and with something on it. */
