@@ -5,7 +5,7 @@ import {
   RecordingFailed,
   TARGET_SAMPLE_RATE,
   startRecording,
-  toMono16k,
+  to16k,
   type RecorderEnv,
 } from './record.js';
 
@@ -26,62 +26,30 @@ import {
  * Nothing is worse than that, including doing nothing.
  */
 
-/** A recorder that can be driven frame by frame, with no browser anywhere. */
-function fakeEnv(
-  over: Partial<RecorderEnv> & { chunkSizes?: number[]; clock?: { t: number } } = {},
-): RecorderEnv & { stopped: () => number; live: () => boolean } {
+/** A microphone with no browser anywhere. */
+function fakeEnv(over: Partial<RecorderEnv> & { sound?: Float32Array; clock?: { t: number } } = {}): RecorderEnv & { stopped: () => number; live: () => boolean } {
   const clock = over.clock ?? { t: 0 };
   let stops = 0;
   let open = false;
-
-  const tracks = [
-    {
-      stop: () => {
-        stops += 1;
-        open = false;
-      },
+  const track = {
+    stop: () => {
+      stops += 1;
+      open = false;
     },
-  ];
-  const stream = { getTracks: () => tracks } as unknown as MediaStream;
-
-  class FakeRecorder {
-    state: 'inactive' | 'recording' = 'inactive';
-    ondataavailable: ((e: BlobEvent) => void) | null = null;
-    onstop: (() => void) | null = null;
-    start(): void {
-      this.state = 'recording';
-    }
-    stop(): void {
-      this.state = 'inactive';
-      for (const size of over.chunkSizes ?? [64]) {
-        this.ondataavailable?.({ data: new Blob([new Uint8Array(size)]) } as BlobEvent);
-      }
-      this.onstop?.();
-    }
-  }
-
+  };
+  const stream = { getTracks: () => [track] } as unknown as MediaStream;
   return {
-    getUserMedia: over.getUserMedia ?? (async () => {
-      open = true;
-      return stream;
-    }),
-    Recorder: (over.Recorder ?? FakeRecorder) as typeof MediaRecorder,
-    decode: over.decode ?? (async () => buffer(new Float32Array(1600), 16_000)),
+    getUserMedia:
+      over.getUserMedia ??
+      (async () => {
+        open = true;
+        return stream;
+      }),
+    capture: over.capture ?? (async () => ({ end: async () => ({ sound: over.sound ?? new Float32Array(4800), rate: 48_000 }) })),
     now: over.now ?? (() => clock.t),
     stopped: () => stops,
     live: () => open,
   };
-}
-
-/** A stand-in AudioBuffer; only the three members used are needed. */
-function buffer(data: Float32Array, sampleRate: number, channels = 1): AudioBuffer {
-  const all = Array.from({ length: channels }, () => data);
-  return {
-    numberOfChannels: channels,
-    sampleRate,
-    length: data.length,
-    getChannelData: (i: number) => all[i] as Float32Array,
-  } as unknown as AudioBuffer;
 }
 
 describe('holding the button', () => {
@@ -93,8 +61,7 @@ describe('holding the button', () => {
     const out = await rec.stop();
 
     expect(out.ms).toBe(2_000);
-    expect(out.samples).toBeInstanceOf(Float32Array);
-    expect(out.samples.length).toBeGreaterThan(0);
+    expect(out.samples.length).toBe(1600);
   });
 
   /*
@@ -137,14 +104,15 @@ describe('holding the button', () => {
     expect(env.stopped()).toBe(1);
   });
 
-  it('turns the microphone off when decoding throws', async () => {
+  it('turns the microphone off when it can’t be heard at all', async () => {
+    const env = fakeEnv({ capture: () => Promise.reject(new Error('no sound system')) });
+    await expect(startRecording(env)).rejects.toThrow(RecordingFailed);
+    expect(env.live()).toBe(false);
+  });
+
+  it('turns the microphone off when what it heard is lost', async () => {
     const clock = { t: 0 };
-    const env = fakeEnv({
-      clock,
-      decode: async () => {
-        throw new Error('not audio');
-      },
-    });
+    const env = fakeEnv({ clock, capture: async () => ({ end: () => Promise.reject(new Error('gone')) }) });
     const rec = await startRecording(env);
     clock.t = 1_000;
     await expect(rec.stop()).rejects.toThrow(RecordingFailed);
@@ -153,7 +121,7 @@ describe('holding the button', () => {
 
   it('reports an empty capture rather than returning silence', async () => {
     const clock = { t: 0 };
-    const rec = await startRecording(fakeEnv({ clock, chunkSizes: [] }));
+    const rec = await startRecording(fakeEnv({ clock, sound: new Float32Array(0) }));
     clock.t = 1_000;
     await expect(rec.stop()).rejects.toThrow(/nothing was captured/);
   });
@@ -196,45 +164,19 @@ describe('what the person is told when it does not work', () => {
 });
 
 describe('getting audio into the shape a model takes', () => {
-  it('leaves audio alone when it is already 16kHz mono', () => {
-    const data = new Float32Array([0, 0.5, -0.5, 1]);
-    expect(Array.from(toMono16k(buffer(data, TARGET_SAMPLE_RATE)))).toEqual(Array.from(data));
+  it('leaves it alone when it is already at the right rate', () => {
+    const sound = new Float32Array([0, 0.5, -0.5, 1]);
+    expect(to16k(sound, TARGET_SAMPLE_RATE)).toBe(sound);
   });
-
-  it('resamples 48kHz down to 16kHz', () => {
-    const out = toMono16k(buffer(new Float32Array(48_000), 48_000));
-    expect(out.length).toBe(16_000);
+  it('brings a microphone’s rate down, keeping its length in time', () => {
+    expect(to16k(new Float32Array(48_000), 48_000).length).toBe(16_000);
+    expect(to16k(new Float32Array(44_100), 44_100).length).toBe(16_000);
+    expect(to16k(new Float32Array(2), 48_000).length).toBe(1);
   });
-
-  /*
-   * Averaged, not first-channel-wins. On a stereo capture where the speaker sat
-   * nearer one microphone, keeping only the left channel halves the level or
-   * loses the voice altogether.
-   */
-  it('averages channels rather than keeping the first', () => {
-    const left = new Float32Array([1, 1, 1, 1]);
-    const audio = {
-      numberOfChannels: 2,
-      sampleRate: TARGET_SAMPLE_RATE,
-      length: 4,
-      getChannelData: (i: number) => (i === 0 ? left : new Float32Array([0, 0, 0, 0])),
-    } as unknown as AudioBuffer;
-    expect(Array.from(toMono16k(audio))).toEqual([0.5, 0.5, 0.5, 0.5]);
-  });
-
-  it('does not mutate the buffer it was handed', () => {
-    const data = new Float32Array([1, 1]);
-    const audio = {
-      numberOfChannels: 2,
-      sampleRate: TARGET_SAMPLE_RATE,
-      length: 2,
-      getChannelData: () => data,
-    } as unknown as AudioBuffer;
-    toMono16k(audio);
-    expect(Array.from(data)).toEqual([1, 1]);
-  });
-
-  it('never returns an empty array for audio that had samples', () => {
-    expect(toMono16k(buffer(new Float32Array(10), 48_000)).length).toBeGreaterThan(0);
+  it('averages, so a hiss too high to keep goes quiet instead of turning into something else', () => {
+    const hiss = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 0.9 : -0.9));
+    expect(Math.max(...to16k(hiss, 48_000).map(Math.abs))).toBeLessThan(0.31);
+    const voice = Float32Array.from({ length: 4800 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 200 * i) / 48_000));
+    expect(Math.max(...to16k(voice, 48_000))).toBeGreaterThan(0.49);
   });
 });

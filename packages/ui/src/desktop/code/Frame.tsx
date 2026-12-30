@@ -227,7 +227,7 @@ export function Welcome({ session: s, cmd, does }: { session: CodeSession; cmd: 
           <span className={p('vwel-mark')} />
           <span>
             <b>Lobstack Code</b>
-            <small className={p('muted')}>Write agents in Astac, and any other code, with an{'\u00a0'}agent{'\u00a0'}beside{'\u00a0'}you</small>
+            <small className={p('muted')}>Write agents in Astac, and any other code, with an agent beside you</small>
           </span>
         </div>
         <div className={p('vwel-cols')}>

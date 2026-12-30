@@ -25,6 +25,7 @@ on:
       # Speaking and hearing: a worker and files of its own, fetched on the spot.
       - 'packages/server/src/voice/**'
       - 'packages/ui/src/lib/speech.ts'
+      - 'packages/ui/src/lib/record.ts'
       - 'packages/ui/src/lib/transcribe.ts'
       - 'packages/server/src/workspaces/**'
       - 'packages/store/src/schema.ts'
