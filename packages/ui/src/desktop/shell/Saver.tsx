@@ -288,6 +288,8 @@ export function Saver({ actions }: { actions: Actions }): JSX.Element | null {
     for (const t of TOUCH) globalThis.addEventListener(t, touch, { capture: true, passive: false });
     /* By the clock and not one long timer, which a sleeping computer stops. */
     const look = setInterval(() => {
+      /* Somebody logging in on a company's page: that page keeps their typing to itself, so nothing is heard of it here. */
+      if (!on && document.querySelector('.os-lfslot')) last = Date.now();
       if (on) {
         const s = Math.floor((Date.now() - since) / 20_000) % 4;
         box.current?.style.setProperty('--sx', `${[0, 18, -14, 9][s]}px`);

@@ -106,11 +106,11 @@ export interface OutsideAgentEntry {
   savedLogin?: string;
   /**
    * On Windows it runs its commands in Git Bash and finds it through `git` on
-   * PATH, which a desktop app's PATH may not have (server git.ts). Its own
-   * variable, `CLAUDE_CODE_GIT_BASH_PATH`, is set to the one Git for Windows
-   * installed when the person hasn't set it.
+   * PATH, which a desktop app's PATH may not have (server git.ts). This is its
+   * own variable for where that is, set to the one Git for Windows installed
+   * when the person hasn't set it.
    */
-  gitBash?: boolean;
+  gitBash?: string;
   /**
    * Its own modes that ask before every change, best first (AcpAgentLaunch.askingModes).
    * Read from each adapter's own source at the pinned version.
@@ -159,7 +159,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
     // CLAUDE_CODE_GIT_BASH_PATH: where Git Bash is on Windows. Not a secret, and without it Claude Code can't run a command there.
     envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH'],
-    gitBash: true,
+    gitBash: 'CLAUDE_CODE_GIT_BASH_PATH',
     /*
      * claude-agent-acp 0.109.1 starts a session in "auto" (Claude decides
      * what to ask) unless the person's settings name another; "default" is
@@ -283,8 +283,26 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
   { id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN, envKeys: ['MISTRAL_API_KEY'] },
   { id: 'cline', name: 'Cline', homepage: 'https://cline.bot/cli', source: reg('cline'), detect: ['cline'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'qoder', name: 'Qoder', homepage: 'https://qoder.com', source: reg('qoder'), detect: ['qodercli'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
-  // Kimi Code and the older Kimi CLI both start as `kimi acp`, so they are one entry.
-  { id: 'kimi', name: 'Kimi Code', homepage: 'https://moonshotai.github.io/kimi-code/', source: reg('kimi-code'), detect: ['kimi'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['MOONSHOT_API_KEY'] },
+  /*
+   * Kimi Code and the older Kimi CLI both start as `kimi acp`, so they are one
+   * entry. Installed by us when it isn't here: it is how a Kimi plan logs in
+   * (planPrograms.ts KimiProgram).
+   */
+  {
+    id: 'kimi',
+    name: 'Kimi Code',
+    vendor: 'Moonshot AI',
+    homepage: 'https://moonshotai.github.io/kimi-code/',
+    source: reg('kimi-code'),
+    detect: ['kimi'],
+    launch: { kind: 'bin', args: ['acp'] },
+    auth: OWN,
+    envKeys: ['MOONSHOT_API_KEY', 'KIMI_CODE_HOME', 'KIMI_SHELL_PATH'],
+    popular: true,
+    pinned: 'kimi',
+    askingModes: ['default'],
+    gitBash: 'KIMI_SHELL_PATH',
+  },
   { id: 'devin', name: 'Devin', homepage: 'https://docs.devin.ai/cli', source: reg('devin'), detect: ['devin'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   { id: 'codebuddy-code', name: 'CodeBuddy Code', homepage: 'https://www.codebuddy.cn/cli/', source: reg('codebuddy-code'), detect: ['codebuddy'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'autohand', name: 'Autohand Code', homepage: 'https://github.com/autohandai/code-cli/blob/main/docs/guides/ACP.md', source: reg('autohand'), detect: ['autohand'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
@@ -482,9 +500,9 @@ export function windowsGitBash(env: NodeJS.ProcessEnv, exists: (p: string) => bo
 
 /** What an agent's own environment gets from us, on this platform: Git Bash for one that needs it. */
 export function launchEnvFor(entry: OutsideAgentEntry, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, exists?: (p: string) => boolean): Record<string, string> | undefined {
-  if (!entry.gitBash || platform !== 'win32' || env.CLAUDE_CODE_GIT_BASH_PATH) return undefined;
+  if (!entry.gitBash || platform !== 'win32' || env[entry.gitBash]) return undefined;
   const bash = windowsGitBash(env, exists);
-  return bash ? { CLAUDE_CODE_GIT_BASH_PATH: bash } : undefined;
+  return bash ? { [entry.gitBash]: bash } : undefined;
 }
 
 /** One argument on a Windows command line, quoted the way cmd.exe and the C runtime read it back. */

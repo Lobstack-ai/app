@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Bot, LocalToolSpec, PermissionAsk } from '@harness/core';
@@ -110,6 +111,18 @@ describe('installing', () => {
     expect(await check.handler({ program: TELL() })).toMatchObject({ ok: true, name: 'Morning', runs: 'every day at 9:00' });
     await expect(card({ program: TELL(), why: 'x', payees: { Figma: 'figma.com' } })).rejects.toThrow('wallet address');
     await expect(card({ program: TELL(), why: 'x', mail_from: 'nope' })).rejects.toThrow('email address');
+  });
+
+  it('checks a program where it is, in a project, and nowhere outside it', async () => {
+    const project = mkdtempSync(join(tmpdir(), 'astac-project-'));
+    writeFileSync(join(project, 'morning.astc'), TELL());
+    const list = (at: string | null) => new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: kit.store.bots.list()[0]!, dir, connectors: { appTools: async () => [] }, now: () => clock.now, project: at }).map((t) => [t.name, t]));
+    const check = list(project).get('check_astac_program')!;
+    expect(await check.handler({ path: 'morning.astc' })).toMatchObject({ ok: true, name: 'Morning' });
+    expect(JSON.stringify(await check.handler({ path: '../morning.astc' }).catch((e: Error) => e.message))).not.toContain('"ok":true');
+    // Without a project there is no path to give.
+    expect(JSON.stringify(list(null).get('check_astac_program')!.parameters)).not.toContain('path');
+    rmSync(project, { recursive: true, force: true });
   });
 
   it('says plainly what it can’t do yet', async () => {

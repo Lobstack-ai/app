@@ -1,6 +1,6 @@
 import { useEarlier } from '../../lib/earlier.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Approval, AstacChecked, Bot, CodeProposal, CodeSessionRow, Message, Run, Step, Thread, ToolCall } from '@harness/core';
+import { parseHistoryLink, type Approval, type Artifact, type AstacChecked, Bot, CodeProposal, CodeSessionRow, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { dmChannelFor } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -12,8 +12,11 @@ import { startRecording } from '../../lib/record.js';
 import { transcribe } from '../../lib/transcribe.js';
 import { ApprovalCard } from '../lob/Approval.js';
 import { SetupCard } from '../lob/Cards.js';
+import { Made } from '../lob/FileTile.js';
 import { Chip, Steps } from '../lob/Steps.js';
+import { artifactTarget } from '../../components/ArtifactViewer.js';
 import { setupAskOf } from '../../components/SetupCard.js';
+import { openFile } from '../openFile.js';
 import { CodingAgentButton, CodingLogo, CODING_AGENTS, ModelButton } from '../ModelPicker.js';
 import { changeModels } from '../models.js';
 import { G, p } from '../p.js';
@@ -40,6 +43,28 @@ interface Settled {
   yes: boolean;
 }
 
+/** Where a link in what it wrote goes: a file it made here, one in the project, or another conversation. It used to go nowhere. */
+export function whereTo(href: string, made: readonly Artifact[], messages: readonly Message[], project: readonly string[]): { kind: 'made'; file: Artifact } | { kind: 'project'; path: string } | { kind: 'message'; id: string } | { kind: 'elsewhere'; threadId: string; messageId: string | null } | null {
+  const past = parseHistoryLink(href);
+  if (past) {
+    if (!messages.some((m) => m.id === past.messageId)) return { kind: 'elsewhere', threadId: past.threadId, messageId: past.messageId };
+    const its = made.find((x) => x.messageId === past.messageId);
+    return its ? { kind: 'made', file: its } : { kind: 'message', id: past.messageId! };
+  }
+  let path = href.split(/[?#]/)[0]!;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    /* as it was written */
+  }
+  path = path.replace(/^\.?\//, '');
+  if (!path) return null;
+  const file = [...made].reverse().find((x) => x.name === path || x.title === path);
+  if (file) return { kind: 'made', file };
+  const there = project.find((x) => x === path) ?? project.filter((x) => x.endsWith(`/${path}`));
+  return typeof there === 'string' ? { kind: 'project', path: there } : there.length === 1 ? { kind: 'project', path: there[0]! } : null;
+}
+
 const GOING = new Set<Run['status']>(['queued', 'running', 'awaiting_approval']);
 const put = <T extends { id: string }>(list: readonly T[], x: T): T[] => (list.some((y) => y.id === x.id) ? list.map((y) => (y.id === x.id ? x : y)) : [...list, x]);
 
@@ -55,6 +80,8 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const [runs, setRuns] = useState<Run[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
   const [calls, setCalls] = useState<ToolCall[]>([]);
+  /* Files it made in the conversation, not in the project: a document, a picture. */
+  const [made, setMade] = useState<Artifact[]>([]);
   const [run, setRun] = useState<{ id: string; quiet: boolean } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
@@ -92,6 +119,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
     setRuns([]);
     setSteps([]);
     setCalls([]);
+    setMade([]);
     setProblem(null);
   }, []);
   useEffect(() => {
@@ -121,6 +149,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       setRuns(v.runs);
       setSteps(v.steps);
       setCalls(v.toolCalls);
+      setMade(v.artifacts);
       const going = v.runs.find((r) => GOING.has(r.status));
       if (going) setRun({ id: going.id, quiet: false });
       const of = state.bots.find((b) => b.id === v.thread.botId);
@@ -142,12 +171,15 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       setRuns((was) => [...v.runs.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
       setSteps((was) => [...v.steps.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
       setCalls((was) => [...v.toolCalls.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
+      setMade((was) => [...v.artifacts.filter((r) => !was.some((x) => x.id === r.id)), ...was]);
       setEarlier(v.earlier ?? 0);
     } catch (err) {
       s.say(err);
     }
   });
 
+  const messagesNow = useRef(messages);
+  messagesNow.current = messages;
   /* The conversation as it goes. */
   useEffect(() => {
     if (!at) return undefined;
@@ -161,6 +193,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
       actions.listen('message.delta', (d) => {
         if (d.threadId === at) setMessages((was) => was.map((m) => (m.id === d.messageId ? { ...m, bodyMd: m.bodyMd + d.text } : m)));
       }),
+      actions.listen('artifact.created', ({ artifact }) => setMade((was) => (messagesNow.current.some((m) => m.id === artifact.messageId) ? put(was, artifact) : was))),
       actions.listen('step.created', step),
       actions.listen('step.updated', step),
       actions.listen('run.updated', ({ run: now }) => {
@@ -312,7 +345,14 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
               const link = (e.target as Element).closest('a');
               if (!link) return;
               e.preventDefault();
-              if (/^https?:/i.test(link.href)) void openUrl(link.href);
+              const href = link.getAttribute('href') ?? '';
+              if (/^https?:/i.test(href)) return void openUrl(href);
+              const goes = whereTo(href, made, messages, s.files ?? []);
+              if (goes?.kind === 'made') openFile(artifactTarget(goes.file));
+              else if (goes?.kind === 'project') void s.openFile(goes.path);
+              else if (goes?.kind === 'message') body.current?.querySelector(`[data-m="${goes.id}"]`)?.scrollIntoView({ block: 'start' });
+              else if (goes?.kind === 'elsewhere') void actions.openThreadAt(goes.threadId, goes.messageId);
+              else s.note('That isn’t a file here. Ask it to put the words in its answer');
             }}
           >
             {earlier > 0 ? (
@@ -326,9 +366,10 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
               const its = runs.find((r) => r.messageId === m.id);
               const end = i === messages.length - 1;
               return (
-                <div key={m.id} className={p('vc-ag')}>
+                <div key={m.id} data-m={m.id} className={p('vc-ag')}>
                   {messages[i - 1]?.authorKind === 'bot' ? null : <Who bot={bot} coder={coder} note={coder.modelName} />}
                   <Did m={m} run={its} steps={steps} calls={calls} onReceipt={() => its && actions.setView({ kind: 'run', runId: its.id })} />
+                  <Made files={made.filter((x) => x.messageId === m.id)} />
                   {settled.filter((x) => x.after === m.id).map((x) => (
                     <Change key={x.proposal.path + x.proposal.id} session={s} x={x.proposal} said={x.yes ? 'yes' : 'no'} />
                   ))}

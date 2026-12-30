@@ -298,7 +298,7 @@ function MyModels({ all, sub, ...x }: { all: readonly Listing[]; sub: string } &
                 const count = v.models.filter((m) => m.maker === v.makers.find((k) => k.plan === pl.id)?.id).length;
                 return (
                   <div key={pl.id} className={p('st-card')}>
-                    <BrandTile k={w.brand} size={48} />
+                    <CompanyLogo id={w.brand} name={w.name} size={48} />
                     <span className={p('st-cb')}>
                       <b className={p('clip')}>{w.name}</b>
                       <small className={p('muted clip')}>{w.models}</small>

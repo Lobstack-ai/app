@@ -55,6 +55,8 @@ const KNOWN: Readonly<Record<string, string>> = {
   deepinfra: 'https://api.deepinfra.com/v1/openai',
   cerebras: 'https://api.cerebras.ai/v1',
   perplexity: 'https://api.perplexity.ai',
+  /* models.dev gives its Anthropic address; this is the OpenAI one (platform.minimax.io/docs, 2026-12-29). */
+  'minimax-coding-plan': 'https://api.minimax.io/v1',
 };
 
 /** An address a key could be sent to: https, a real host, nothing to fill in. */
@@ -122,7 +124,7 @@ let shipped: Catalog | null = null;
 export const shippedCatalog = (): Catalog => (shipped ??= JSON.parse(gunzipSync(Buffer.from(CATALOG_GZ, 'base64')).toString('utf8')) as Catalog);
 
 /** Where a seller's key is sent. Null: Lobstack can't use a key there. */
-export const addressOf = (seller: string): string | null => (Object.hasOwn(shippedCatalog().sellers, seller) ? shippedCatalog().sellers[seller]!.api : null);
+export const addressOf = (seller: string): string | null => (Object.hasOwn(shippedCatalog().sellers, seller) ? KNOWN[seller] ?? shippedCatalog().sellers[seller]!.api : null);
 
 const FLAG: Readonly<Record<CatalogFilter, (m: Kept) => boolean>> = {
   tools: (m) => m.f.includes('t'),

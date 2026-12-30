@@ -93,7 +93,7 @@ interface Kit {
   behave: Record<string, Behave>;
   steps: PlanProgress[];
   programs: { facts: ProgramFacts; loggedOut: number; logins: number };
-  net: { spentMonth: number; keyOk: boolean; openList: boolean };
+  net: { spentMonth: number; keyOk: boolean; openList: boolean; answer?: (url: string, init?: RequestInit) => Response | null };
   flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
   dir: string;
   local: string[];
@@ -111,7 +111,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const behave: Kit['behave'] = {};
   const steps: PlanProgress[] = [];
   const programs = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
-  const net = { spentMonth: 1.25, keyOk: true, openList: false };
+  const net: Kit['net'] = { spentMonth: 1.25, keyOk: true, openList: false };
   const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
   const local: string[] = [];
   const coming: Kit['coming'] = { at: null };
@@ -127,9 +127,11 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     'at-groq': { ...engine('groq', 'byok', ['openai/gpt-oss-120b']), auth: async () => ({ authenticated: net.keyOk, method: 'byok', detail: net.keyOk ? '' : 'The vendor rejected that key: no' }) },
     local: engine('local', 'local', []),
   };
-  const pool = new EnginePool({ make: async (e) => pooled[e] ?? Promise.reject(new Error(`no ${e}`)), hereOnly: () => flags.hereOnly });
+  const pool = new EnginePool({ make: async (e) => pooled[e] ?? (net.answer && e.startsWith('at-') ? (pooled[e] = engine(e, 'byok', [])) : undefined) ?? Promise.reject(new Error(`no ${e}`)), hereOnly: () => flags.hereOnly });
   const list = new ModelsList({ file: null, now: () => flags.now, online: () => false });
-  const fetchImpl = (async (url: string) => {
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const own = net.answer?.(url, init);
+    if (own) return own;
     if (url === 'https://api.groq.com/openai/v1/models') return new Response('{}', { status: net.openList ? 200 : 401 });
     if (url.endsWith('/api/v1/key')) return net.keyOk ? Response.json({ data: { usage_monthly: net.spentMonth } }) : new Response('', { status: 401 });
     if (url.endsWith('/api/v1/models')) return Response.json({ data: [
@@ -279,6 +281,21 @@ describe('connecting a plan', () => {
     await expect(k.service.finish(k.store, { plan: 'claude', agents: [] })).rejects.toThrow(/isn’t connected/);
   });
 
+  it('OpenRouter’s page is never lost to the answer that comes after it', async () => {
+    const k = await kit();
+    /* What the window gets: the answer to `plan.start`, and the news. They cross on the way. */
+    const answer = k.service.connectPlan('openrouter');
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.url; i++) await tick();
+    const news = k.steps.at(-1)!;
+    expect(news).toMatchObject({ state: 'waiting', url: expect.stringMatching(/^https:\/\/openrouter\.ai\/auth\?/) });
+    expect(answer).toMatchObject({ state: 'checking', url: null });
+    expect(news.n).toBeGreaterThan(answer.n);
+    /* A second try's news is later than anything the first one said. */
+    const last = Math.max(...k.steps.map((s) => s.n));
+    expect(k.service.connectPlan('openrouter').n).toBeGreaterThan(last);
+    await k.service.cancel('openrouter');
+  });
+
   it('Gemini asks for a key, and says why', async () => {
     const k = await kit();
     for (const plan of ['googlegemini']) {
@@ -350,7 +367,7 @@ describe('a run', () => {
     const r = await k.say('send it');
     expect(r.run.status).toBe('failed');
     expect(r.run.error).toContain('part way through');
-    expect(r.run.error).toContain('Lobstack Gateway');
+    expect(r.run.error).toContain('Lobstack');
     expect(k.seen).toHaveLength(1);
     expect((await k.say('and now?')).text).toBe('gateway answered.');
     /* It never said for how long, so no time is shown. */
@@ -582,3 +599,151 @@ describe('a key for a company in the catalog', () => {
     await expect((async () => h['models.catalog']({}, k.deps('person')))()).rejects.toThrow(/Only the person who runs/);
   });
 });
+
+describe('plans that are companies in the catalog', () => {
+  const HF = 'https://huggingface.co';
+  const FILE = 'https://www.lobstack.ai/.well-known/oauth-cimd';
+  /** Hugging Face, and Lobstack's own file about itself, as `fetch`. */
+  function company(k: Kit, o: { file?: boolean; lasts?: number } = {}): { asked: Array<{ url: string; body: string; auth: string }>; refuse: { again: boolean } } {
+    const asked: Array<{ url: string; body: string; auth: string }> = [];
+    const refuse = { again: false };
+    let n = 0;
+    k.net.answer = (url, init) => {
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
+      const body = String(init?.body ?? '');
+      asked.push({ url, body, auth });
+      if (url === FILE) return o.file === false ? new Response('', { status: 404 }) : Response.json({ client_id: FILE, client_name: 'Lobstack' });
+      if (url === `${HF}/oauth/token`) return body.includes('refresh_token=') && refuse.again ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : Response.json({ access_token: `hf_oauth_${(n += 1)}`, refresh_token: `hf_refresh_${n}`, expires_in: o.lasts ?? 28_800 });
+      if (url === `${HF}/api/whoami-v2`) return /hf_(oauth|good)_/.test(auth) ? Response.json({ name: 'dana', isPro: true }) : Response.json({ error: 'no' }, { status: 401 });
+      if (url === `${HF}/oauth/revoke`) return new Response('');
+      if (url.endsWith('/models')) return Response.json({ data: [] });
+      return null;
+    };
+    return { asked, refuse };
+  }
+  const until = async (k: Kit, state: string): Promise<PlanProgress> => {
+    for (let i = 0; i < 200 && k.steps.at(-1)?.state !== state; i++) await tick();
+    expect(k.steps.at(-1)?.state).toBe(state);
+    return k.steps.at(-1)!;
+  };
+  /** The person says yes on the page: it comes back to this computer with a code. */
+  const allow = async (url: string): Promise<void> => {
+    const at = new URL(url);
+    expect(at.origin).toBe(HF);
+    expect(at.searchParams.get('client_id')).toBe(FILE);
+    expect(at.searchParams.get('scope')).toBe('openid profile inference-api');
+    const back = new URL(at.searchParams.get('redirect_uri')!);
+    expect(back.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    back.searchParams.set('code', 'abc');
+    back.searchParams.set('state', at.searchParams.get('state')!);
+    expect((await fetch(back)).status).toBe(200);
+  };
+  const connect = async (k: Kit): Promise<void> => {
+    k.service.connectPlan('huggingface');
+    await allow((await until(k, 'waiting')).url!);
+    const ready = await until(k, 'ready');
+    expect(ready).toMatchObject({ account: 'dana', planName: 'PRO' });
+    await k.service.finish(k.store, { plan: 'huggingface', agents: [k.bot.id] });
+  };
+  const planIn = async (k: Kit, id: PlanId) => (await k.service.view(k.store)).plans.find((x) => x.id === id)!;
+
+  it('Hugging Face is logged in to on its own page, and an agent works on it', async () => {
+    const k = await kit();
+    const { asked } = company(k);
+    await connect(k);
+    expect(asked.find((a) => a.url.endsWith('/oauth/token'))!.body).toMatch(/grant_type=authorization_code.*code_verifier=/);
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: true, by: 'login', plan: 'PRO', account: 'dana', problem: null });
+    const { text, run } = await k.say('hello');
+    expect(text).toBe('at-huggingface answered.');
+    expect(run.route?.paid).toMatchObject({ way: 'key', plan: 'huggingface', label: 'Your Hugging Face plan' });
+    expect(k.seen.at(-1)!.model ?? k.seen.at(-1)!.spec.model).toMatch(/GLM-/);
+    /* No key and no token in the file of what is known. */
+    expect(readFileSync(join(k.dir, 'plans.json'), 'utf8')).not.toMatch(/hf_/);
+  });
+
+  it('its key is changed for a new one before it runs out, without stopping what runs', async () => {
+    const k = await kit();
+    const { asked, refuse } = company(k);
+    await connect(k);
+    await k.say('hello');
+    const again = (): number => asked.filter((a) => a.body.includes('grant_type=refresh_token')).length;
+    expect(again()).toBe(0);
+    expect(k.service.sellerKeyNow('huggingface')).toBe('hf_oauth_1');
+    k.flags.now += 7 * 3_600_000;
+    await k.say('hello again');
+    expect(again()).toBe(1);
+    expect(k.service.sellerKeyNow('huggingface')).toBe('hf_oauth_2');
+    /* Refused, it is used to its end; then the person is told, and work goes on another way. */
+    refuse.again = true;
+    k.flags.now += 7 * 3_600_000;
+    await k.say('still here');
+    expect((await planIn(k, 'huggingface')).problem).toBeNull();
+    k.flags.now += 2 * 3_600_000;
+    await k.say('later');
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: false, by: 'login', problem: 'Hugging Face logged Lobstack out. Log in again' });
+  });
+
+  it('asks for a key instead when its log-in page can’t be used from here', async () => {
+    const k = await kit();
+    company(k, { file: false });
+    k.service.connectPlan('huggingface');
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.needsKey; i++) await tick();
+    expect(k.steps.at(-1)).toMatchObject({ state: 'waiting', needsKey: true });
+    /* The page works again: a second try starts clean, and isn't sent to a key by the first one's end. */
+    company(k);
+    const from = k.steps.length;
+    k.service.connectPlan('huggingface');
+    expect((await until(k, 'waiting')).url).toContain('/oauth/authorize');
+    expect(k.steps.slice(from).some((x) => x.needsKey)).toBe(false);
+    await expect(k.service.key('huggingface', 'hf_bad_1234')).rejects.toThrow('Hugging Face doesn’t know that key');
+    await k.service.key('huggingface', 'hf_good_1234');
+    expect(k.steps.at(-1)).toMatchObject({ state: 'ready', planName: 'PRO' });
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: true, by: 'key', account: 'dana' });
+    await k.service.logout('huggingface');
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: false, by: null });
+    expect((await k.service.view(k.store)).sellers).toEqual([]);
+  });
+
+  it('logged in but not allowed, nothing is kept and the key is given back', async () => {
+    const k = await kit();
+    const { asked } = company(k);
+    k.service.connectPlan('huggingface');
+    await allow((await until(k, 'waiting')).url!);
+    await until(k, 'ready');
+    await k.service.cancel('huggingface');
+    await tick();
+    expect(asked.some((a) => a.url.endsWith('/oauth/revoke') && a.body.includes('hf_oauth_1'))).toBe(true);
+    expect(await planIn(k, 'huggingface')).toMatchObject({ on: false, by: null });
+    await expect(k.service.finish(k.store, { plan: 'huggingface', agents: [] })).rejects.toThrow('isn’t connected yet. Log in first');
+  });
+
+  it('says why DeepSeek is a key, and each plan starts agents on its own newest model', async () => {
+    const k = await kit();
+    company(k);
+    expect(k.service.connectPlan('deepseek')).toMatchObject({ needsKey: true, url: 'https://platform.deepseek.com/api_keys', message: expect.stringMatching(/has no plan to log in to/) });
+    for (const [plan, model] of [['deepseek', /flash/], ['opencode', /^sell:opencode-go\/glm-/], ['minimax', /\/MiniMax-M/], ['ollama', /\/glm-/], ['stepfun', /\/step-\d/], ['poe', /flash$/]] as Array<[PlanId, RegExp]>) {
+      await k.service.key(plan, 'key_good_12345678');
+      await k.service.finish(k.store, { plan, agents: [k.bot.id] });
+      expect(k.store.bots.get(k.bot.id)!.modelPolicy.primary, plan).toMatch(model);
+      expect((await planIn(k, plan)).on, plan).toBe(true);
+    }
+  });
+
+  it('a plan sold for work you’re there for isn’t used by an agent on its own', async () => {
+    const k = await kit();
+    company(k);
+    k.flags.gateway = false;
+    await k.service.key('minimax', 'sk-cp-good_12345678');
+    await k.service.finish(k.store, { plan: 'minimax', agents: [k.bot.id] });
+    const bot = k.store.bots.get(k.bot.id)!;
+    expect((await k.service.waysForBot(bot))!.ways[0]!.paid.plan).toBe('minimax');
+    const alone = (await k.service.waysForBot(bot, { alone: true }))!;
+    expect(alone.ways).toEqual([]);
+    expect(alone.none).toContain('MiniMax sells its plan for work you’re there for');
+    /* With another way connected, that one does the work. */
+    k.service.set(k.store, 'auto', bot.id);
+    await k.service.key('deepseek', 'key_good_12345678');
+    expect((await k.service.waysForBot(k.store.bots.get(bot.id)!, { alone: true }))!.ways.map((w) => w.paid.plan)).toEqual(['deepseek']);
+  });
+});
+

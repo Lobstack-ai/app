@@ -88,6 +88,8 @@ import {
   COMPUTER_SESSION_MS,
   type DesktopAction,
   allowedUnder,
+  CODE_TOOLS,
+  PROJECT_TOOL_ROUNDS,
   type Restriction,
   type ConnectorResult,
   asksForScreen,
@@ -2165,7 +2167,7 @@ export class Orchestrator {
    */
   private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
     if (active.engine || !this.plans) return;
-    const found = await this.plans.waysForBot(bot);
+    const found = await this.plans.waysForBot(bot, { alone: active.unattended });
     if (!found) return;
     const [first, ...rest] = found.ways;
     if (!first) throw new Error(found.none);
@@ -3183,11 +3185,12 @@ export class Orchestrator {
 
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
     const programs = this.astacPrograms();
-    localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors }));
+    localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors, project: worktree?.path ?? null }));
     if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
-    const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : localTools;
+    const coding = this.coding.has(thread.id) && worktree !== null;
+    const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : coding ? localTools.filter((t) => CODE_TOOLS.has(t.name)) : localTools;
     const restriction = toolAllowlist?.length
       ? this.restrictionFor(active, toolAllowlist, localTools.filter((t) => !allowed.includes(t)).map((t) => t.name))
       : undefined;
@@ -3253,6 +3256,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
+      ...(coding || (worktree && !active.unattended) ? { rounds: PROJECT_TOOL_ROUNDS } : {}),
       ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, keepDays: () => astacRunsDays(this.store.workspace.get()), closing: () => this.stopping } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
@@ -4050,8 +4054,11 @@ export class Orchestrator {
    */
   /** Conversations whose next run was asked for in Lobstack Code, in a copy made ready for it. */
   private readonly handed = new Set<Id>();
+  /** Conversations in Lobstack Code: a coder's tools, and room to test what it made. */
+  private readonly coding = new Set<Id>();
   /** The next run here works in its own copy, and what it changes there is shown a file at a time. */
   handedOver(threadId: Id, edits: boolean): void {
+    this.coding.add(threadId);
     if (edits) this.handed.add(threadId);
     else this.handed.delete(threadId);
   }

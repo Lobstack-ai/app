@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { register } from 'tsx/esm/api';
 
 register();
-const { ClaudeProgram, CodexProgram, CopilotProgram, GrokProgram } = await import('../packages/runtime/src/planPrograms.ts');
+const { ClaudeProgram, CodexProgram, CopilotProgram, GrokProgram, KimiProgram } = await import('../packages/runtime/src/planPrograms.ts');
 const { OutsideAgentCatalog } = await import('../packages/runtime/src/acpAgents.ts');
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
@@ -76,6 +76,7 @@ const PLANS = {
   codex: [() => new CodexProgram(of('codex')), /(^|\.)openai\.com$/],
   copilot: [() => new CopilotProgram(of('copilot')), /(^|\.)github\.com$/],
   grok: [() => new GrokProgram(of('grok-build')), /(^|\.)x\.ai$/],
+  kimi: [() => new KimiProgram(of('kimi')), /(^|\.)kimi\.(ai|com)$/],
 };
 let bad = 0;
 for (const [name, [make, host]] of Object.entries(PLANS)) {

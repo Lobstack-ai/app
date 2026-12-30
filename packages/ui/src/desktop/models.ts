@@ -93,6 +93,12 @@ export interface PlanWords {
   keysAt: string | null;
   /** The company lets nobody log in to it from another app, so it is a key or nothing. */
   keyOnly?: boolean;
+  /** For one of those: why it is a key, and who pays for what agents use. */
+  why?: string;
+  /** The page a key is made on, when it isn't the front of `keysAt`. */
+  keysPage?: string;
+  /** Shown under More Plans, until it is connected. */
+  more?: true;
 }
 export const PLANS: readonly PlanWords[] = [
   { id: 'claude', name: 'Claude', by: 'Anthropic', host: 'claude.ai', brand: 'claude', models: 'Claude Fable, Opus, Sonnet and Haiku', win: '5-hour window', keysAt: 'console.anthropic.com' },
@@ -100,8 +106,16 @@ export const PLANS: readonly PlanWords[] = [
   { id: 'googlegemini', name: 'Gemini', by: 'Google', host: 'accounts.google.com', brand: 'googlegemini', models: 'Gemini models', win: 'daily limit', keysAt: 'aistudio.google.com', keyOnly: true },
   { id: 'githubcopilot', name: 'GitHub Copilot', by: 'GitHub', host: 'github.com', brand: 'githubcopilot', models: 'Copilot’s models', win: 'monthly requests', keysAt: null },
   { id: 'x', name: 'Grok', by: 'SpaceXSI', host: 'accounts.x.ai', brand: 'spacexsi', sub: 'SuperGrok or X Premium+', models: 'Grok models', win: 'daily limit', keysAt: 'console.x.ai' },
+  { id: 'kimi', name: 'Kimi', by: 'Moonshot AI', host: 'kimi.ai', brand: 'kimi-code-plan-global', models: 'Kimi K3 models', win: 'week', keysAt: null },
   { id: 'mistralai', name: 'Vibe', by: 'Mistral', host: 'chat.mistral.ai', brand: 'mistralai', sub: 'Was Le Chat', models: 'Mistral Large, Flash and Codestral', win: 'daily limit', keysAt: 'console.mistral.ai' },
+  { id: 'huggingface', name: 'Hugging Face', by: 'Hugging Face', host: 'huggingface.co', brand: 'huggingface', sub: 'Free or PRO', models: 'open models from many makers', win: 'month', keysAt: 'huggingface.co', keysPage: 'https://huggingface.co/settings/tokens/new?preset=inference&displayName=Lobstack' },
+  { id: 'deepseek', name: 'DeepSeek', by: 'DeepSeek', host: 'platform.deepseek.com', brand: 'deepseek', sub: 'Pay per use', models: 'DeepSeek models', win: 'month', keysAt: 'platform.deepseek.com', keysPage: 'https://platform.deepseek.com/api_keys', keyOnly: true, why: 'DeepSeek has no plan to log in to, so this uses a key. You add money there, and DeepSeek takes from it what agents use' },
   { id: 'openrouter', name: 'OpenRouter', by: 'OpenRouter', host: 'openrouter.ai', brand: 'openrouter', models: 'models from many makers', win: 'month', keysAt: 'openrouter.ai' },
+  { id: 'opencode', name: 'OpenCode Go', by: 'OpenCode', host: 'opencode.ai', brand: 'opencode-go', models: 'GLM, Kimi, MiniMax and other coding models', win: 'month', keysAt: 'opencode.ai', keysPage: 'https://opencode.ai/go', keyOnly: true, more: true, why: 'Your Go plan comes with a key for other apps. What agents use counts against that plan' },
+  { id: 'minimax', name: 'MiniMax', by: 'MiniMax', host: 'platform.minimax.io', brand: 'minimax', sub: 'M Plan', models: 'MiniMax models', win: 'week', keysAt: 'platform.minimax.io', keysPage: 'https://platform.minimax.io/console/plan', keyOnly: true, more: true, why: 'Your plan has its own key, which starts with sk-cp. MiniMax sells it for work you’re there for, so agents working on their own use another way' },
+  { id: 'ollama', name: 'Ollama Cloud', by: 'Ollama', host: 'ollama.com', brand: 'ollama', models: 'open models, run by Ollama', win: 'week', keysAt: 'ollama.com', keysPage: 'https://ollama.com/settings/keys', keyOnly: true, more: true, why: 'Ollama gives other apps a key for your plan. What agents use counts against that plan' },
+  { id: 'stepfun', name: 'StepFun', by: 'StepFun', host: 'platform.stepfun.ai', brand: 'stepfun-ai', sub: 'Step Plan', models: 'Step models', win: 'week', keysAt: 'platform.stepfun.ai', keysPage: 'https://platform.stepfun.ai/interface-key', keyOnly: true, more: true, why: 'Step Plan comes with a key for other apps. What agents use counts against that plan' },
+  { id: 'poe', name: 'Poe', by: 'Poe', host: 'poe.com', brand: 'poe', models: 'models from many makers', win: 'month', keysAt: 'poe.com', keysPage: 'https://poe.com/api/keys', keyOnly: true, more: true, why: 'Poe gives other apps a key for your points. What agents use comes out of them' },
 ];
 export const planWords = (id: PlanId): PlanWords => PLANS.find((x) => x.id === id)!;
 export const planOf = (v: ModelsView, id: PlanId): PlanView | undefined => v.plans.find((x) => x.id === id);

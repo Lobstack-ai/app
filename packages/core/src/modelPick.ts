@@ -17,6 +17,7 @@ export const MODEL_MAKERS: readonly ModelMaker[] = [
   { id: 'openai', name: 'OpenAI', plan: 'openai' },
   { id: 'google', name: 'Google', plan: 'googlegemini' },
   { id: 'xai', name: 'xAI', plan: 'x' },
+  { id: 'kimi', name: 'Kimi', plan: 'kimi' },
   { id: 'mistral', name: 'Mistral', plan: 'mistralai' },
   { id: 'openrouter', name: 'OpenRouter', plan: 'openrouter' },
   { id: 'local', name: 'On This Computer', plan: null },

@@ -56,6 +56,10 @@ export interface SellerRecord {
   /** False: its list answers anybody, so the key hasn't been proven. */
   checked: boolean;
   problem: string | null;
+  /** Logged in on the company's page instead of pasting a key. */
+  login?: boolean;
+  account?: string | null;
+  planName?: string | null;
 }
 
 export const DEFAULT_ORDER: readonly PayWay[] = ['plans', 'local', 'gateway'];
@@ -119,7 +123,7 @@ export function cleanState(raw: unknown): ModelsState {
   for (const [id, v] of Object.entries((o['sellers'] ?? {}) as Record<string, unknown>).slice(0, 100)) {
     if (!SELLER_ID.test(id) || !v || typeof v !== 'object') continue;
     const s = v as Record<string, unknown>;
-    out.sellers[id] = { since: iso(s['since']) ?? new Date(0).toISOString(), checked: s['checked'] === true, problem: text(s['problem']) };
+    out.sellers[id] = { since: iso(s['since']) ?? new Date(0).toISOString(), checked: s['checked'] === true, problem: text(s['problem']), ...(s['login'] === true ? { login: true } : {}), account: text(s['account']), planName: text(s['planName']) };
   }
   return out;
 }

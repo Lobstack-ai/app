@@ -312,7 +312,7 @@ describe('the key rule, against the fixture daemon', () => {
 describe('engineLabel', () => {
   it('names the three choices and the mock', () => {
     expect(engineLabel('copilot')).toBe('GitHub Copilot');
-    expect(engineLabel('lobstack')).toBe('Lobstack Gateway');
+    expect(engineLabel('lobstack')).toBe('Lobstack');
     expect(engineLabel('byok')).toBe('Your own key');
     expect(engineLabel('mock')).toBe('the mock engine');
   });

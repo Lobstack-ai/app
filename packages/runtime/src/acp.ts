@@ -379,6 +379,7 @@ export const AGENT_SETTINGS_DIRS: readonly { path: string; what: string }[] = [
   { path: '.amp', what: 'Amp settings' },
   { path: '.vibe', what: 'Mistral Vibe settings' },
   { path: '.kimi', what: 'Kimi settings' },
+  { path: '.kimi-code', what: 'Kimi Code settings, hooks and MCP servers' },
   { path: '.devin', what: 'Devin settings' },
   { path: '.stakpak', what: 'Stakpak settings' },
   { path: '.goose', what: 'goose settings' },
