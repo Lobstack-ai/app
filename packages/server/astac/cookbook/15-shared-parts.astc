@@ -1,0 +1,30 @@
+// RECIPE 15: An agent made with packages, so the hard parts are already written.
+// Learn: import by name and exact version, taking only what you need, and splitting money exactly.
+import "dates@1.1.0" only next_workday, add_days
+import "tables@1.1.0" only table
+import "money@1.1.0" only split_even
+
+agent SharedParts {
+  uses files, clock
+  runs "every Friday at 16:00"
+
+  // Splits the week's shared costs, due on the first working day after a week.
+  fn main() -> Text {
+    let due = next_workday(add_days(clock.today(), 7))
+    var out = "Due {due}\n"
+    for row in table(files.read("shared.csv") else "") {
+      let people = (row.get("People") else "").split(" ")
+      let shares = split_even(parse_money(row.get("Amount") else "") else $0, people.len())
+      for i in 0..people.len() { out += "{people[i]}: {shares[i]} for {row.get("What") else "something"}\n" }
+    }
+    files.save("owed/{clock.today()}.txt", out)
+    due
+  }
+}
+
+test "splits to the cent, and skips the weekend" {
+  trial.today("2026-12-25")
+  trial.file("shared.csv", "What,Amount,People\nLunch,$10.00,Ana Bo Cy")
+  expect SharedParts.run() == "2027-01-01"
+  expect trial.read("owed/2026-12-25.txt") == "Due 2027-01-01\nAna: $3.34 for Lunch\nBo: $3.33 for Lunch\nCy: $3.33 for Lunch\n"
+}

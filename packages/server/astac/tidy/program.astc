@@ -1,5 +1,5 @@
-// Tidy Text: names, short lines and questions. Put this file beside your program and add:
-//   import "tidy.astc"
+package "tidy@1.1.0"
+// Names, short lines and questions.
 
 // A name fit for a file: "Acme, Inc." is acme-inc
 fn file_name(name: Text) -> Text {

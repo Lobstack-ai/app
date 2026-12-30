@@ -40,7 +40,7 @@ function agentsHere(deps: RpcDeps, dir: string): Array<{ name: string; powers: a
   const files = astac.loadState(dir);
   return deps.store.bots.list().filter((b) => !b.archived).flatMap((b) => {
     const source = astac.programOf(files, astacProgram(b.runtime) ?? '');
-    const r = source === null ? null : astac.install({ source, files: [], by: '', why: '', day: '2026-01-01' });
+    const r = source === null ? null : astac.install({ source, files: [], by: '', why: '', day: '2026-01-01', kept: true });
     return r?.ok ? [{ name: b.name, powers: r.agent }] : [];
   });
 }

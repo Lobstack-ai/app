@@ -83,10 +83,12 @@ export interface AgentPowers {
   /** What starts it, when that isn't a time. `of`: the folder, the table or the page. */
   on: { kind: 'mail' | 'file' | 'row' | 'page'; of: string } | null;
   apps: DeclaredApp[];
+  /** The shared parts it's made with, "dates@1.1.0", and what each may touch. */
+  packages: Array<{ name: string; uses: string[]; asksFirst: string[] }>;
 }
 
 export type Install =
-  | { ok: true; agent: AgentPowers; more: string[]; new: boolean; question: string; files: StateFile[] }
+  | { ok: true; agent: AgentPowers; more: string[]; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
   | { ok: false; problems: Problem[] };
 
 interface Exports {
@@ -137,8 +139,12 @@ function call(input: string): unknown {
   }
 }
 
-/** Check a program, run its tests, and say what installing it would allow; with `install`, the files it would be kept as. */
-export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean }): Install {
+/**
+ * Check a program, run its tests, and say what installing it would allow; with
+ * `install`, the files it would be kept as. `kept`: it is an installed agent's
+ * own program looked at again, so the packages it carries were let in already.
+ */
+export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean; kept?: boolean }): Install {
   return call(`install\x01${JSON.stringify(input)}`) as Install;
 }
 
@@ -167,10 +173,15 @@ export function look(mode: 'check' | 'run' | 'debug' | 'test', source: string, o
   return call([mode, source, on.answers ?? '', on.day ?? '', on.time ?? '', '', ...(on.files ?? []).map(([p, t]) => `${p}\x02${t}`)].join('\x01')) as Looked;
 }
 
-/** The language in one page, written for a model. Or how to write a workspace's rules. */
-export function guide(of: 'language' | 'rules' = 'language'): string {
-  return (call(`guide\x01${of === 'rules' ? 'rules' : ''}`) as { guide: string }).guide;
+/** The language in one page, written for a model, and how to use the packages among `files`. Or how to write a workspace's rules. */
+export function guide(of: 'language' | 'rules' = 'language', files: readonly StateFile[] = []): string {
+  return (call(['guide', of === 'rules' ? 'rules' : '', '', '', '', '', ...files.filter(([p]) => p.startsWith(PACKAGES)).map(([p, t]) => `${p}\x02${t}`)].join('\x01')) as { guide: string }).guide;
 }
+
+/** Where a workspace keeps the packages its agents can use. */
+export const PACKAGES = '.astac/packages/';
+/** Whether a file is something a program imports by name: a part that comes with Astac, or a package. Its lines aren't the program's lines. */
+export const byName = (file: string | undefined): boolean => file !== undefined && (file.startsWith('astac/') || /@\d+\.\d+\.\d+$/.test(file));
 
 /** One of a workspace's rules, as the language reads it. */
 export interface RuleWords {
@@ -200,5 +211,5 @@ export function readRules(source: string, acts: readonly JudgedAct[] = []): { ok
 
 /** Problems as a person or a model reads them. */
 export function problemText(problems: readonly Problem[]): string {
-  return problems.map((p) => `${p.line ? `Line ${p.line}: ` : ''}${p.msg}${p.help ? ` ${p.help}` : ''}`).join('\n');
+  return problems.map((p) => `${p.line ? (byName(p.file) ? `In ${p.file}, line ${p.line}: ` : `Line ${p.line}: `) : ''}${p.msg}${p.help ? ` ${p.help}` : ''}`).join('\n');
 }

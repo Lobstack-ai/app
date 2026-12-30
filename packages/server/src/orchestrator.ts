@@ -139,6 +139,7 @@ import { personTimeZone } from './routines.js';
 import { carryOnRuns, originOf } from './astacRuns.js';
 import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
+import { SHELF } from './storeAstac.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
@@ -3187,7 +3188,11 @@ export class Orchestrator {
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
     const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors, project: worktree?.path ?? null }));
-    if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
+    if (astacProgram(botRuntime(bot))) {
+      localTools.push(buildWebSendTool());
+      // One that writes others finds these the way it finds everything else: in its folder.
+      astac.stock(programs, SHELF);
+    }
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
     const coding = this.coding.has(thread.id) && worktree !== null;

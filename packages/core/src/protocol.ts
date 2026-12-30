@@ -1760,12 +1760,13 @@ export interface MethodParams {
   'code.settle': CodePlace & { threadId: string; path: string; id: string; yes: boolean };
 
   /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
-  'code.astacCheck': { text: string };
+  /** With where the file is, a program can import the packages in that project too. */
+  'code.astacCheck': Partial<CodePlace> & { text: string };
   /** `answers`: y or n for each thing it asks, in order. */
   'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string>; /** Also every line it went through, for Debug. */ trace?: boolean };
-  'code.astacTest': { text: string };
+  'code.astacTest': Partial<CodePlace> & { text: string };
   /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
-  'code.astacInstall': { text: string; go?: boolean };
+  'code.astacInstall': Partial<CodePlace> & { text: string; go?: boolean };
 
   /* Running and debugging the project's own programs (server/src/codeRun.ts). Owner only: they run as the person, as in their terminal. */
   'code.ways': CodePlace & { path?: string };

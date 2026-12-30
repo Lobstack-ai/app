@@ -1,5 +1,6 @@
-// Tables: CSV files. Put this file beside your program and add:
-//   import "tables.astc"
+package "tables@1.1.0"
+// CSV files: read one by its headings, and write a cell safely.
+
 import "astac/text"
 
 // One line of a CSV file, with commas inside "quotes" left where they are.
@@ -27,7 +28,7 @@ fn cells(line: Text) -> List[Text] {
   out
 }
 
-// Each line under the headings, looked up by heading: row.get("Email").
+// Each line under the headings, looked up by heading: row.get("Email"). Spaces around a value and empty lines are left out.
 fn table(csv: Text) -> List[Map[Text, Text]] {
   let lines = real_lines(csv)
   var out: List[Map[Text, Text]] = []
@@ -45,7 +46,7 @@ fn table(csv: Text) -> List[Map[Text, Text]] {
   out
 }
 
-// A value made safe to put in a CSV file. One that starts a spreadsheet formula gets a mark in front, so it can't run.
+// A value made safe to put in a CSV file: quoted when it has a comma, a quote or a new line in it. One that starts a spreadsheet formula gets a ' in front, so it can't run.
 fn cell(value: Text) -> Text {
   let first = value.take(1)
   let safe = if first == "=" or first == "+" or first == "@" or first == "-" { "'{value}" } else { value }
