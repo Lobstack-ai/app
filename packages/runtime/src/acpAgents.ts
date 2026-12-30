@@ -43,6 +43,7 @@ import { dirname, join, posix, win32 } from 'node:path';
 import type { AcpAgentLaunch } from './acp.js';
 import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
 import { HERMES_PIN, findPython, hasGuardElsewhere, hermesInstalled, hermesPaths, installHermes, writeAcpStdinGuard } from './hermesInstall.js';
+import { inRoom } from './room.js';
 
 const REGISTRY = 'https://github.com/agentclientprotocol/registry/blob/761c5a48b9862f6ff7e537a28154818c78033a36';
 const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
@@ -569,10 +570,11 @@ export interface CatalogOptions {
 /** Run a program's documented check once; null when it succeeded, else why not. Never throws. */
 function runCheck(path: string, args: readonly string[], env: NodeJS.ProcessEnv, identity: RegExp): Promise<string | null> {
   const cmd = commandFor(path, args);
+  const start = inRoom(cmd.command, cmd.args);
   return new Promise((resolve) => {
     execFile(
-      cmd.command,
-      cmd.args,
+      start.file,
+      start.args,
       { env, timeout: 5_000, windowsHide: true, ...(cmd.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) },
       (err, stdout, stderr) => {
         const said = `${String(stdout)}\n${String(stderr)}`;

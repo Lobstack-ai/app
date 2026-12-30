@@ -30,7 +30,7 @@ import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astac, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { agentPlaces, astac, setRoom, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { OutsideDoor } from './outsideMcp.js';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
@@ -125,6 +125,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const launch = await readLaunchSecrets();
   const cloud = cloudSettings();
   const config = loadConfig(argv, { token: launch.token });
+  /* Before anything an agent could choose is started. Throws, and the app does not start, when there can be no room. */
+  if (cloud) process.env.HARNESS_PROFILES_DIR = join(config.dataDir, 'browser-profiles');
+  if (cloud) setRoom({ hide: [config.dataDir, '/.sprite', '/.fly'], show: () => agentPlaces(config.dataDir, config.workDir) });
 
   /*
    * The logger comes first, before anything that could fail.

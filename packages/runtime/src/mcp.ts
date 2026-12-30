@@ -38,6 +38,7 @@ import type { McpServerSpec } from '@harness/core';
 
 import { describeStartFailure } from './startFailure.js';
 import { normalizeToolSchema, wireToolName } from './toolSchema.js';
+import { inRoom } from './room.js';
 
 /** Wire separator between a server name and its tool. */
 export const NS = '__';
@@ -685,9 +686,11 @@ async function transportFor(spec: McpServerSpec) {
   }
 
   if (!spec.command) throw new Error('a stdio connector needs a command');
+  /* Ours is part of the app and keeps its things with it. Anyone else's program is a program. */
+  const start = spec.own ? { file: spec.command, args: spec.args ?? [] } : inRoom(spec.command, spec.args ?? []);
   return new ObservedStdioTransport({
-    command: spec.command,
-    args: spec.args ?? [],
+    command: start.file,
+    args: start.args,
     // The child inherits nothing by default in the SDK's safe-env mode; the
     // spec's env is what the connector was configured with, and PATH has to be
     // there or `npx` cannot be found. The network settings go too: see networkEnv.
