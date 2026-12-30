@@ -10,23 +10,25 @@
   which is the documented hook, and the reason `bundle.macOS.infoPlist` (a PATH
   to a plist, not a dictionary) is not set in the config.
 
-  WHY IT IS NEEDED NOW
+  WHY EACH LINE IS NEEDED
 
-  Holding the microphone button calls getUserMedia. On macOS, a process that
-  asks for the microphone without NSMicrophoneUsageDescription is not shown a
-  permission dialog and is not denied: it is KILLED by TCC, immediately, with
-  no message the app can catch and nothing in the window to explain it. The
-  first symptom is the whole application vanishing the first time somebody
-  tries to speak to a bot.
+  A Mac app that opens the microphone or the camera without saying what for is
+  not refused: it is KILLED, at once, with nothing in the window to explain it.
+  Asking another app to do something (typing for a person, restarting the
+  computer) without it is refused without anybody being asked.
 
-  The string is shown to the person verbatim inside the system dialog, so it
-  says what actually happens to the recording rather than "for voice
-  features". The honest part is the second sentence, and it is the reason
-  somebody would say yes.
+  Each needs its line in Entitlements.plist too, or a signed build is refused
+  before the question. scripts/verify.mjs holds the two files together.
+
+  The words are shown to the person as they are, so they say what happens.
 -->
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lobstack uses the microphone only while you hold the microphone button, to turn what you say into text you can edit before sending. The recording is transcribed on this Mac and is never uploaded.</string>
+	<string>Lobstack listens only while you have the microphone on, to write down what you say. That happens on this Mac, and the recording is never uploaded.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Lobstack uses the camera only when you scan a page with it. The picture stays on this Mac until you do something with it.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Lobstack asks other apps to do things when you tell it to: typing and clicking for an agent you let use this Mac, and Restart or Shut Down.</string>
 </dict>
 </plist>

@@ -209,6 +209,25 @@ async function connectClaude(k: Kit): Promise<void> {
 }
 const SONNET = 'pick:anthropic/claude-sonnet-5-5';
 
+describe('a new computer, before anybody opened Models and Plans', () => {
+  it('with nobody logged in to Lobstack, uses the model that is here, which is the one it shows', async () => {
+    const k = await kit();
+    k.local.push('qwen3:8b');
+    k.flags.gateway = false;
+    expect((await k.service.view(k.store)).default).toBe('local:qwen3:8b');
+    await k.say('hello');
+    expect(k.seen.at(-1)).toMatchObject({ engine: 'local' });
+  });
+  it('logged in to Lobstack, or with nothing here, leaves it to Lobstack as before', async () => {
+    const k = await kit();
+    k.local.push('qwen3:8b');
+    expect(await k.service.waysForBot(k.bot)).toBeNull();
+    const empty = await kit();
+    empty.flags.gateway = false;
+    expect(await empty.service.waysForBot(empty.bot)).toBeNull();
+  });
+});
+
 describe('a page that gives the person something to bring back', () => {
   it('takes it while it is asked for, and never repeats it', async () => {
     const k = await kit();

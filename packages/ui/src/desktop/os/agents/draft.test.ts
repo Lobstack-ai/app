@@ -13,6 +13,13 @@ describe('a new agent from words', () => {
     expect(accessFrom(d.items)).toEqual({ mail: 'save', calendar: 'none', files: 'save', web: 'none', money: 'ask', send: 'ask', code: 'none' });
     expect(d.items.filter((i) => i.g === 'ask').every((i) => i.lock)).toBe(true);
   });
+  it('may save a file when it may read them, and says that it asks', () => {
+    for (const d of [draftFrom('Tidy up my reports folder'), ...BOT_TEMPLATES.map((t) => draftFrom(t.blurb, [], t))]) {
+      expect(accessFrom(d.items).files).toBe('save');
+      expect(d.items.find((i) => i.k === 'savefile')).toMatchObject({ g: 'ask', lock: true });
+    }
+    expect(accessFrom(off(draftFrom('Tidy up my reports folder'), 'files')).files).toBe('none');
+  });
   it('takes away what is turned off', () => {
     const d = draftFrom(EXAMPLES[1]);
     expect(accessFrom(off(d, 'draft')).mail).toBe('read');
@@ -32,6 +39,6 @@ describe('a new agent from words', () => {
   });
   it('says the job without its preamble', () => {
     expect(jobOf('Make an agent that Pays my bills.')).toBe('pays my bills');
-    expect(briefFrom('Pay my bills', draftFrom('Pay my bills').items)).toContain('Always ask first before: paying someone.');
+    expect(briefFrom('Pay my bills', draftFrom('Pay my bills').items)).toContain('Always ask first before: paying someone, saving or changing a file.');
   });
 });

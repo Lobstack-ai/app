@@ -510,7 +510,7 @@ export class ModelsService {
   /**
    * Every way this agent's next run can go, best first. Null when the plans
    * have no say: the person never used the page and the agent names no pick,
-   * so the engine this install runs on takes it, exactly as before.
+   * so the engine this install runs on takes it, when it can.
    */
   async waysForBot(bot: Bot, opts: { alone?: boolean } = {}): Promise<RunWays | null> {
     const runtime = cleanRuntime(bot.runtime);
@@ -520,8 +520,13 @@ export class ModelsService {
     return this.waysForModel(stored, { runtime, ...opts });
   }
 
+  /** Runs on Lobstack, and nobody is logged in to it: then what else is here does the work, as the page says it will. */
+  private async unpaid(): Promise<boolean> {
+    return this.o.base().engine === 'lobstack' && !(await this.o.gatewayOn().catch(() => false));
+  }
+
   async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean } = {}): Promise<RunWays | null> {
-    if (!needsPlans(stored) && !this.s.used) return null;
+    if (!needsPlans(stored) && !this.s.used && !(await this.unpaid())) return null;
     const snap = await this.snapshot();
     let ways = waysFor(stored, snap).filter((w) => (this.refused.get(w.key) ?? 0) <= this.now);
     if (opts.runtime) ways = programFirst(opts.runtime, ways);

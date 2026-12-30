@@ -59,6 +59,13 @@ export interface ReadinessInput {
   repos: Repo[] | null;
   connectors: Connector[];
   presence: BotPresence | undefined;
+  /**
+   * What pays for this agent's model, in the words of Settings › Models and
+   * Plans: a plan, a key, the model on this computer. Being logged in to
+   * Lobstack is only one way of several. Absent when nothing does, or when it
+   * isn't known yet.
+   */
+  paidBy?: string | null | undefined;
 }
 
 export function botReadiness(input: ReadinessInput): ReadinessItem[] {
@@ -68,6 +75,8 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
   // The engine first: nothing below it matters when no model will answer.
   if (!auth) {
     items.push(item('engine', 'warn', 'AI account', 'Still checking your AI account.', null, null));
+  } else if (!auth.authenticated && input.paidBy) {
+    items.push(item('engine', 'ok', 'AI account', input.paidBy, null, null));
   } else if (!auth.authenticated) {
     items.push(
       item(
@@ -80,7 +89,7 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
       ),
     );
   } else {
-    items.push(item('engine', 'ok', 'AI account', auth.detail.trim() || 'Signed in.', null, null));
+    items.push(item('engine', 'ok', 'AI account', auth.detail.trim() || 'Logged in.', null, null));
   }
 
   // The model. An empty list means the engine has not said what it offers,

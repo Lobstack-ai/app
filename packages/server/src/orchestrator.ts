@@ -21,6 +21,7 @@ import {
   type TurnOptions,
   ACCESS_PLACES,
   accessRefusal,
+  accessRefusedLine,
   applyApprovalPolicy,
   cleanAccess,
   checkoutPolicy,
@@ -4005,7 +4006,7 @@ export class Orchestrator {
       this.bus.emit('step.created', { step, toolCall: null });
       this.bus.emit('notice', {
         level: 'warn',
-        message: `${bot.name} was blocked from "${ask.intention}" — ${outcome.reason}`,
+        message: accessRefusedLine(bot.name, cleanAccess(bot.access), ask, bot.repoId !== null) ?? `${bot.name} was stopped: ${ask.intention}. ${outcome.reason}`,
       });
       return;
     }

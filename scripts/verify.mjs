@@ -905,14 +905,23 @@ async function phaseShell() {
   } catch {
     plist = '';
   }
-  const asksForMic = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/.test(
-    plist,
-  );
-  record(
-    'the microphone is declared, so macOS prompts instead of killing the app',
-    asksForMic,
-    asksForMic ? '' : 'Info.plist is missing NSMicrophoneUsageDescription',
-  );
+  let entitled = '';
+  try {
+    entitled = readFileSync(join(ROOT, 'apps/desktop/src-tauri/Entitlements.plist'), 'utf8');
+  } catch {
+    entitled = '';
+  }
+  for (const [what, why, right] of [
+    ['the microphone', 'NSMicrophoneUsageDescription', 'com.apple.security.device.audio-input'],
+    ['the camera', 'NSCameraUsageDescription', 'com.apple.security.device.camera'],
+    ['working other apps', 'NSAppleEventsUsageDescription', 'com.apple.security.automation.apple-events'],
+  ]) {
+    const missing = [
+      new RegExp(`<key>${why}</key>\\s*<string>[^<]{20,}</string>`).test(plist) ? '' : `Info.plist is missing ${why}`,
+      new RegExp(`<key>${right.replaceAll('.', '\\.')}</key>\\s*<true/>`).test(entitled) ? '' : `Entitlements.plist is missing ${right}`,
+    ].filter(Boolean);
+    record(`a Mac asks about ${what} instead of killing the app or refusing it`, missing.length === 0, missing.join('; '));
+  }
   // Tauri merges a plist of this name only when it sits beside the config.
   record(
     'and it sits where Tauri will merge it',

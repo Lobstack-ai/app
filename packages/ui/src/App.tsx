@@ -34,7 +34,7 @@ import { starterJob } from './lib/starterJobs.js';
 import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
-import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
+import { NotSignedIn, useNoAccount } from './views/NotSignedIn.js';
 import { BootFailure } from './components/BootFailure.js';
 import { liveForRun } from './lib/liveRuns.js';
 import { useIdleRest } from './client/idle.js';
@@ -154,6 +154,7 @@ function Booting({
 
 function Centre(): JSX.Element {
   const state = useAppState();
+  const nobody = useNoAccount();
 
   /*
    * No credential, no workspace.
@@ -164,7 +165,7 @@ function Centre(): JSX.Element {
    * missing. The mock engine reports itself authenticated, so this never
    * appears in a demo or a test.
    */
-  if (needsSignIn(state.auth)) return <NotSignedIn />;
+  if (nobody) return <NotSignedIn />;
 
   // Connectors and Skills are the Store now (views/apps). The
   // old Runs, Performance, Background tasks, Events and Tables kinds land on

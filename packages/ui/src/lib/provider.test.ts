@@ -262,7 +262,7 @@ describe('the key rule, against the fixture daemon', () => {
     expect(current(store).lobstack.hasKey).toBe(false);
     // And the engine says so itself, which is what the gate then quotes.
     expect(store.getSnapshot().auth?.authenticated).toBe(false);
-    expect(store.getSnapshot().auth?.detail).toContain('Not signed in to Lobstack');
+    expect(store.getSnapshot().auth?.detail).toContain('Not logged in to Lobstack');
   });
 
   it('writes a typed key and reports only its hint back', async () => {

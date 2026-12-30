@@ -193,7 +193,8 @@ function Theirs({ message: m, run, detail, approvals, goesOn }: { message: Messa
 
 /** Stopped for your yes with nothing written yet: the last thing it said on the way, so the card under it has a reason. */
 function SoFar({ steps }: { steps: readonly Step[] | undefined }): JSX.Element | null {
-  const said = steps?.filter((s) => s.kind === 'think').at(-1);
+  /* A step that only says a model was called is not something it said. */
+  const said = steps?.filter((s) => s.kind === 'think' && (s.reasoning?.trim() || !/^Model call\b/.test(s.summary))).at(-1);
   const text = (said?.reasoning?.trim() || said?.summary.trim()) ?? '';
   if (!text) return null;
   return <Words text={text.length > 600 ? `${text.slice(0, 590).replace(/\s\S*$/, '')}…` : text} />;

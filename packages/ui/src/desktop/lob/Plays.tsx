@@ -118,8 +118,9 @@ function PlaySheet({ channel, members, play, edit: editing, made, onKeep, onRemo
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const name = (id: string): string => botById(state, id)?.name ?? 'Nobody';
-  useEffect(() => field.current?.focus({ preventScroll: true }), [edit]);
+  useEffect(() => (field.current ?? box.current)?.focus({ preventScroll: true }), [edit]);
   useEffect(() => {
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || document.getElementById('tbmenu') || sure) return;
@@ -190,7 +191,19 @@ function PlaySheet({ channel, members, play, edit: editing, made, onKeep, onRemo
         ) : (
           <label className={`${p('fld')} os-ps-a`}>
             <span>{now.about || 'What is it about?'}</span>
-            <input ref={field} value={about} maxLength={2000} onChange={(e) => setAbout(e.target.value)} />
+            {/* Grows with what is pasted, and keeps its line breaks: a customer's email is not one line. */}
+            <textarea
+              ref={box}
+              rows={3}
+              value={about}
+              maxLength={2000}
+              onChange={(e) => setAbout(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+            />
           </label>
         )}
         <div className={p('pb-l', edit && 'ed')}>

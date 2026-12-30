@@ -110,6 +110,12 @@ describe('botReadiness', () => {
     expect(readinessLevel(items)).toBe('block');
   });
 
+  it('is content with a plan or a model of the person’s own, logged in to Lobstack or not', () => {
+    const auth = { authenticated: false, method: 'none' as const, detail: 'Not logged in to Lobstack yet.' };
+    expect(byKey(botReadiness(input({ auth, paidBy: 'Your Claude plan' })), 'engine')).toMatchObject({ level: 'ok', detail: 'Your Claude plan', fix: null });
+    expect(byKey(botReadiness(input({ auth, paidBy: null })), 'engine')?.level).toBe('block');
+  });
+
   it('warns on a model the engine does not offer, but not when the list is unknown', () => {
     const off = botReadiness(input({ bot: bot({ modelPolicy: { primary: 'nope', light: 'x' } }) }));
     expect(byKey(off, 'model')?.level).toBe('warn');

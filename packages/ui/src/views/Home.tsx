@@ -6,6 +6,7 @@ import {
   type Bot,
   type HomeOverview,
   type HumanCheckNote,
+  type ModelsView,
   type LibraryEntry,
   type ReadinessItem,
   type RunSummary,
@@ -15,6 +16,7 @@ import { botById, knownRepos, presenceFor, type AppState } from '../state/store.
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
+import { paidBy, useModels } from '../desktop/models.js';
 import { useImprovementCountsLoaded } from '../components/Improvements.js';
 import { checkNotes, useCheckNotes } from '../components/canvas/checkNotes.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
@@ -97,14 +99,16 @@ function liveBots(state: AppState): Bot[] {
   return state.bots.filter((b) => !b.archived);
 }
 
-function readinessOf(state: AppState, bot: Bot): ReadinessItem[] {
+function readinessOf(state: AppState, bot: Bot, models: ModelsView | null): ReadinessItem[] {
   return botReadiness({
     bot,
-    auth: state.auth,
+    /* Until the plans have answered, nobody is told an agent has no account. */
+    auth: models || state.auth?.authenticated ? state.auth : null,
     models: state.models,
     repos: knownRepos(state),
     connectors: state.connectors,
     presence: presenceFor(state, bot.id),
+    paidBy: paidBy(models, bot.id),
   });
 }
 
@@ -157,13 +161,14 @@ export function GettingStarted({ first, onHide }: { first: HomeOverview['firstRu
   const state = useAppState();
   const actions = useActions();
   const bots = liveBots(state);
+  const thinksWith = useModels();
 
-  const engine = state.auth?.authenticated === true;
+  const engine = state.auth?.authenticated === true || bots.some((b) => paidBy(thinksWith, b.id) !== null);
   const worked = first.realTasks > 0;
   const documented = first.documents > 0;
 
   // The bot a "Try" button hands the task to: the first one that can work.
-  const ready = bots.find((b) => readinessLevel(readinessOf(state, b)) !== 'block');
+  const ready = bots.find((b) => readinessLevel(readinessOf(state, b, thinksWith)) !== 'block');
   const withRepo = bots
     .map((b) => ({ bot: b, repo: state.repos.find((r) => r.id === b.repoId && r.state === 'ready') }))
     .find((x) => x.repo);
@@ -391,6 +396,7 @@ export function useNeedsYou(): {
   loaded: boolean;
 } {
   const state = useAppState();
+  const thinksWith = useModels();
   const approvals = useMemo(
     () => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
     [state.pendingApprovals],
@@ -398,10 +404,10 @@ export function useNeedsYou(): {
   const blocked = useMemo(
     () =>
       liveBots(state)
-        .map((bot) => ({ bot, item: readinessOf(state, bot).find((i) => i.level === 'block') }))
+        .map((bot) => ({ bot, item: readinessOf(state, bot, thinksWith).find((i) => i.level === 'block') }))
         .filter((x): x is { bot: Bot; item: ReadinessItem } => x.item !== undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.bots, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence],
+    [state.bots, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence, thinksWith],
   );
   const paused = liveBots(state).filter((b) => presenceFor(state, b.id).budgetPaused);
   const missed = state.missedRoutines;

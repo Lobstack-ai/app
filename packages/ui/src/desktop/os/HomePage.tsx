@@ -13,7 +13,7 @@ import { formatCents } from '../../lib/format.js';
 import { scrollMotion } from '../../lib/presence.js';
 import { STARTER_JOBS } from '../../lib/starterJobs.js';
 import { blockedTitle, useNeedsYou } from '../../views/Home.js';
-import { needsSignIn } from '../../views/NotSignedIn.js';
+import { useNoAccount } from '../../views/NotSignedIn.js';
 import { calendarAt, useNext } from '../agenda.js';
 import { doing, jobsNow } from '../agentsNow.js';
 import { agentFor } from '../ask.js';
@@ -583,7 +583,7 @@ function FirstAgent(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const thinks = useThinksWith();
-  const out = needsSignIn(state.auth);
+  const out = useNoAccount();
   return (
     <>
       <div className={p('h-main')}>
