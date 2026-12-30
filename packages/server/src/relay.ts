@@ -317,16 +317,21 @@ export function relayPrompt(input: {
 
   const lines: string[] = [ask, '', '---', ''];
   lines.push(
-    `**This is a relay.** ${input.person} addressed ${total} agents in this message, so you work ` +
-      `one after another rather than all at once. You are step ${index + 1} of ${total}.`,
+    relay.play
+      ? `**This is the team's job “${relay.play.name}”.** ${input.person} started it, and it runs one step after ` +
+          `another. You are step ${index + 1} of ${total}.`
+      : `**This is a relay.** ${input.person} addressed ${total} agents in this message, so you work ` +
+          `one after another rather than all at once. You are step ${index + 1} of ${total}.`,
     '',
     `**Your part:** ${step.part || 'the request above'}`,
   );
 
   const before = relay.steps.slice(0, index);
+  const lastMade = before.map((s) => !s.check).lastIndexOf(true);
   for (let i = before.length - 1; i >= 0; i -= 1) {
     const prev = before[i]!;
-    const nearest = i === before.length - 1;
+    /* The work itself is what the next one builds on, or checks: never cut short because a check came between. */
+    const nearest = i === lastMade;
     const prevName = name(prev.botId);
     if ((prev.status === 'done' || prev.status === 'asked') && prev.messageId) {
       const body = (store.messages.get(prev.messageId)?.bodyMd ?? '').trim();
@@ -354,7 +359,35 @@ export function relayPrompt(input: {
       );
     }
   }
-  if (before.some((p) => p.status === 'done' || p.status === 'asked')) {
+  if (step.fix) {
+    const checker = relay.steps.slice(index + 1).find((s) => s.check);
+    const mine = step.messageId ? (store.messages.get(step.messageId)?.bodyMd ?? '').trim() : '';
+    lines.push(
+      '',
+      `**This came back to you.** ${checker ? name(checker.botId) : 'The check'} looked at what you posted and said:`,
+      '',
+      '<<<',
+      step.fix,
+      '>>>',
+      ...(mine ? ['', 'What you posted:', '', '<<<', mine.length > HANDED_ON_CHARS ? `${mine.slice(0, HANDED_ON_CHARS)}\n\n[… cut here; the whole of it is above]` : mine, '>>>'] : []),
+      '',
+      'Fix every point, or say plainly why one is wrong. Then post the whole corrected result, not only the changes.',
+    );
+  }
+  if (step.check) {
+    const whose = lastMade >= 0 ? name(before[lastMade]!.botId) : 'the agent before you';
+    lines.push(
+      '',
+      `**You check this work. You did not make it.** Look at what ${whose} posted as somebody who would have to answer ` +
+        'for it: open the files and sources it names, redo the sums that matter, run the tests if there are any. Do not ' +
+        'fix it yourself, and do not pass it to be kind.',
+      '',
+      'Say in a few lines what you checked and what you found. Then end with exactly one of these as the last line:',
+      '`Check: Passed`',
+      '`Check: Send back` and, in the lines above it, a numbered list of what has to change.',
+      'Send it back only for something that is wrong or missing, never for taste.',
+    );
+  } else if (before.some((p) => p.status === 'done' || p.status === 'asked')) {
     lines.push(
       '',
       'Build on what was handed to you. Do not redo it, and do not ask them to do it again; ' +
@@ -363,7 +396,14 @@ export function relayPrompt(input: {
   }
 
   const next = relay.steps[index + 1];
-  if (next) {
+  if (next?.check && !step.check) {
+    lines.push(
+      '',
+      `**${name(next.botId)} checks this after you.** It either passes or comes back to you with what to fix, so say what ` +
+        'each fact and number rests on, and what you are not sure of. Do not ask them to start: they start automatically ' +
+        'when you finish.',
+    );
+  } else if (next) {
     lines.push(
       '',
       `**${name(next.botId)} goes after you** and will be handed what you post, to: ${next.part || 'continue the request'}. ` +
@@ -400,6 +440,35 @@ export function teamPrompt(input: { ask: string; teammates: string[]; person: st
       'combine them, and say plainly which part you did not get.',
   ].join('\n');
 }
+
+/**
+ * How a check ended, from its reply. The LAST line that reads as a verdict
+ * counts, because a careful reply may quote the choices before it picks one.
+ * Null when there is none: then a person decides, never the code.
+ */
+export function readVerdict(body: string): 'passed' | 'back' | null {
+  const lines = body.split('\n').reverse();
+  for (const raw of lines) {
+    const line = raw.replace(/[*_`>#]/g, '').trim();
+    if (/\bor\b/i.test(line)) continue;
+    const m = /^check\s*:\s*(passed|pass|send (?:it )?back|sent back)\b/i.exec(line);
+    if (m) return /^pass/i.test(m[1]!) ? 'passed' : 'back';
+  }
+  return null;
+}
+
+/** What a check said to fix: its reply without the verdict line. */
+export function whatToFix(body: string): string {
+  const said = body
+    .split('\n')
+    .filter((l) => !/^\W*check\s*:/i.test(l))
+    .join('\n')
+    .trim();
+  return said.length > 6000 ? `${said.slice(0, 6000)}\n[…]` : said || 'It did not say what.';
+}
+
+/** How often one check may send the same work back before a person decides. */
+export const SENT_BACK_MAX = 2;
 
 /** The step a bot is at in a running relay, if it is waiting for its turn. */
 export function waitingStepFor(relay: Relay | null | undefined, botId: Id): RelayStep | null {

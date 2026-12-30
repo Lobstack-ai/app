@@ -22,6 +22,12 @@ const PLACES: Record<Where, { i: Glyph; name: string; note: string; soon?: true 
   cloud: { i: 'cloud', name: 'Lobstack Cloud', note: 'Hosted for you. Agents work while this one is off' },
   box: { i: 'box', name: 'Lobstack Computer', note: 'A small computer on your desk', soon: true },
 };
+/** The same places, from a cloud computer: here is the cloud, and it doesn't stop when the person's own computer does. */
+const FROM_CLOUD: typeof PLACES = {
+  ...PLACES,
+  here: { i: 'cloud', name: 'This Cloud Computer', note: 'Ready in a few seconds. Agents work day and night' },
+  cloud: { i: 'cloud', name: 'Another Cloud Computer', note: 'One of its own, hosted for you' },
+};
 const COMMAND = `git clone https://github.com/Lobstack-ai/app\ncd app\ncp .env.example .env    # set HARNESS_TOKEN\ndocker compose up -d`;
 const STEPS = ['Making a private place for it', 'Copying agents', 'Opening it for you'] as const;
 const usd = (n: number): string => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
@@ -31,7 +37,7 @@ const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking
 export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const actions = useActions();
   const state = useAppState();
-  const from = { id: state.activeWorkspaceId, name: state.workspace?.name?.trim() || 'This computer' };
+  const from = { id: state.activeWorkspaceId, name: state.workspace?.name?.trim() || (state.inCloud ? 'Cloud computer' : 'This computer') };
   const bots = state.bots.filter((b) => !b.archived);
   const [name, setName] = useState('');
   const [where, setWhere] = useState<Where>('here');
@@ -138,8 +144,8 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
           </div>
           <div className="dep-places" role="radiogroup" aria-labelledby="dep-where">
             {(Object.keys(PLACES) as Where[]).map((k) => {
-              const it = PLACES[k];
-              const why = k === 'cloud' ? cloudWhy(cloud.view) : it.soon ? 'Not ready yet' : null;
+              const it = (state.inCloud ? FROM_CLOUD : PLACES)[k];
+              const why = k === 'cloud' ? (cloudWhy(cloud.view) ?? (state.inCloud && mine ? 'One each for now' : null)) : it.soon ? 'Not ready yet' : null;
               return (
                 <button key={k} type="button" role="radio" aria-checked={where === k} disabled={why !== null || sending} onClick={() => setWhere(k)}>
                   <G i={it.i} s={20} />

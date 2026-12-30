@@ -589,6 +589,12 @@ export type RuntimeEvent =
       tool: string;
       mediaType: string;
       data: Uint8Array;
+      /**
+       * An outside agent's program made this for the person, with a picture or
+       * video tool of its own (runtime acpMade.ts): it is the work, not
+       * something the agent looked at. What was asked for, when it says.
+       */
+      made?: { prompt: string | null };
     }
   /** Token accounting for one model call. */
   | { type: 'usage'; usage: UsageDelta }

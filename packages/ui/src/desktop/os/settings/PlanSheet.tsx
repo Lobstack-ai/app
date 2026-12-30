@@ -331,7 +331,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   const credits = w.id === 'openrouter';
   const steps: ReadonlyArray<readonly [string, string]> = credits
     ? [
-        ['Log in on openrouter.ai', 'OpenRouter’s own page opens right here. What you type there goes to OpenRouter, not to Lobstack'],
+        ['Log in on openrouter.ai', `OpenRouter’s own page opens ${isDesktopShell() ? 'right here' : 'in your browser'}. What you type there goes to OpenRouter, not to Lobstack`],
         ['Set a monthly limit', 'OpenRouter isn’t a plan. You load credits there, and agents spend them. They stop at your limit'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
@@ -342,7 +342,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
         ['Pick which agents use it', 'The others keep using what they use now'],
       ]
     : [
-        [`Log in on ${w.host}`, `${w.by}’s own page opens right here. What you type there goes to ${w.by}, not to Lobstack`],
+        [`Log in on ${w.host}`, `${w.by}’s own page opens ${isDesktopShell() ? 'right here' : 'in your browser'}. What you type there goes to ${w.by}, not to Lobstack`],
         ['Allow Lobstack to use your plan', PLAN_SELLER[w.id] ? `Lobstack gets a key that can only ask ${w.name}’s models for answers. ${w.by} bills what goes past your plan` : 'Agents’ work goes to your plan through its maker’s own program. Lobstack can’t read your chats'],
         ['Pick which agents use it', 'The others keep using what they use now'],
       ];

@@ -30,7 +30,7 @@ interface Kept {
   note: string;
   out: string;
   ctx: number | null;
-  /** tools, thinks, sees, open weights: one letter each. */
+  /** tools, thinks (r), sees, hears, watches (v), open weights: one letter each. */
   f: string;
   /** What it gives back when that isn't words: image, audio, video. */
   gives: string;
@@ -92,7 +92,7 @@ export function readCatalog(body: unknown, at: string | null, makers: Record<str
       const takes = list((m['modalities'] as { input?: unknown } | undefined)?.input);
       const cost = (m['cost'] ?? {}) as Record<string, unknown>;
       const ctx = num(((m['limit'] ?? {}) as Record<string, unknown>)['context']) || null;
-      const f = `${m['tool_call'] === true ? 't' : ''}${m['reasoning'] === true ? 'r' : ''}${takes.includes('image') ? 's' : ''}${m['open_weights'] === true ? 'o' : ''}`;
+      const f = `${m['tool_call'] === true ? 't' : ''}${m['reasoning'] === true ? 'r' : ''}${takes.includes('image') ? 's' : ''}${takes.includes('audio') ? 'h' : ''}${takes.includes('video') ? 'v' : ''}${m['open_weights'] === true ? 'o' : ''}`;
       let row = rows.get(key);
       if (!row) {
         const by = key.slice(0, key.indexOf('/'));
@@ -130,6 +130,8 @@ const FLAG: Readonly<Record<CatalogFilter, (m: Kept) => boolean>> = {
   tools: (m) => m.f.includes('t'),
   thinks: (m) => m.f.includes('r'),
   sees: (m) => m.f.includes('s'),
+  hears: (m) => m.f.includes('h'),
+  watches: (m) => m.f.includes('v'),
   open: (m) => m.f.includes('o'),
   free: (m) => m.at.some(([, , i, o]) => i === 0 && o === 0),
   makes: (m) => m.gives !== '',
@@ -195,7 +197,7 @@ export class ModelsCatalog {
     const low = shownOffer(m, seller);
     return {
       id: m.id, name: m.name, maker: m.by, makerName: this.current.makers[m.by] ?? m.by, note: m.note, released: m.out, ctx: m.ctx,
-      tools: FLAG.tools(m), thinks: FLAG.thinks(m), sees: FLAG.sees(m), open: FLAG.open(m), free: FLAG.free(m), gives: m.gives || null,
+      tools: FLAG.tools(m), thinks: FLAG.thinks(m), sees: FLAG.sees(m), hears: FLAG.hears(m), watches: FLAG.watches(m), open: FLAG.open(m), free: FLAG.free(m), gives: m.gives || null,
       sellers: m.at.length, inUsd: low?.[2] ?? null, outUsd: low?.[3] ?? null,
     };
   }

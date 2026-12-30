@@ -340,7 +340,7 @@ describe('serving the speech model', () => {
 /**
  * The runtime is imported, not just downloaded.
  *
- * `transformers.web.js` reaches the webview through a dynamic `import()`, and
+ * `transformers.js` reaches the webview through a dynamic `import()`, and
  * a module served as `application/octet-stream` is refused by the module
  * loader on MIME grounds — with `nosniff` set there is no fallback, and the
  * error talks about strict MIME checking rather than about this server.
@@ -356,7 +356,7 @@ describe('serving the speech runtime', () => {
     servers.push({ close: () => server.close() });
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-    for (const name of ['transformers.web.js', 'ort-wasm-simd-threaded.jsep.mjs']) {
+    for (const name of ['transformers.js', 'ort-wasm-simd-threaded.jsep.mjs']) {
       const res = await fetch(`${base}/voice/${name}`);
       expect(res.headers.get('content-type'), name).toContain('text/javascript');
     }

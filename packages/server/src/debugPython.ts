@@ -288,11 +288,12 @@ export class PythonDebug implements Debuggee {
             server.close();
             fail(new Error(why));
           };
-          let left = 100;
+          /* A slow Windows machine that reads every new program for viruses needed more than ten. */
+          let left = 300;
           const look = setInterval(() => {
             left -= 1;
             if (!alive()) give('It ended before it could be debugged. What it said is in Output.');
-            else if (!left) give('Python didn’t start its debugger in ten seconds.');
+            else if (!left) give('Python didn’t start its debugger in thirty seconds.');
           }, 100);
           server.on('connection', (line) => {
             line.setEncoding('utf8');

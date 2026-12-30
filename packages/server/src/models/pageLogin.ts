@@ -7,12 +7,10 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+import { ARRIVAL_CSP, arrivalHtml } from '../connectors/arrival.js';
 import { deliverTo, type Paste } from '@harness/runtime';
 
 const WAIT_MS = 10 * 60_000;
-
-const page = (title: string, line: string): string =>
-  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;display:grid;place-content:center;height:90vh;text-align:center"><h1 style="font-size:20px">${title}</h1><p>${line}</p>`;
 
 const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -39,6 +37,7 @@ interface Said {
   status: number;
   title: string;
   message: string;
+  ok: boolean;
 }
 /** Log ins whose answer comes to this app's own address, by the state only they know. */
 const waiting = new Map<string, (q: URLSearchParams) => Said>();
@@ -64,15 +63,16 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
       if (o.signal.aborted) return stop();
       o.signal.addEventListener('abort', stop, { once: true });
       const answer = (q: URLSearchParams): Said => {
-        /* An answer to some other login is not ours to use. */
-        if (!same(q.get('state') ?? '', state)) return { status: 400, title: 'That didn’t match', message: 'Go back to Lobstack and start again.' };
+        /* An answer to some other login is not ours to use. OpenRouter sends no state back with a no: that ends this one and gives nothing away. */
+        const theirs = q.get('state');
+        if (!same(theirs ?? '', state) && (q.get('code') || theirs)) return { status: 400, title: 'That didn’t match', message: 'Go back to Lobstack and start again.', ok: false };
         const got = q.get('code');
         if (!got) {
           reject(new Error(`${o.name} wasn’t allowed.`));
-          return { status: 200, title: 'Not allowed', message: 'Nothing was connected. You can close this page.' };
+          return { status: 200, title: 'Not allowed', message: 'Nothing was connected. You can close this page.', ok: false };
         }
         resolve(got);
-        return { status: 200, title: 'You’re logged in', message: 'Go back to Lobstack to finish. You can close this page.' };
+        return { status: 200, title: 'You’re logged in', message: 'Go back to Lobstack to finish. You can close this page.', ok: true };
       };
       if (o.away?.through) {
         redirect = o.away.through;
@@ -81,9 +81,9 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
       }
       server = createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
-        const said = req.method !== 'GET' || url.pathname !== o.path ? { status: 404, title: 'Nothing here', message: '' } : answer(url.searchParams);
-        res.writeHead(said.status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', connection: 'close' });
-        res.end(page(said.title, said.message));
+        const said = req.method !== 'GET' || url.pathname !== o.path ? { status: 404, title: 'Nothing here', message: '', ok: false } : answer(url.searchParams);
+        res.writeHead(said.status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': ARRIVAL_CSP, connection: 'close' });
+        res.end(arrivalHtml(said));
       });
       server.on('error', reject);
       server.listen(0, '127.0.0.1', () => {

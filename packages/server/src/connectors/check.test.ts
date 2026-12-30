@@ -636,6 +636,21 @@ describe('the onchain-data keys and Adyen', () => {
   });
 });
 
+describe('Hugging Face', () => {
+  it('asks who the token belongs to, reads 401 as refused, and never repeats the token', async () => {
+    const seen: string[] = [];
+    const result = await checkConnector('huggingface', {}, { token: ' hf_notreal123 ' }, {
+      fetch: (async (url: string | URL, init?: RequestInit) => {
+        seen.push(`${String(url)} ${JSON.stringify(init?.headers)}`);
+        return new Response(JSON.stringify({ error: 'Invalid username or password.' }), { status: 401 });
+      }) as typeof fetch,
+    });
+    expect(result.outcome).toBe('auth_failed');
+    expect(seen).toEqual(['https://huggingface.co/api/whoami-v2 {"Authorization":"Bearer hf_notreal123"}']);
+    expect(result.message).not.toContain('hf_notreal123');
+  });
+});
+
 describe('servers whose handshake proves nothing about a key', () => {
   const pool = (name: string, tool: string) => async () => ({
     status: () => [{ name, connected: true }],
@@ -655,6 +670,12 @@ describe('servers whose handshake proves nothing about a key', () => {
     const result = await checkConnector('x402-bazaar', {}, {}, { connect: pool('x402-bazaar', 'search_resources') });
     expect(result).toMatchObject({ outcome: 'reachable', tools: ['search_resources'] });
     expect(result.message).toMatch(/open: there is nothing to sign in to/);
+  });
+
+  it('says Kiwi.com is open, with nothing to log in to', async () => {
+    const result = await checkConnector('kiwi', {}, {}, { connect: pool('kiwi', 'search-flight') });
+    expect(result).toMatchObject({ outcome: 'reachable', tools: ['search-flight'] });
+    expect(result.message).toMatch(/open: there is nothing to log in to/);
   });
 });
 

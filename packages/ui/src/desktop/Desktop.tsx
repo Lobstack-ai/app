@@ -51,6 +51,7 @@ import { useDeskKeys } from './shell/useDeskKeys.js';
 import { BringThings } from './shell/BringThings.js';
 import { SetupAgain } from './setup/Setup.js';
 import { SearchPanel } from './shell/SearchPanel.js';
+import { RingingHost } from './shell/Ringing.js';
 import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
@@ -89,6 +90,7 @@ import './os/lobstack.css';
 import './os/mail.css';
 import './os/calendar.css';
 import './os/agents.css';
+import './os/store/store.css';
 import './shell/shell.css';
 import './shell/tools.css';
 
@@ -559,6 +561,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <ClipPop />
         <Tools front={front} />
         <AgentWants onBrowser={() => pickApp('browser')} />
+        <RingingHost />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel />
         <Switcher desk={desk} onPick={pickApp} />

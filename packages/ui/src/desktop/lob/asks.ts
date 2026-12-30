@@ -1,4 +1,4 @@
-import { isAstacInstall, isCheckoutTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
+import { isAstacInstall, isCheckoutTarget, makeWord, parseLocalFileTarget, parseMakeTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, readMakeDetail, type Approval, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
@@ -116,6 +116,12 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     const n = Number(fact('Copies')) || 1;
     return { ...base, icon: 'print', head: `Print on ${fact('Printer') || paper.printer || 'your printer'}`, title: paper.path.split(/[\\/]/).pop() ?? a.intention, words: `${n === 1 ? '1 copy' : `${n} copies`}, ${(fact('Color') || 'Black and white').toLowerCase()}`, warn: null, next: null, print: true };
   }
+  /* A picture or a video on the person's own account: who makes it and what it costs, under what was asked for. */
+  const making = a.kind === 'custom_tool' ? parseMakeTarget(a.target) : null;
+  if (making) {
+    const { prompt: asked, rows } = readMakeDetail(a.detail);
+    return { ...base, icon: 'image', head: `${bot} wants to make a ${makeWord(making.kind)}`, title: '', words: asked || a.intention, rows, next: making.kind === 'video' ? null : base.next };
+  }
   if (a.target === 'shown_job') return { ...base, icon: d?.args?.mail === false ? 'folder' : 'mail', head: `The job you showed ${bot}`, words: a.detail, warn: null, next: null };
   if (a.kind === 'payment') {
     const at = parseCheckoutTarget(a.target);
@@ -212,7 +218,12 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
       return { ...base, icon: 'key', head: `${bot} wants to log in for you`, words: a.detail || null, next: { ask: 'Ask me', dont: 'Always, for this login', note: `${bot} logs in with it without asking while you are here. Settings › Passwords takes it back` } };
     case 'files': {
       const [path, ...notes] = a.detail.split('\n').filter((l) => l.trim());
-      return { ...base, icon: 'folder', head: `${bot} wants to read a file`, rows: path ? [['Where', path]] : [], why: [...why, ...notes], next: base.next ? { ask: 'Ask me', dont: 'Always, for this folder', note: `${bot} reads this folder without asking. Settings › Permissions takes it back` } : null };
+      const kind = parseLocalFileTarget(a.target)?.kind;
+      if (kind === 'save') {
+        const [says, ...text] = notes;
+        return { ...base, icon: 'folder', head: `${bot} wants to save a file`, rows: path ? [['Where', path]] : [], words: text.join('\n') || null, why: [...why, ...(says ? [says] : [])], next: base.next ? { ask: 'Ask me', dont: 'Always, for this file', note: `${bot} saves this one file without asking, schedules too. Each earlier version is kept. Settings › Permissions takes it back` } : null };
+      }
+      return { ...base, icon: 'folder', head: kind === 'folder' ? `${bot} wants to look in a folder` : `${bot} wants to read a file`, rows: path ? [['Where', path]] : [], why: [...why, ...notes], next: base.next ? { ask: 'Ask me', dont: 'Always, for this folder', note: `${bot} reads this folder without asking. Settings › Permissions takes it back` } : null };
     }
     case 'url':
       return { ...base, icon: 'globe', head: `${bot} wants to open a web page`, rows: [['Page', a.target]] };

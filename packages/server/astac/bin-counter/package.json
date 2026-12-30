@@ -1,0 +1,39 @@
+{
+  "id": "bin-counter",
+  "version": "1.0.0",
+  "name": "Bin Counter",
+  "sub": "Code",
+  "line": "Compares what the camera counts with your stock list",
+  "about": "Reads the counts from your camera app, compares them with your stock list and tells you what’s short. A count the camera isn’t sure of is never ordered from: you’re asked to count that bin by hand. Each order waits for your yes. It isn’t a safety system: emergency stops and fences stay in charge.",
+  "needs": [
+    "An app called vision: your own bridge to the camera’s counts",
+    "Your stock list",
+    "An email app, connected"
+  ],
+  "doesnt": "It never orders the same thing twice while the first is on its way",
+  "settings": [
+    {
+      "id": "sure",
+      "ask": "How sure the camera has to be, in percent",
+      "kind": "number",
+      "default": "80",
+      "min": 50,
+      "max": 100
+    },
+    {
+      "id": "minutes",
+      "ask": "Don’t use a photo older than this many minutes",
+      "kind": "number",
+      "default": "60",
+      "min": 1,
+      "max": 1440
+    },
+    {
+      "id": "signed",
+      "ask": "Who signs the orders?",
+      "kind": "text",
+      "default": "The Northwind team"
+    }
+  ],
+  "robots": true
+}

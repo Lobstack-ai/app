@@ -392,6 +392,10 @@ async function main() {
     ok('extractWorker.js', bytes(size));
   }
 
+  /* The voice, a worker thread for the same reason (voice/speak.ts). */
+  const speakEntry = join(ROOT, 'packages/server/src/voice/speakWorker.ts');
+  if (existsSync(speakEntry)) ok('speakWorker.js', bytes(await bundle(speakEntry, join(OUT, 'speakWorker.js'), { external: [] })));
+
   let browserBundled = false;
   const browserEntry = join(ROOT, 'packages/browser/src/server.ts');
   if (existsSync(browserEntry)) {

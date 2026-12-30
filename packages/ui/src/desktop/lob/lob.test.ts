@@ -1,11 +1,12 @@
 import { together } from './Steps.js';
 import { describe, expect, it } from 'vitest';
-import type { Approval, Step } from '@harness/core';
+import type { Approval, Relay, RelayStep, Step } from '@harness/core';
 import { xlsx, zipOf } from '../../lib/xlsx.js';
 import { picturesOf } from '../bench.js';
 import { points } from '../os/WorkApp.js';
 import { bookOf, kindOf, paidFrom } from './Accountant.js';
 import { goneFrom } from './PutBack.js';
+import { checksWhat, jobRecord, stepNote } from './jobRecord.js';
 
 const yes = (o: Partial<Approval>): Approval => ({ id: 'a', kind: 'payment', botId: 'b', target: 'wallet', state: 'granted', intention: 'Pay for hosting', detail: 'To: Fly.io\nThis will pay 412.00 USDC to 0x1', detailJson: '{"payment":{"amountUsd":412}}', createdAt: '2026-12-20T10:00:00Z', decidedAt: '2026-12-20T10:01:00Z', decidedBy: 'person', irreversible: true, ...o }) as Approval;
 
@@ -63,5 +64,31 @@ describe('steps said together', () => {
       ['Edited a file', 'done', 1],
       ['Edited a file', 'now', 1],
     ]);
+  });
+});
+
+describe('a team’s job in words', () => {
+  const steps: RelayStep[] = [
+    { botId: 'a', part: 'Match the month', status: 'done', runId: null, messageId: null },
+    { botId: 'b', part: 'Check the totals', status: 'done', runId: null, messageId: null, check: true, verdict: 'passed', sentBack: 1 },
+    { botId: 'c', part: 'Check the wording', status: 'done', runId: null, messageId: null, check: true, verdict: 'back', yesAt: '2026-12-30T10:00:00.000Z' },
+    { botId: 'a', part: 'Send it | today', status: 'done', runId: null, messageId: null, ask: false, yesAt: '2026-12-30T10:05:00.000Z' },
+  ];
+  const name = (id: string): string => ({ a: 'Ledger', b: 'Pipeline', c: 'Counsel' })[id] ?? 'Nobody';
+  it('says whose work a check looks at, past the checks between', () => {
+    expect(checksWhat(steps, 2)).toBe(0);
+    expect(checksWhat(steps, 0)).toBe(-1);
+  });
+  it('says what came of each check and whose yes it was', () => {
+    const relay: Relay = { state: 'done', plannedBy: 'order', steps };
+    expect(steps.map((_, i) => stepNote(relay, i, name))).toEqual([null, 'Passed after one fix', 'Didn’t pass. You let it through', 'You said yes']);
+  });
+  it('keeps a record that never hides a check a person let through', () => {
+    const text = jobRecord({ bodyMd: 'November', createdAt: '2026-12-30T09:00:00.000Z', relay: { state: 'done', plannedBy: 'order', play: { id: 'x', name: 'Month-End Close' }, spentUsd: 1.4, capUsd: 5, steps } }, name);
+    expect(text).toContain('# Month-End Close: November');
+    expect(text).toContain('Cost of models: $1.40, with a limit of $5.00');
+    expect(text).toContain('Counsel (check)');
+    expect(text).toContain('Didn’t pass. You let it through');
+    expect(text).toContain('Send it / today');
   });
 });

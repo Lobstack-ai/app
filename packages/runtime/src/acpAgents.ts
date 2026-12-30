@@ -41,7 +41,7 @@ import { constants, existsSync, promises as fsp, realpathSync } from 'node:fs';
 import { dirname, join, posix, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
-import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
+import { ADAPTERS, adapterBehind, adapterInstalled, adapterPaths, adapterShare, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
 import { HERMES_PIN, findPython, hasGuardElsewhere, hermesInstalled, hermesPaths, installHermes, writeAcpStdinGuard } from './hermesInstall.js';
 import { inRoom } from './room.js';
 
@@ -617,6 +617,9 @@ export class OutsideAgentCatalog {
   /** The person's Python that Hermes can be installed with, looked for once per refresh. */
   private python: Promise<{ command: string; args: string[] } | null> | null = null;
 
+  /** Our own installs looked over since Lobstack started (`adapterBehind`). */
+  private readonly caughtUp = new Set<string>();
+
   constructor(private readonly opts: CatalogOptions = {}) {}
 
   private get env(): NodeJS.ProcessEnv {
@@ -649,6 +652,9 @@ export class OutsideAgentCatalog {
       const npm = npmInvocation(npmPath, node);
       const entryFile = adapterPaths(adapter, dir).entry;
       const own = launchEnvFor(entry, env);
+      /* Once for each start of Lobstack, quietly: the program here works, and goes on working if this can't be done now. */
+      if (!this.caughtUp.has(adapter.id) && adapterBehind(adapter, dir)) void ensureAdapter(adapter, dir, npm, env).catch(() => undefined);
+      this.caughtUp.add(adapter.id);
       return {
         id: entry.id,
         name: `${entry.name} (your login)`,
@@ -657,7 +663,7 @@ export class OutsideAgentCatalog {
         args: [entryFile, ...args],
         programArgs: [entryFile],
         installed: adapterInstalled(adapter, dir),
-        install: { sizeMb: adapter.sizeMb, what: `${adapter.package}@${adapter.version}`, run: () => ensureAdapter(adapter, dir, npm, env) },
+        install: { sizeMb: adapter.sizeMb, what: `${adapter.package}@${adapter.version}`, run: () => ensureAdapter(adapter, dir, npm, env), share: () => adapterShare(adapter, dir) },
         ...(own ? { env: own } : {}),
         ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
         ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),

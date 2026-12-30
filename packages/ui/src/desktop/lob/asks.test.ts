@@ -32,6 +32,12 @@ describe('a request for your yes, on the design’s card', () => {
     expect(readAsk(ask({ kind: 'shell' }, { canRememberForSession: false }), 'Codex').next).toBeNull();
     expect(readAsk(ask({ kind: 'shell' }, {}), 'Codex').next).not.toBeNull();
   });
+  it('leads a picture or a video with what was asked for, then who makes it and the cost', () => {
+    const detail = 'Made by: Google Gemini\nCost: about $0.42\nShape: Wide\nLength: 6 seconds\nAsked for: Waves at dawn';
+    const video = readAsk(ask({ kind: 'custom_tool', target: 'make_video:googlegemini', intention: 'A video', detail }, { canRememberForSession: false }), 'Iris');
+    expect(video).toMatchObject({ icon: 'image', head: 'Iris wants to make a video', words: 'Waves at dawn', next: null, rows: [['Made by', 'Google Gemini'], ['Cost', 'about $0.42'], ['Shape', 'Wide'], ['Length', '6 seconds']] });
+    expect(readAsk(ask({ kind: 'custom_tool', target: 'make_image:x', detail }, {}), 'Iris').next).not.toBeNull();
+  });
   it('says a setting made of settings in words', () => {
     expect(plain('{"Status":"Draft","Tags":["a","b"]}')).toBe('Status: Draft, Tags: a, b');
     expect(plain('[not json')).toBe('[not json');

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { nonceOnlyScripts, withPicker } from '@harness/core';
+import { ARRIVAL_CSP } from './connectors/arrival.js';
 import { log } from './logger.js';
 
 /**
@@ -66,6 +67,11 @@ export interface HttpServerOptions {
    * the machine.
    */
   readVoiceFile?: (path: string) => Buffer | null;
+  /**
+   * Reads out what a one-time ticket was made for, for `GET /speech/<id>`.
+   * Null when there is no such ticket. Answers the way to stop it.
+   */
+  speak?: (id: string, frame: (pcm: Buffer) => void, end: (problem?: string) => void) => (() => void) | null;
   /**
    * Handle an inbound event delivery, for `POST /events/<triggerId>`. M3.1.
    *
@@ -340,7 +346,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
      *
      * The query carries a one-time code, so the page is `no-store` and sends
      * no referrer, and it loads nothing: its CSP allows only its own inline
-     * style. The state in the query is checked by the handler (single use,
+     * style and this address's own pictures and font. The state in the query is checked by the handler (single use,
      * ten minutes, started by this daemon); this route only carries it there.
      */
     if (url.pathname === '/oauth/mcp/callback') {
@@ -361,7 +367,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'no-referrer',
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            'Content-Security-Policy': ARRIVAL_CSP,
           });
           res.end(html);
         });
@@ -518,7 +524,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
      * A model file is named by a relative path — `onnx/encoder_model_…` — so
      * there is no character class that both admits a slash and excludes
      * `../../harness.db`, and a prefix check has to stay correct as the code
-     * around it moves. Ten string equalities do not.
+     * around it moves. A list of string equalities does not.
      */
     if (url.pathname.startsWith('/voice/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -553,6 +559,53 @@ export function createHttpServer(opts: HttpServerOptions): Server {
         return;
       }
       res.end(data);
+      return;
+    }
+
+    /*
+     * Lobstack's voice, as it is made: raw 16-bit sound, a frame at a time.
+     *
+     * The address is a ticket from `speech.say`: random, good once and for
+     * half a minute, so a page in some other browser tab can't make this
+     * computer talk. Closing the connection hushes it.
+     */
+    const spoken = /^\/speech\/([0-9a-f]{32})$/.exec(url.pathname);
+    if (spoken) {
+      if (req.method !== 'GET') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      const origin = req.headers.origin;
+      const begin = (): void => {
+        if (res.headersSent) return;
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+          ...(typeof origin === 'string' && SHELL_ORIGINS.has(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}),
+        });
+      };
+      const hush = opts.speak?.(
+        spoken[1]!,
+        (pcm) => {
+          begin();
+          res.write(pcm);
+        },
+        (problem) => {
+          /* Broken off, not finished: the window falls back to the computer's own voice. */
+          if (problem && !res.headersSent) json(res, 500, { error: 'The voice stopped.' });
+          else if (problem) res.destroy();
+          else {
+            begin();
+            res.end();
+          }
+        },
+      );
+      if (!hush) {
+        json(res, 404, { error: 'Nothing to say there.' });
+        return;
+      }
+      res.on('close', hush);
       return;
     }
 

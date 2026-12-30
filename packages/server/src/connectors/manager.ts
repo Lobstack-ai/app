@@ -567,6 +567,27 @@ function openHttpRecipe(kind: string, tools?: string[]): Recipe {
 }
 
 /**
+ * A hosted server that takes a token the person makes on the vendor's site,
+ * sent as a bearer header, and has no log-in to offer. `hostedRecipe` would
+ * tell them to press a Log in button that is not there.
+ */
+function tokenHttpRecipe(kind: string, missing: string): Recipe {
+  const token = (s: Record<string, string>): string => (s.token ?? '').trim();
+  return {
+    validate: (_c, s) => {
+      if (!catalogEntry(kind)?.url) return `No address is known for "${kind}".`;
+      return token(s) ? null : missing;
+    },
+    toSpec: (name, _c, s) => ({
+      name,
+      transport: 'http',
+      url: catalogEntry(kind)?.url ?? '',
+      headers: { Authorization: `Bearer ${token(s)}` },
+    }),
+  };
+}
+
+/**
  * A vendor's own npm server that takes one key in its environment: the key
  * never in argv, `extraEnv` for the fixed settings beside it.
  */
@@ -1157,6 +1178,38 @@ const RECIPES: Record<string, Recipe> = {
   zendesk: waitingRecipe('zendesk'),
   asana: hostedRecipe('asana'),
   clickup: hostedRecipe('clickup'),
+  // 2026-12-30, the store batch. A pasted token is used instead of the log-in whenever it is set.
+  trello: hostedRecipe('trello'),
+  basecamp: hostedRecipe('basecamp'),
+  ticktick: hostedRecipe('ticktick', { tokenKey: 'token' }),
+  evernote: hostedRecipe('evernote'),
+  coda: tokenHttpRecipe('coda', 'An API token is required.'),
+  granola: hostedRecipe('granola'),
+  fathom: hostedRecipe('fathom'),
+  'read-ai': hostedRecipe('read-ai'),
+  lucid: hostedRecipe('lucid'),
+  superhuman: hostedRecipe('superhuman'),
+  jotform: hostedRecipe('jotform'),
+  mailchimp: hostedRecipe('mailchimp'),
+  klaviyo: hostedRecipe('klaviyo'),
+  hootsuite: hostedRecipe('hootsuite'),
+  close: hostedRecipe('close'),
+  'help-scout': hostedRecipe('help-scout'),
+  pandadoc: hostedRecipe('pandadoc'),
+  wix: hostedRecipe('wix'),
+  framer: hostedRecipe('framer'),
+  fal: hostedRecipe('fal'),
+  runway: hostedRecipe('runway'),
+  descript: hostedRecipe('descript'),
+  huggingface: tokenHttpRecipe('huggingface', 'An access token is required.'),
+  postman: hostedRecipe('postman', { tokenKey: 'token' }),
+  context7: hostedRecipe('context7'),
+  neon: hostedRecipe('neon'),
+  netlify: hostedRecipe('netlify'),
+  railway: hostedRecipe('railway'),
+  grafana: hostedRecipe('grafana'),
+  // Its other tool, `feedback-to-devs`, writes to Kiwi.com: left out.
+  kiwi: openHttpRecipe('kiwi', ['search-flight']),
   /*
    * 1Password's Environments server, started by its desktop app's own command
    * (developer docs: "Enter `1password-mcp` as the command"). No credential

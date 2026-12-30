@@ -14,9 +14,11 @@ const FILTERS: ReadonlyArray<readonly [CatalogFilter, string]> = [
   ['tools', 'Uses Apps'],
   ['thinks', 'Thinks First'],
   ['sees', 'Sees Pictures'],
+  ['hears', 'Hears Sound'],
+  ['watches', 'Watches Video'],
   ['open', 'Open'],
   ['free', 'Free'],
-  ['makes', 'Makes Pictures or Sound'],
+  ['makes', 'Makes Pictures, Video or Sound'],
 ];
 const SORTS: ReadonlyArray<readonly [CatalogSort, string]> = [
   ['top', 'Popular Now'],

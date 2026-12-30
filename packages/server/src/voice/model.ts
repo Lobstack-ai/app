@@ -79,6 +79,7 @@ export const MODEL_FILES: readonly ModelFile[] = [
   { path: 'onnx/encoder_model_quantized.onnx', bytes: 10_124_993 },
   { path: 'onnx/decoder_model_merged_quantized.onnx', bytes: 30_718_858 },
   { path: 'tokenizer.json', bytes: 2_405_679 },
+  { path: 'tokenizer_config.json', bytes: 282_662 },
   { path: 'merges.txt', bytes: 456_318 },
   { path: 'normalizer.json', bytes: 52_666 },
   { path: 'added_tokens.json', bytes: 34_604 },
@@ -106,7 +107,7 @@ export function downloadBytes(files: readonly ModelFile[] = MODEL_FILES): number
  * used. Not a sanitiser, not a prefix check, not `resolve()` followed by a
  * `startsWith` on the directory — those are all one mistake away from serving
  * the workspace database, and all of them have to be re-argued every time the
- * code around them moves. An equality test against ten known strings does not.
+ * code around them moves. An equality test against a list of known strings does not.
  */
 export function isModelFile(path: string): boolean {
   return MODEL_FILES.some((f) => f.path === path);

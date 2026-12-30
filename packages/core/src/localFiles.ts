@@ -79,10 +79,19 @@ export function parentFolder(path: string): string {
 }
 
 /**
+ * The one file "Always, for this file" on a save card covers: that file, by
+ * name, and nothing beside it. A program or a settings file never.
+ */
+export function fileToAllow(target: string): string | null {
+  const t = parseLocalFileTarget(target);
+  return t?.kind === 'save' && !isEnvFileName(baseName(t.path)) ? t.path : null;
+}
+
+/**
  * The folder "Allow this folder for <agent>" covers: a file's own folder, or
  * the folder that was looked in. Null for a `.env` file, which asks every time,
- * and for a save: letting an agent save without asking is done in Files, where
- * what it covers is on the screen.
+ * and for a save: that is one file at a time (`fileToAllow`), or a whole folder
+ * in Files, where what it covers is on the screen.
  */
 export function folderToAllow(target: string): string | null {
   const t = parseLocalFileTarget(target);

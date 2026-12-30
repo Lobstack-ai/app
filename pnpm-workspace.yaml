@@ -14,5 +14,7 @@ overrides:
   semver@7: "^7.8.6"
   # GHSA-fchq-xxfc-3c5m: the MCP SDK's copy
   hono@4: "^4.13.26"
+  # prototype pollution past its trust settings: mermaid's copy
+  mermaid>katex: "^0.18.3"
   # mermaid's copy
   es-toolkit: "^1.53.1"

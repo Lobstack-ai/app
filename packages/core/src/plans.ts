@@ -8,6 +8,8 @@
  * agent's model never has to change because a plan ran out or was logged out.
  */
 
+import type { PlanMakes } from './making.js';
+
 export type PlanId = 'claude' | 'openai' | 'googlegemini' | 'githubcopilot' | 'x' | 'kimi' | 'mistralai' | 'huggingface' | 'deepseek' | 'openrouter' | 'opencode' | 'minimax' | 'ollama' | 'stepfun' | 'poe';
 export const PLAN_IDS: readonly PlanId[] = ['claude', 'openai', 'googlegemini', 'githubcopilot', 'x', 'kimi', 'mistralai', 'huggingface', 'deepseek', 'openrouter', 'opencode', 'minimax', 'ollama', 'stepfun', 'poe'];
 
@@ -58,6 +60,8 @@ export interface PlanView {
   installMb: number | null;
   /** Why it isn't working, in one plain line. */
   problem: string | null;
+  /** Pictures and video agents can make with it (making.ts). Absent: none, or it isn't connected. */
+  makes?: PlanMakes;
 }
 
 export interface ModelMaker {
@@ -87,7 +91,7 @@ export interface ModelChoice {
 
 /* ---- the whole catalog (models.dev) ---- */
 
-export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'open' | 'free' | 'makes';
+export type CatalogFilter = 'tools' | 'thinks' | 'sees' | 'hears' | 'watches' | 'open' | 'free' | 'makes';
 /** `top`: sold by many, and not old. */
 export type CatalogSort = 'top' | 'new' | 'cheap' | 'long' | 'sold';
 
@@ -107,6 +111,9 @@ export interface CatalogModel {
   tools: boolean;
   thinks: boolean;
   sees: boolean;
+  /** Takes recordings, and takes video. */
+  hears: boolean;
+  watches: boolean;
   /** Anybody may download it. */
   open: boolean;
   /** Somebody gives it away. */

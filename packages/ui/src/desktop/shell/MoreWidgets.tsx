@@ -229,7 +229,7 @@ export function Computer(): JSX.Element {
   }, [actions]);
   return (
     <>
-      <Top end={machine?.wifi?.ssid ? <small className={p('muted clip')}>{machine.wifi.ssid}</small> : null}>This Computer</Top>
+      <Top end={machine?.wifi?.ssid ? <small className={p('muted clip')}>{machine.wifi.ssid}</small> : null}>{useAppState().inCloud ? 'Cloud Computer' : 'This Computer'}</Top>
       {load ? (
         <>
           <Meter name="Processor" value={`${Math.round(load.cpu.percent)}%`} share={load.cpu.percent / 100} />

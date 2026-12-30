@@ -1,4 +1,4 @@
-import { folderToAllow, type Approval } from '@harness/core';
+import { fileToAllow, folderToAllow, type Approval } from '@harness/core';
 
 /**
  * A remembered choice, said on the card that made it (UX 20).
@@ -39,6 +39,8 @@ export function readableFolder(path: string): string {
 export function savedRule(approval: Pick<Approval, 'kind' | 'target' | 'state' | 'rememberRule'>, botName: string): SavedRule | null {
   if (approval.state !== 'granted' || !approval.rememberRule) return null;
   if (approval.kind === 'files') {
+    const file = fileToAllow(approval.target);
+    if (file) return { kind: 'folder', text: `Saved: ${botName} can save ${readableFolder(file)} for you`, where: 'permissions', folder: file };
     const folder = folderToAllow(approval.target);
     if (!folder) return null;
     return { kind: 'folder', text: `Saved: ${botName} can read ${readableFolder(folder)} for you`, where: 'permissions', folder };

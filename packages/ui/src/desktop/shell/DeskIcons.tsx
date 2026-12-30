@@ -110,7 +110,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
   );
   const files = desktop?.entries ?? [];
   const icons: Icon[] = [
-    ...(look.computer ? [{ id: 'computer', name: called || 'This Computer', kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
+    ...(look.computer ? [{ id: 'computer', name: called || (state.inCloud ? 'Cloud Computer' : 'This Computer'), kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
     ...(home && look.home ? [{ id: 'home', name: 'Home', kind: 'fixed' as const, look: pictured('/desktop/home.webp'), open: () => filesAt.folder(home) }] : []),
     ...(trash && look.trash ? [{ id: 'trash', name: 'Trash', kind: 'fixed' as const, look: pictured('/desktop/trash.webp'), open: () => command('files:trash') }] : []),
     ...place.now.desk.flatMap((key): Icon[] => {

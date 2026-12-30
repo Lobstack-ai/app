@@ -1,6 +1,5 @@
 import { BOT_TEMPLATE_GROUPS, BOT_TEMPLATES, CATALOG_GROUPS, SKILL_CATEGORY_LABELS, starterSkill, TEAM_TEMPLATES, templateAvatar, type ApprovedPayee, type BotTemplate, type Connector, type ConnectorCatalogEntry, type LocalDetectView, type PaidService, type Skill, type SkillLibraryEntry, type SkillUpdate } from '@harness/core';
 import { appGroup, appItems, matchesSearch, skillItems, type AppItem, type SkillItem } from '../../../lib/appsCatalog.js';
-import { toolLabel } from '../../../lib/connector.js';
 import { draftFrom } from '../agents/draft.js';
 import type { WallInfo } from '../../wallpaper.js';
 import { badgeFile } from '../../custom/shelf.js';
@@ -16,7 +15,7 @@ import programs from './astac.json';
 export type Shelf = 'agents' | 'apps' | 'services' | 'models' | 'lob' | 'skills' | 'looks' | 'drivers';
 /** Robotics is a look across the shelves, not a shelf: an agent for robots is still an agent. */
 export type Page = 'discover' | Shelf | 'robotics' | 'shelf' | 'installed' | 'updates' | 'publish';
-export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
+export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'maker'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
 export type Touch = readonly ['yes' | 'ask' | 'no', string];
 
 export interface Listing {
@@ -54,6 +53,8 @@ export interface Listing {
   program?: Program;
   /** For people who build and run robots. */
   robots?: boolean;
+  /** A photograph for it: `/store/robots/<photo>.webp`, and `-s` for a card. */
+  photo?: string;
 }
 
 const book = 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM8 7h7';
@@ -91,14 +92,13 @@ export function appTouch(e: ConnectorCatalogEntry): Touch[] {
 function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
   const e = a.entry;
   const mine = connectors.find((c) => c.id === a.connectorId);
-  const tools = e.sampleTools.slice(0, 4).map((t) => low1(toolLabel(t)));
   return {
     id: `app:${a.key}`,
     shelf: 'apps',
     sub: CATALOG_GROUPS.find((g) => g.id === appGroup(a))?.label ?? 'Productivity',
     name: a.name,
     line: e.blurb.split(/(?<=[.:]) /)[0]!.replace(/[.:]$/, ''),
-    about: `${e.blurb}${tools.length > 0 ? ` With it, an agent can ${tools.join(', ')}.` : ''}`,
+    about: e.blurb,
     kind: e.transport === 'stdio' ? 'Runs here' : 'Online',
     mark: { k: 'app', kind: a.key },
     // Files is this computer's own folder, nobody's product.
@@ -246,17 +246,38 @@ export interface LocalModel {
   brand: string;
   line: string;
   small?: boolean;
+  /** Reads pictures, and listens to recordings (WAV). From each tag's own page in Ollama's library, not the family's badges (2026-12-30). */
+  sees?: true;
+  hears?: true;
 }
 export const LOCAL: readonly LocalModel[] = [
   { tag: 'nemotron-3.5-lightning:30b', name: 'Nemotron 3.5 Lightning', by: 'NVIDIA', brand: 'nvidia', line: 'Quick all-rounder that reads very long files' },
-  { tag: 'nemotron-3.5-bolt:e4b', name: 'Nemotron 3.5 Bolt E4B', by: 'NVIDIA', brand: 'nvidia', line: 'Small and quick, for sorting and short answers', small: true },
-  { tag: 'muse-glimmer-1.5:30b', name: 'Muse Glimmer 1.5', by: 'Meta', brand: 'meta', line: 'Made for agents and code. Sees pictures' },
+  { tag: 'nemotron-3.5-bolt:e4b', name: 'Nemotron 3.5 Bolt E4B', by: 'NVIDIA', brand: 'nvidia', line: 'Small and quick, for sorting and short answers', small: true, sees: true, hears: true },
+  { tag: 'muse-glimmer-1.5:30b', name: 'Muse Glimmer 1.5', by: 'Meta', brand: 'meta', line: 'Made for agents and code. Sees pictures', sees: true },
   { tag: 'gemma4:26b', name: 'Gemma 4 26B', by: 'Google', brand: 'googlegemini', line: 'Good all-rounder that leaves room for other apps' },
-  { tag: 'gemma4:12b', name: 'Gemma 4 12B', by: 'Google', brand: 'googlegemini', line: 'For computers with 16 GB', small: true },
+  { tag: 'gemma4:12b', name: 'Gemma 4 12B', by: 'Google', brand: 'googlegemini', line: 'For computers with 16 GB. Sees pictures and hears speech', small: true, sees: true, hears: true },
   { tag: 'gpt-oss:20b', name: 'gpt-oss 20B', by: 'OpenAI', brand: 'openai', line: 'The smaller open model from OpenAI', small: true },
-  { tag: 'qwen3.8:27b', name: 'Qwen3.8 27B', by: 'Qwen', brand: 'qwen', line: 'Strong all-rounder. Good with tools' },
-  { tag: 'mistral-5-nano', name: 'Mistral 5 Nano', by: 'Mistral AI', brand: 'mistralai', line: 'Made to run on one graphics card' },
-  { tag: 'nemotron-3.5-super:120b', name: 'Nemotron 3.5 Super', by: 'NVIDIA', brand: 'nvidia', line: 'NVIDIA’s big one, for hard jobs. Sees pictures' },
+  { tag: 'qwen3.8:27b', name: 'Qwen3.8 27B', by: 'Qwen', brand: 'qwen', line: 'Strong all-rounder. Good with tools. Sees pictures', sees: true },
+  { tag: 'mistral-5-nano', name: 'Mistral 5 Nano', by: 'Mistral AI', brand: 'mistralai', line: 'For one big machine: it’s a 53 GB download' },
+  { tag: 'nemotron-3.5-super:120b', name: 'Nemotron 3.5 Super', by: 'NVIDIA', brand: 'nvidia', line: 'NVIDIA’s big one, for hard jobs. Sees pictures', sees: true },
+  { tag: 'lfm3:1.7b', name: 'LFM3 1.7B', by: 'Liquid AI', brand: 'liquid', line: 'Tiny. Fits almost any computer, and can use tools. Free for companies under $10M a year', small: true },
+  { tag: 'lfm3-omni:2b', name: 'LFM3 Omni 2B', by: 'Liquid AI', brand: 'liquid', line: 'Tiny. Sees pictures and hears speech. Free for companies under $10M a year', small: true, sees: true, hears: true },
+  { tag: 'ministral-3:3b', name: 'Ministral 3 3B', by: 'Mistral AI', brand: 'mistralai', line: 'Small and quick. Sees pictures and uses tools', small: true, sees: true },
+  { tag: 'qwen3.5:4b', name: 'Qwen3.5 4B', by: 'Qwen', brand: 'qwen', line: 'Small all-rounder. Sees pictures and uses tools', small: true, sees: true },
+  { tag: 'glm-ocr', name: 'GLM-OCR', by: 'Z.ai', brand: 'zai', line: 'Reads text out of scans, forms and photos', small: true, sees: true },
+  { tag: 'gemma4:e2b', name: 'Gemma 4 E2B', by: 'Google', brand: 'googlegemini', line: 'Hears speech and sees pictures on a small computer', small: true, sees: true, hears: true },
+  { tag: 'gemma4:e4b', name: 'Gemma 4 E4B', by: 'Google', brand: 'googlegemini', line: 'Hears speech and sees pictures, with better answers than E2B', small: true, sees: true, hears: true },
+  { tag: 'qwen3.5:9b', name: 'Qwen3.5 9B', by: 'Qwen', brand: 'qwen', line: 'Everyday all-rounder. Sees pictures and uses tools', small: true, sees: true },
+  { tag: 'ornith-1.5:9b', name: 'Ornith 1.5 9B', by: 'Ornith AI', brand: 'ornith', line: 'Writes code on a small computer. Sees pictures', small: true, sees: true },
+  { tag: 'bonsai-2:27b', name: 'Bonsai 2 27B', by: 'Prism ML', brand: 'prism-ml', line: 'A bigger model packed small enough for 16 GB', small: true, sees: true },
+  { tag: 'ministral-3:14b', name: 'Ministral 3 14B', by: 'Mistral AI', brand: 'mistralai', line: 'Sees pictures and uses tools, for computers with 16 GB', small: true, sees: true },
+  { tag: 'devstral-small-2:24b', name: 'Devstral Small 2', by: 'Mistral AI', brand: 'mistralai', line: 'Made for code. Finds its way around a project', sees: true },
+  { tag: 'inkling-2-mini', name: 'Inkling 2 Mini', by: 'Thinking Machines', brand: 'thinkingmachines', line: 'For agents, code and research. Sees pictures', sees: true },
+  { tag: 'flint-1.1', name: 'Flint 1.1', by: 'Recursive', brand: 'recursive', line: 'Made for coding agents' },
+  { tag: 'nemotron3:33b', name: 'Nemotron 3 Nano Omni', by: 'NVIDIA', brand: 'nvidia', line: 'Hears recordings, sees pictures and uses tools', sees: true, hears: true },
+  { tag: 'qwen4', name: 'Qwen4 35B', by: 'Qwen', brand: 'qwen', line: 'Long jobs, code and everyday work. Sees pictures', sees: true },
+  { tag: 'qwen3-coder-next', name: 'Qwen3 Coder Next', by: 'Qwen', brand: 'qwen', line: 'Made for code, for computers with lots of memory' },
+  { tag: 'ornith-1.5:122b', name: 'Ornith 1.5 122B', by: 'Ornith AI', brand: 'ornith', line: 'A big model for hard coding jobs. Sees pictures', sees: true },
   { tag: 'gpt-oss:120b', name: 'gpt-oss 120B', by: 'OpenAI', brand: 'openai', line: 'OpenAI’s open model for hard reasoning' },
 ];
 const sameTag = (a: string, b: string): boolean => a.replace(/:latest$/, '') === b.replace(/:latest$/, '');
@@ -278,9 +299,9 @@ const modelListing = (m: LocalModel, d: LocalDetectView | null): Listing => ({
   sub: m.small ? 'Small' : 'Runs on This Computer',
   name: m.name,
   line: m.line,
-  about: `${m.line}. It runs on this computer, through Ollama, and what you ask it never leaves. Agents use it for free`,
+  about: `${m.line}.${m.hears ? ' It listens to WAV recordings.' : ''} It runs on this computer, through Ollama, and what you ask it never leaves. Agents use it for free`,
   kind: 'Runs here',
-  mark: { k: 'brand', id: m.brand },
+  mark: { k: 'maker', id: m.brand },
   maker: m.by,
   ours: false,
   have: hasModel(d, m.tag),
@@ -349,6 +370,41 @@ export const PACKS: readonly Listing[] = [
   pk('roslib', 'TypeScript', '2.1.0', 'Talk to ROS from a web page', { use: 'import * as ROSLIB from "roslib"', robots: true }),
   pk('r2r', 'Rust', '0.9.7', 'Write ROS 2 nodes in Rust', { robots: true }),
   pk('serialport', 'Rust', '4.10.1', 'Talk to boards over a cable', { robots: true }),
+  pk('pin', 'Python', '4.1.0', 'Work out how a robot’s joints move its hand', { use: 'import pinocchio', robots: true }),
+  pk('ompl', 'Python', '2.0.3', 'Plan a path around things in the way', { robots: true }),
+  pk('ruckig', 'Python', '0.19.4', 'Move smoothly, within speed limits you set', { robots: true }),
+  pk('mink', 'Python', '1.5.0', 'Find the joint angles that reach a spot', { robots: true }),
+  pk('robot-descriptions', 'Python', '3.4.0', 'Ready-made 3D models of real robots', { use: 'import robot_descriptions', robots: true }),
+  pk('genesis-world', 'Python', '1.7.0', 'A fast physics simulator for robots', { use: 'import genesis as gs', robots: true }),
+  pk('py-trees', 'Python', '2.6.1', 'Lay out what a robot does next, step by step', { use: 'import py_trees', robots: true }),
+  pk('python-can', 'Python', '4.7.0', 'Talk to motors and cars over a CAN bus', { use: 'import can', robots: true }),
+  pk('dynamixel-sdk', 'Python', '4.1.0', 'Drive Dynamixel servos', { use: 'import dynamixel_sdk', robots: true }),
+  pk('odrive', 'Python', '0.6.11.post1', 'Set up and drive ODrive motor controllers', { robots: true }),
+  pk('xarm-python-sdk', 'Python', '1.18.21', 'Control UFACTORY xArm and Lite 6 arms', { use: 'from xarm.wrapper import XArmAPI', robots: true }),
+  pk('ur-rtde', 'Python', '1.6.6', 'Control Universal Robots arms', { use: 'import rtde_control', robots: true }),
+  pk('mavsdk', 'Python', '4.8.0', 'Fly drones that speak MAVLink', { robots: true }),
+  pk('mcap', 'Python', '1.7.0', 'Read and write robot recordings', { use: 'from mcap.reader import make_reader', robots: true }),
+  pk('rosbags', 'Python', '0.11.11', 'Open ROS recordings without installing ROS', { use: 'from rosbags.highlevel import AnyReader', robots: true }),
+  pk('open3d', 'Python', '0.20.0', 'Work with 3D scans and point clouds', { use: 'import open3d as o3d', robots: true }),
+  pk('kiss-icp', 'Python', '1.3.0', 'Track where a robot is from its laser scanner', { use: 'import kiss_icp', robots: true }),
+  pk('pyrealsense2', 'Python', '2.59.2.11152', 'Read RealSense depth cameras', { use: 'import pyrealsense2 as rs', robots: true }),
+  pk('depthai', 'Python', '3.13.0', 'Read Luxonis OAK depth cameras', { use: 'import depthai as dai', robots: true }),
+  pk('supervision', 'Python', '0.34.3', 'Count, track and label what a camera sees', { use: 'import supervision as sv', robots: true }),
+  pk('mpremote', 'Python', '1.29.0', 'Put code on a MicroPython board', { use: 'mpremote connect auto', robots: true }),
+  pk('Jetson.GPIO', 'Python', '2.1.13', 'Use the pins on an NVIDIA Jetson', { use: 'import Jetson.GPIO as GPIO', robots: true }),
+  pk('rclnodejs', 'TypeScript', '2.3.2', 'Write ROS 2 nodes in Node.js', { use: 'import rclnodejs from "rclnodejs"', robots: true }),
+  pk('urdf-loader', 'TypeScript', '0.13.1', 'Show a robot in 3D on a web page', { use: 'import URDFLoader from "urdf-loader"', robots: true }),
+  pk('@mcap/core', 'TypeScript', '2.4.0', 'Read and write robot recordings', { use: 'import { McapIndexedReader } from "@mcap/core"', robots: true }),
+  pk('@mujoco/mujoco', 'TypeScript', '4.2.0', 'Run a physics simulator in the browser', { use: 'import loadMujoco from "@mujoco/mujoco"', robots: true }),
+  pk('vda-5050-lib', 'TypeScript', '1.8.0', 'Give jobs to a fleet of warehouse robots', { use: 'import { MasterController } from "vda-5050-lib"', robots: true }),
+  pk('mavlink', 'Rust', '0.21.1', 'Talk to drones over MAVLink', { robots: true }),
+  pk('rapier3d', 'Rust', '0.36.1', 'A physics engine for bodies and joints', { use: 'use rapier3d::prelude::*;', robots: true }),
+  pk('rustypot', 'Rust', '1.16.0', 'Drive Dynamixel and Feetech servos', { robots: true }),
+  pk('esp-hal', 'Rust', '1.3.0', 'Run Rust on ESP32 boards. Say which chip in Cargo.toml', { use: 'use esp_hal::main;', robots: true }),
+  pk('gomavlib', 'Go', '4.0.2', 'Talk to drones over MAVLink', { path: 'github.com/bluenviron/gomavlib/v4', robots: true }),
+  pk('gobot', 'Go', '2.6.0', 'One way to drive robots, drones and boards', { path: 'gobot.io/x/gobot/v2', robots: true }),
+  pk('gocv', 'Go', '0.43.0', 'Find things in pictures and video', { path: 'gocv.io/x/gocv', robots: true }),
+  pk('can', 'Go', '0.17.0', 'Read and send CAN bus messages', { path: 'go.einride.tech/can', robots: true }),
 ];
 /** The file a language keeps its packages in, and how one is used. */
 export const PACK_FILE: Record<Language, string> = { Python: 'requirements.txt', TypeScript: 'package.json', Rust: 'Cargo.toml', Go: 'go.mod' };
@@ -419,6 +475,31 @@ export function serviceListing(s: PaidService, approved: readonly ApprovedPayee[
   };
 }
 
+/* ---- photographs ---- */
+
+/** Which photograph goes with what, on the Robotics page. Real-looking places and machines, no company's product (2026-12-30). */
+const PHOTOS: Readonly<Record<string, string>> = {
+  'agent:robot-keeper': 'joint',
+  'astac:robot-cell': 'cell',
+  'astac:fleet-morning': 'fleet',
+  'astac:fault-finder': 'cabinet',
+  'astac:bin-counter': 'camera',
+  'astac:patrol-log': 'patrol',
+  'astac:arm-math': 'test-bench',
+  'astac:drive-math': 'wheel',
+  'astac:safe-zone': 'zone',
+  'astac:battery': 'dock',
+  'astac:sensor-check': 'sensors',
+  'skill:robot-fault-review': 'stopped',
+  'skill:robot-change-check': 'test-bench',
+  'pkg:lerobot': 'learners',
+  'pkg:opencv-python': 'camera',
+  'pkg:pyserial': 'board',
+  'pkg:mavsdk': 'drone',
+  'pkg:roslibpy': 'lab',
+  'pkg:open3d': 'sensors',
+};
+
 /* ---- all of it ---- */
 
 export interface World {
@@ -439,6 +520,9 @@ export interface World {
   programs: ReadonlySet<string>;
 }
 export function listings(w: World): Listing[] {
+  return every(w).map((l) => (PHOTOS[l.id] ? { ...l, photo: PHOTOS[l.id]! } : l));
+}
+function every(w: World): Listing[] {
   const own = (w.detect?.ollama.models ?? []).filter((m) => !LOCAL.some((l) => sameTag(l.tag, m)));
   return [
     ...BOT_TEMPLATES.map((t) => agentListing(t, w.made)),
@@ -456,7 +540,7 @@ export function listings(w: World): Listing[] {
         maker: null,
         ours: true,
         have: false,
-        touch: t.agents.flatMap((id) => BOT_TEMPLATES.filter((x) => x.id === id).flatMap(draftTouch)).filter((x, i, all) => all.findIndex((y) => y[1] === x[1]) === i && !(x[0] === 'no' && x[1] === 'Touch money' && all.some((y) => y[0] === 'ask' && /pay/i.test(y[1])))),
+        touch: [...(t.plays.some((x) => x.steps.some((s) => s.ask)) ? [['ask', 'Do the steps marked for your yes'] as Listing['touch'][number]] : []), ...t.agents.flatMap((id) => BOT_TEMPLATES.filter((x) => x.id === id).flatMap(draftTouch)).filter((x, i, all) => all.findIndex((y) => y[1] === x[1]) === i && !(x[0] === 'no' && x[1] === 'Touch money' && all.some((y) => y[0] === 'ask' && /pay/i.test(y[1]))))],
         team: t.id,
       }),
     ),

@@ -1,3 +1,6 @@
+import { canSpeak, hush, sayIt, useSpeech, voicePrefs } from '../../lib/speech.js';
+import { goSettings } from '../shell/goSettings.js';
+import { tell } from '../tell.js';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSeveral, jobNeedsPerson, type HomeOverview, type RunSummary } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -118,6 +121,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const newest = recent[0]?.run.id ?? '';
   const [seen, setSeen] = useState(read);
   const [saying, setSaying] = useState(false);
+  const speech = useSpeech();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [more, setMore] = useState(false);
@@ -161,15 +165,25 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
     setTimeout(() => card.classList.remove('p-bf-at'), 1600);
     card.querySelector<HTMLElement>('.p-btn')?.focus({ preventScroll: true });
   };
+  /* Said once, the first time the computer's own voice does the reading. */
+  const offerVoice = (): void => {
+    if (speech?.voice.state !== 'missing' || voicePrefs.get().who === 'computer') return;
+    try {
+      if (localStorage.getItem('lob.voice.told')) return;
+      localStorage.setItem('lob.voice.told', '1');
+    } catch {
+      return;
+    }
+    tell('Lobstack has voices that sound more like people', { act: 'Hear Them', run: () => goSettings(actions, 'voice') });
+  };
   const listen = (): void => {
-    const voice = globalThis.speechSynthesis as SpeechSynthesis | undefined;
-    if (!voice) return;
-    voice.cancel();
-    if (saying) return setSaying(false);
-    const u = new SpeechSynthesisUtterance(speakable(`While you were away. ${story.current?.innerText ?? ''}`));
-    u.onend = u.onerror = () => setSaying(false);
+    if (saying) {
+      hush();
+      return setSaying(false);
+    }
     setSaying(true);
-    voice.speak(u);
+    sayIt(speakable(`While you were away. ${story.current?.innerText ?? ''}`), { done: () => setSaying(false) });
+    offerVoice();
   };
   const startWith = (): ReactNode => {
     if (!first) return null;
@@ -254,7 +268,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                     {total === 1 ? 'Answer It' : 'Start There'}
                   </Btn>
                 ) : null}
-                {globalThis.speechSynthesis ? (
+                {canSpeak() ? (
                   <Btn kind="ghost" onClick={listen}>
                     {saying ? <G d="M7 7h10v10H7z" s={16} /> : <G i="vol" s={16} />}
                     <span>{saying ? 'Stop' : 'Listen'}</span>
@@ -521,7 +535,7 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
       )}
       <div className={p('panel pad')}>
         <div className={p('sh')}>
-          <b>This Computer</b>
+          <b>{state.inCloud ? 'Cloud Computer' : 'This Computer'}</b>
           <span className={p('muted sm')}>{state.status === 'open' ? 'Always on' : 'Not answering'}</span>
         </div>
         <div className={p('tiles flat')}>
@@ -617,7 +631,7 @@ function FirstAgent(): JSX.Element {
         </div>
         <div className={p('panel pad')}>
           <div className={p('sh')}>
-            <b>This Computer</b>
+            <b>{state.inCloud ? 'Cloud Computer' : 'This Computer'}</b>
           </div>
           <div className={p('crow')}>
             <span className={p('grow')}>Model</span>

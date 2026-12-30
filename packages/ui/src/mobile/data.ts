@@ -1,6 +1,6 @@
 import { dollarsIn } from '@harness/core';
 import { useEffect, useMemo, useState } from 'react';
-import { botRuntime, type Approval, type Bot, type BotWalletView, type DevicesList, type DeviceView, type LedgerRun, type RunSummary, type RunTimeline } from '@harness/core';
+import { botRuntime, MAKER_NAME, makeWord, parseMakeTarget, type Approval, type Bot, type BotWalletView, type DevicesList, type DeviceView, type LedgerRun, type RunSummary, type RunTimeline } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, type AppState } from '../state/store.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
@@ -98,6 +98,8 @@ export function askOf(a: Approval): { amount: string | null; question: string } 
 /** What a request is about, in words: the file, the app's own action. Nothing when all there is is an id. */
 export function aboutOf(a: Pick<Approval, 'kind' | 'target'>): string | null {
   if (a.kind === 'mcp' || a.kind === 'custom_tool') {
+    const making = parseMakeTarget(a.target);
+    if (making) return `A ${makeWord(making.kind)}, made by ${MAKER_NAME[making.maker]}`;
     const tool = splitToolId(a.target);
     return tool ? humanTool(tool.server, tool.tool, 'ask').replace(/^Use /, '') : a.target;
   }

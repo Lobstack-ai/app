@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ADAPTERS, PUBLIC_REGISTRY, adapterInstalled, adapterPaths, ensureAdapter, installEnv } from './acpAdapters.js';
+import { ADAPTERS, PUBLIC_REGISTRY, adapterBehind, adapterInstalled, adapterPaths, ensureAdapter, installEnv } from './acpAdapters.js';
 import { LEFT_OUT_AMBIGUOUS, OUTSIDE_AGENTS, OutsideAgentCatalog, commandFor, findOnPath, npmInvocation, quoteWindowsArg, type OutsideAgentEntry } from './acpAgents.js';
 
 /**
@@ -122,6 +122,13 @@ fs.writeFileSync(path.join(pkg, 'dist', 'index.js'), '');
     rmSync(marks);
     await ensureAdapter(adapter, where, { command: npm, args: [] });
     expect(existsSync(marks)).toBe(false);
+    // One of its parts was fixed since: it is brought up to date in place, and works until then.
+    const fixed = { ...adapter, lock: { ...(adapter.lock as object), fixed: true } } as typeof adapter;
+    expect(adapterBehind(adapter, where)).toBe(false);
+    expect([adapterInstalled(fixed, where), adapterBehind(fixed, where)]).toEqual([true, true]);
+    await ensureAdapter(fixed, where, { command: npm, args: [] }, { PATH: process.env.PATH });
+    expect((JSON.parse(readFileSync(marks, 'utf8')) as { args: string[] }).args).toEqual(expect.arrayContaining(['install', '--ignore-scripts', `--registry=${PUBLIC_REGISTRY}`]));
+    expect(adapterBehind(fixed, where)).toBe(false);
   });
 
   it('refuse an install that did not produce exactly the pinned version', async () => {
@@ -207,7 +214,7 @@ describe('what is installed', () => {
       command: '/our/node',
       args: [adapterPaths(ADAPTERS['claude-code']!, join(dir, 'adapters')).entry],
       installed: false,
-      install: { sizeMb: 440, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
+      install: { sizeMb: 390, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
       envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH'],
     });
     // Gemini and Copilot are npm packages we pin too; Hermes, OpenCode and Cursor say where to get them.

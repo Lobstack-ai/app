@@ -254,6 +254,7 @@ export interface CloudWorkspace {
   store: {
     runs: { active(): Array<{ status: string }> };
     routines: { scheduled(): Array<{ nextRunAt: string | null; scheduleCron: string | null }> };
+    alarms?: { list(): Array<{ at: string; state: string }> };
     triggers: { list(): Array<{ enabled: boolean; source: string; nextCheckAt: string | null; inboxId?: string | null }> };
   };
   orchestrator: { inFlight: number };
@@ -288,6 +289,7 @@ export function nextIn(workspaces: Iterable<CloudWorkspace>, now: number, offset
   };
   for (const { store } of workspaces) {
     for (const r of store.routines.scheduled()) if (r.nextRunAt && r.scheduleCron) take(Date.parse(r.nextRunAt));
+    for (const x of store.alarms?.list() ?? []) if (x.state === 'set') take(Date.parse(x.at));
     for (const t of store.triggers.list()) {
       if (!t.enabled || (t.source !== 'web' && t.source !== 'connector')) continue;
       const from = Math.max(now, t.nextCheckAt ? Date.parse(t.nextCheckAt) : now) - offset;

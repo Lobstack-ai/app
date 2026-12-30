@@ -2327,6 +2327,40 @@ export const MIGRATIONS: Migration[] = [
       db.prepare("INSERT INTO space (id, name, wall, created_at) VALUES ('main', 'Everyday', 'fold', ?)").run(new Date().toISOString());
     },
   },
+  {
+    version: 67,
+    name: 'channel_plays',
+    /*
+     * The jobs a team knows how to run (core teams.ts `TeamPlay`), as the
+     * person left them. Null on every team made before this: the team page
+     * offers the ones its template has.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE channel ADD COLUMN plays_json TEXT');
+    },
+  },
+  {
+    version: 68,
+    name: 'alarm',
+    /* Alarms, reminders and follow-ups (core alarms.ts). They go with the agent or the conversation they were set in. */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE alarm (
+          id         TEXT PRIMARY KEY,
+          label      TEXT NOT NULL,
+          at         TEXT NOT NULL,
+          repeat     TEXT NOT NULL DEFAULT 'once',
+          timezone   TEXT NOT NULL,
+          bot_id     TEXT REFERENCES bot(id) ON DELETE CASCADE,
+          thread_id  TEXT REFERENCES thread(id) ON DELETE CASCADE,
+          then_md    TEXT,
+          state      TEXT NOT NULL DEFAULT 'set',
+          seen       INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 /**

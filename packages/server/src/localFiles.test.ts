@@ -20,8 +20,8 @@ import { memoryVault } from './vault.js';
  * Brandon, 2026-11-01: "Also can read files from repos, desktop files, and
  * folders etc with approval." Inside the agent's own folders it reads; anywhere
  * else the person is asked, and "Allow this folder for <agent>" is kept until
- * Settings › Permissions takes it back; with nobody watching only where that
- * was said; never where keys live or in the app's own data, whatever was said.
+ * Settings › Permissions takes it back; with nobody watching the card waits for
+ * them (2026-12-30); never where keys live or in the app's own data, whatever was said.
  */
 
 describe('a path, in the person’s words', () => {
@@ -66,11 +66,11 @@ describe('the approval policy for files', () => {
     server: null,
     args: {},
   };
-  it('asks even on "Never ask"; reads where allowed; refuses with nobody watching or where never read', () => {
+  it('asks even on "Never ask" and with nobody watching; reads where allowed; refuses where never read', () => {
     const none = new Set<string>();
     expect(applyApprovalPolicy('auto', ask, none, { unattended: false, files: { allowed: false } }).action).toBe('ask');
     expect(applyApprovalPolicy('ask_always', ask, none, { unattended: false, files: { allowed: true } }).action).toBe('auto_approve');
-    expect(applyApprovalPolicy('auto', ask, none, { unattended: true, files: { allowed: false } })).toMatchObject({ action: 'auto_deny', reason: expect.stringMatching(/nobody watching/) });
+    expect(applyApprovalPolicy('auto', ask, none, { unattended: true, files: { allowed: false } })).toEqual({ action: 'ask' });
     expect(applyApprovalPolicy('auto', ask, none, { unattended: true, files: { allowed: true } }).action).toBe('auto_approve');
     expect(applyApprovalPolicy('auto', ask, new Set([ask.target]), { unattended: false, files: { allowed: true, refused: 'never' } }).action).toBe('auto_deny');
   });
@@ -116,13 +116,14 @@ describe('reading files on the computer, end to end', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const run = async (tool: string, args: unknown, opts: { unattended?: boolean } = {}): Promise<Id> => {
+  const run = async (tool: string, args: unknown, opts: { unattended?: boolean; toolAllowlist?: string[] } = {}): Promise<Id> => {
     const { runId } = await orchestrator.startRun({
       threadId,
       botId,
       prompt: `use:${tool} ${JSON.stringify(args)}`,
       initiator: opts.unattended ? 'routine' : 'person',
       ...(opts.unattended ? { unattended: true } : {}),
+      ...(opts.toolAllowlist ? { toolAllowlist: opts.toolAllowlist } : {}),
     });
     return runId;
   };
@@ -215,7 +216,7 @@ describe('reading files on the computer, end to end', () => {
     const first = await run('save_local_file', { path: 'Documents/notes.txt', text: 'mine now' });
     const card = await pending();
     expect(card.intention).toBe('Ledger wants to save Documents/notes.txt');
-    expect(JSON.parse(card.detailJson!)).toMatchObject({ canRememberForSession: false });
+    expect(JSON.parse(card.detailJson!)).toMatchObject({ canRememberForSession: true });
     await orchestrator.decideApproval(card.id, 'deny', 'No');
     expect((await result(first)).ok).toBe(false);
     expect(readFileSync(notes, 'utf8')).toBe('second file');
@@ -260,13 +261,35 @@ describe('reading files on the computer, end to end', () => {
     expect((docs.out!.entries as Array<{ name: string }>).map((e) => e.name)).toContain('.env');
   });
 
-  it('with nobody watching, reads only where the person allowed', async () => {
-    const refused = await result(await run('read_local_file', { path: 'Documents/notes.txt' }, { unattended: true }));
+  it('with nobody watching, waits for a yes, and then has what the person allowed', async () => {
+    const waiting = await run('read_local_file', { path: 'Documents/notes.txt' }, { unattended: true });
+    const card = await pending();
+    await orchestrator.decideApproval(card.id, 'deny', 'No');
+    const refused = await result(waiting);
     expect(refused.ok).toBe(false);
-    expect(store.approvals.listPending()).toEqual([]);
+    expect(JSON.stringify(refused)).not.toContain('second file');
     store.folderGrants.allow(botId, join(home, 'Documents'));
     const ok = await result(await run('read_local_file', { path: 'Documents/notes.txt' }, { unattended: true }));
     expect(ok.out).toMatchObject({ text: expect.stringContaining('second file') });
+  });
+
+  it('a schedule saved without the file tools has them all the same, and one yes for one file is enough', async () => {
+    const log = join(realpathSync(home), 'Documents', 'wakes.txt');
+    const schedule = { unattended: true, toolAllowlist: ['harness/web_search'] };
+    const first = await run('save_local_file', { path: 'Documents/wakes.txt', text: '1:02' }, schedule);
+    await orchestrator.decideApproval((await pending()).id, 'approve_for_session');
+    expect((await result(first)).ok).toBe(true);
+    expect(store.folderGrants.list(botId)).toMatchObject([{ path: log, level: 'save' }]);
+
+    const second = await result(await run('save_local_file', { path: 'Documents/wakes.txt', text: '1:02\n2:02' }, schedule));
+    expect(store.approvals.listPending()).toEqual([]);
+    expect(second.ok).toBe(true);
+    expect(readFileSync(log, 'utf8')).toBe('1:02\n2:02');
+
+    // That file by name, and nothing beside it.
+    await run('save_local_file', { path: 'Documents/other.txt', text: 'x' }, schedule);
+    await orchestrator.decideApproval((await pending()).id, 'deny', 'No');
+    expect(existsSync(join(home, 'Documents', 'other.txt'))).toBe(false);
   });
 
   it('never reads where keys live, even when allowed, nor through a link that leads there', async () => {

@@ -78,7 +78,7 @@ export const Trow = ({ name, note, on, onChange, disabled = false }: { name: str
 
 export function Seg<T extends string | number>({ value, options, onPick, className, label }: { value: T | null; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; className?: string; label?: string }): JSX.Element {
   return (
-    <div className={`${p('seg')} ${className ?? ''}`} role="group" aria-label={label}>
+    <div className={`${p('seg', options.length === 3 && 's3')} ${className ?? ''}`} role="group" aria-label={label}>
       {options.map(([v, name]) => (
         <button key={v} type="button" className={p(value === v && 'on')} aria-pressed={value === v} onClick={() => onPick(v)}>
           {name}

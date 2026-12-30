@@ -135,7 +135,8 @@ function read(n: number, body: string): ModelCall {
     .map((m) => ({ name: names.get(m.tool_call_id ?? '') ?? '?', content: textOf(m.content) }));
   return {
     n,
-    prompt: lastUser >= 0 ? textOf(messages[lastUser]!.content) : '',
+    /* Without the clock line every turn ends with (basicTools.ts `nowLine`): a script answers what was asked. */
+    prompt: lastUser >= 0 ? textOf(messages[lastUser]!.content).replace(/\n\n_\(This computer's clock: [^\n]*\)_$/, '') : '',
     messages,
     tools: (parsed.tools ?? []).map((t) => t.function?.name ?? ''),
     toolsAllowed: parsed.tool_choice !== 'none',

@@ -595,6 +595,10 @@
   --sv-mid: 148 169 242;
   --sv-wait: 232 178 92;
   --sv-tip: 228 234 255;
+  --o-shadow-pop: 0 18px 48px rgb(0 0 0 / 28%);
+  /* The logo's own tile, black in both looks. */
+  --o-always-dark: #0c0d12;
+  --o-on-dark: #fff;
   --os-ok: #7fb894;
   --os-warmth: #ff9a3c;
 }

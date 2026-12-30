@@ -6,7 +6,7 @@ export type PageId =
   | 'home' | 'system' | 'about' | 'display' | 'sound' | 'power' | 'notifications' | 'backup' | 'apps' | 'conversations' | 'advanced' | 'problem' | 'setup'
   | 'bluetoothdevices' | 'bluetooth' | 'devices' | 'phone' | 'computer' | 'printers'
   | 'network'
-  | 'personalization' | 'look' | 'desktop' | 'lock'
+  | 'personalization' | 'look' | 'voice' | 'desktop' | 'lock'
   | 'accounts' | 'team'
   | 'models' | 'spending' | 'time' | 'accessibility'
   | 'privacy' | 'permissions' | 'memory' | 'vault'
@@ -57,6 +57,7 @@ export const PAGES: Record<PageId, PageInfo> = {
   network: { name: 'Network and Internet', i: 'wifi', words: 'wi-fi vpn firewall airplane ethernet offline' },
   personalization: { name: 'Personalization', d: PALETTE },
   look: { name: 'Theme and Wallpaper', sub: 'Light or dark, colors, your own picture', d: PALETTE, parent: 'personalization', words: 'accent agent cursors' },
+  voice: { name: 'Lobstack’s Voice', sub: 'Who reads things to you, and how fast', i: 'vol', parent: 'personalization', words: 'speech speak read aloud listen talk sound agents voices accent speed' },
   desktop: { name: 'Desktop and Dock', sub: 'Widgets, icons, and what stays in the dock', i: 'monitor', parent: 'personalization', words: 'widgets' },
   lock: { name: 'Lock Screen and Screen Saver', sub: 'What shows when you step away', d: PALETTE, parent: 'personalization', words: 'idle' },
   accounts: { name: 'Accounts', i: 'user', words: 'log in log out pin people recovery words face' },

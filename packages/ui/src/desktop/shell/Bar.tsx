@@ -212,8 +212,9 @@ export function Bar(does: BarDoes): JSX.Element {
         <TellAsk />
         <ToolButtons />
         <TimerButton />
-        <button type="button" id="tb-env" className={p('tbtn envchip')} title={`${does.workspace} on This computer. Change workspace or company`} aria-haspopup="menu" aria-expanded={does.panel === 'env'} data-panel onClick={() => does.onPanel(does.panel === 'env' ? null : 'env')}>
-          <G d="M3.5 5.5h17v10h-17zM7 19h10M3.5 9h17" s={14} />
+        <button type="button" id="tb-env" className={p('tbtn envchip')} title={`${does.workspace}, on ${state.inCloud ? 'your cloud computer, which works day and night' : 'this computer'}. Change workspace or company`} aria-haspopup="menu" aria-expanded={does.panel === 'env'} data-panel onClick={() => does.onPanel(does.panel === 'env' ? null : 'env')}>
+          {state.inCloud ? <G i="cloud" s={16} /> : <G d="M3.5 5.5h17v10h-17zM7 19h10M3.5 9h17" s={14} />}
+          {state.inCloud ? <b className="os-cloud">Cloud Computer</b> : null}
           <span>{companies.length > 1 ? `${state.workspace?.name ?? ''} · ${does.workspace}` : does.workspace}</span>
           <G i="chevd2" s={12} />
         </button>

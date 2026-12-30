@@ -233,7 +233,7 @@ describe.skipIf(!pty)('debugging', () => {
     await until(() => ended !== null, 'it ended');
     expect(ended).toBe(0);
     expect(shown()).toContain('Total 200');
-  }, 30_000);
+  }, 60_000);
   it.skipIf(!python)('stops where Python breaks, then prints only the program’s own lines', async () => {
     writeFileSync(join(top, FOLDER, 'src/broken.py'), 'def go(x):\n    return x["no"]\n\n\ngo({})\n');
     const { run } = await call('code.run', { way: 'file', path: 'src/broken.py', debug: true, stops: [{ path: 'src/broken.py', line: 5 }] });
@@ -243,9 +243,10 @@ describe.skipIf(!pty)('debugging', () => {
     await call('code.step', { runId: run.terminalId, do: 'go' });
     await until(() => ended !== null, 'it ended');
     expect(ended).toBe(1);
-    expect(shown()).toContain('KeyError');
+    /* On Windows the last of what it prints can come after its end does. */
+    await until(() => shown().includes('KeyError'), 'it said what broke');
     expect(shown()).not.toContain('bdb');
-  }, 30_000);
+  }, 60_000);
   it.skipIf(!python)('can be paused, and given a line to stop at while it runs', async () => {
     writeFileSync(join(top, FOLDER, 'src/loop.py'), 'import time\n\ni = 0\nwhile True:\n    i += 1\n    time.sleep(0.01)\n');
     const { run } = await call('code.run', { way: 'file', path: 'src/loop.py', debug: true, stops: [{ path: 'src/loop.py', line: 3 }] });

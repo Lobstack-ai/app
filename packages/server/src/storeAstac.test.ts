@@ -34,7 +34,7 @@ describe('the Astac agents and packages in the Store', () => {
   });
   it('adds one file to a project, or a folder of them', () => {
     expect(filesOf('dates', packageOf('dates')).map((f) => f.file)).toEqual(['packages/dates@1.1.0.astc']);
-    expect(SHELF.map(([p]) => p)).toEqual(['dates', 'money', 'private', 'tables', 'tidy'].map((n) => `.astac/packages/${n}@1.1.0.astc`));
+    expect(SHELF.map(([p]) => p)).toEqual(['arm-math@1.0.0', 'battery@1.0.0', 'dates@1.1.0', 'drive-math@1.0.0', 'money@1.1.0', 'private@1.1.0', 'safe-zone@1.0.0', 'sensor-check@1.0.0', 'tables@1.1.0', 'tidy@1.1.0'].map((n) => `.astac/packages/${n}.astc`));
     expect(filesOf('cookbook', packageOf('cookbook')).every((f) => /^cookbook\/\d\d-[a-z-]+\.astc$/.test(f.file))).toBe(true);
   });
 });

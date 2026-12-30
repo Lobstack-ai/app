@@ -7,7 +7,7 @@
  *
  * THE TWO CONVENTIONS THIS DEPENDS ON, AND HOW THEY WERE ESTABLISHED
  *
- * Both were read out of the shipped `transformers.web.js` rather than guessed,
+ * Both were read out of the shipped `transformers.js` rather than guessed,
  * because neither can be exercised in the environment this was written in —
  * huggingface.co is unreachable, so no model can be loaded to try.
  *
@@ -78,7 +78,7 @@ export interface TransformersModule {
  * the good one.
  */
 async function importFromOrigin(): Promise<TransformersModule> {
-  return (await import(/* @vite-ignore */ `${ORIGIN_PATH}/transformers.web.js`)) as TransformersModule;
+  return (await import(/* @vite-ignore */ `${ORIGIN_PATH}/transformers.js`)) as TransformersModule;
 }
 
 let cached: Promise<SpeechPipeline> | null = null;

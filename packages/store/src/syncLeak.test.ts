@@ -39,6 +39,7 @@ import { openStore } from './store.js';
 
 /** Tables that never feed an item body, and why. */
 const LOCAL_ONLY_TABLES: Record<string, string> = {
+  alarm: 'rings on the computer it was set on',
   autonomy_grant: 'earned autonomy is this computer’s safety setting',
   bot_score_day: 'derived scorecards, rebuilt locally',
   bot_table_access: 'data tables do not sync in phase 1',

@@ -166,6 +166,38 @@ export const CANDIDATES = [
   { name: 'ClickUp', urls: ['https://mcp.clickup.com/mcp'] },
   { name: 'Asana', urls: ['https://mcp.asana.com/v2/mcp'] },
   { name: 'Salesforce', urls: ['https://api.salesforce.com/platform/mcp/v1/platform/sobject-all'] },
+  // 2026-12-30: the store batch. Close is probed with the narrowed scopes the app asks for; keep them in step by hand.
+  { name: 'Trello', urls: ['https://mcp.trello.com/v1'] },
+  { name: 'Basecamp', urls: ['https://mcp.basecamp.com/mcp'] },
+  { name: 'TickTick', urls: ['https://mcp.ticktick.com'] },
+  { name: 'Evernote', urls: ['https://mcp.evernote.com/mcp'] },
+  { name: 'Granola', urls: ['https://mcp.granola.ai/mcp'] },
+  { name: 'Fathom', urls: ['https://api.fathom.ai/mcp'] },
+  { name: 'Read AI', urls: ['https://api.read.ai/mcp'] },
+  { name: 'Lucid', urls: ['https://mcp.lucid.app/mcp'] },
+  { name: 'Superhuman Mail', urls: ['https://mcp.mail.superhuman.com/mcp'] },
+  { name: 'Jotform', urls: ['https://mcp.jotform.com'] },
+  { name: 'Mailchimp', urls: ['https://mcp.mailchimp.com/mcp'] },
+  { name: 'Klaviyo', urls: ['https://mcp.klaviyo.com/mcp'] },
+  { name: 'Hootsuite', urls: ['https://mcp.hootsuite.com/perch'] },
+  { name: 'Close', urls: ['https://mcp.close.com/mcp'], scope: 'mcp.read mcp.write_safe offline_access' },
+  { name: 'Help Scout', urls: ['https://mcp.helpscout.net/mcp'] },
+  { name: 'PandaDoc', urls: ['https://mcp.pandadoc.com/v1/mcp'] },
+  { name: 'Wix', urls: ['https://mcp.wix.com/mcp'] },
+  { name: 'Framer', urls: ['https://mcp.framer.com/mcp'] },
+  { name: 'fal', urls: ['https://mcp.fal.ai/mcp-relay'] },
+  { name: 'Runway', urls: ['https://mcp.runwayml.com/mcp'] },
+  { name: 'Descript', urls: ['https://api.descript.com/v2/mcp'] },
+  { name: 'Postman', urls: ['https://mcp.postman.com/minimal'] },
+  { name: 'Context7', urls: ['https://mcp.context7.com/mcp/oauth'] },
+  { name: 'Neon', urls: ['https://mcp.neon.tech/mcp'] },
+  { name: 'Netlify', urls: ['https://mcp.netlify.com/mcp'] },
+  { name: 'Railway', urls: ['https://mcp.railway.com'] },
+  { name: 'Grafana Cloud', urls: ['https://mcp.grafana.com/mcp'] },
+  // Here to record what they answer: Coda and Hugging Face take a pasted token, Kiwi.com is open.
+  { name: 'Coda', urls: ['https://coda.io/apis/mcp'] },
+  { name: 'Hugging Face', urls: ['https://huggingface.co/mcp?login'] },
+  { name: 'Kiwi.com', urls: ['https://mcp.kiwi.com'] },
 ];
 
 const TIMEOUT = 15_000;
@@ -322,7 +354,9 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
     if (!note) {
       const body = res.status === 200 ? (await res.text()).slice(0, 20000) : '';
       const title = /<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1]?.trim() ?? '';
-      const refused = /not (allowed|approved|authori[sz]ed)|invalid[_ ]client|unauthori[sz]ed[_ ]client|error/i.exec(body.replace(/<script[\s\S]*?<\/script>/gi, ''))?.[0];
+      /* What the page says, without what its scripts say. Only read here, never shown as a page. */
+      const words = body.split(/<script\b/i).map((part, i) => (i === 0 ? part : part.slice(Math.max(0, part.search(/<\/script/i))))).join(' ');
+      const refused = /not (allowed|approved|authori[sz]ed)|invalid[_ ]client|unauthori[sz]ed[_ ]client|error/i.exec(words)?.[0];
       note = `${res.status} at ${at.host}${at.pathname}`.slice(0, 90) + (title ? ` "${title.slice(0, 50)}"` : '') + (refused ? ` [page mentions: ${refused}]` : '');
       try {
         await res.body?.cancel();

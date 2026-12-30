@@ -1,6 +1,6 @@
 import { G } from '../desktop/p.js';
 import { useEffect, useRef, useState } from 'react';
-import { amountsDiffer, approveRefusal, isAstacInstall, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
+import { amountsDiffer, approveRefusal, isAstacInstall, parseMakeTarget, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
 import { AstacCardBody } from './AstacCard.js';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
@@ -1100,7 +1100,7 @@ function GenericApprovalCard({
       {alwaysAsks ? <p className="apr__why apr__always">{alwaysAsks}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || isAstacInstall(approval) || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || isAstacInstall(approval) || checkout || parseMakeTarget(approval.target) || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>

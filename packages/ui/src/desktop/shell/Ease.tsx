@@ -14,6 +14,7 @@ import { tell, useTelling } from '../tell.js';
 import { noteBattery } from '../batteryLog.js';
 import { useBattery } from './Bar.js';
 import { goSettings } from './goSettings.js';
+import { keepSpeech, sayIt } from '../../lib/speech.js';
 
 /** Everything Settings changes about the whole screen: Accessibility, Night Light, the accent, the theme by the clock, and sounds. */
 
@@ -23,13 +24,8 @@ const FILTERS: Record<Filter, string> = { none: '', gray: 'grayscale(1)', prot: 
 let saying: ((text: string) => void) | null = null;
 export function sayAloud(text: string): void {
   saying?.(text);
-  try {
-    const talk = globalThis.speechSynthesis;
-    talk.cancel();
-    talk.speak(new SpeechSynthesisUtterance(text));
-  } catch {
-    /* No voice on this computer: the captions still show it. */
-  }
+  /* No voice on this computer: the captions still show it. */
+  sayIt(text);
 }
 /** The shortcuts box, from the lock screen's button. Ctrl Alt A does the same. */
 let quickly: (() => void) | null = null;
@@ -55,6 +51,7 @@ export function Ease(): JSX.Element {
   const said = useRef('');
 
   useEffect(oneSound, []);
+  useEffect(() => keepSpeech(actions), [actions]);
   const { region } = regionPrefs.use();
   useEffect(() => writeFor(region), [region]);
   useEffect(() => {

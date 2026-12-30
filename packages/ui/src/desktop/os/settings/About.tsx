@@ -45,14 +45,15 @@ export function About(): JSX.Element {
     <>
       <div className={p('ab-hero')}>
         <span className={p('ab-ic')}>
-          <G i="desk" s={30} />
+          <G i={state.inCloud ? 'cloud' : 'desk'} s={30} />
         </span>
         <div className={p('two grow')}>
           {rename.form === null ? (
             <>
               <b style={{ fontSize: 18, fontWeight: 500 }}>{got.name}</b>
               <small className={p('muted')}>
-                LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''} · {got.os}
+                LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''} · {state.inCloud ? 'Cloud computer · ' : ''}
+                {got.os}
               </small>
             </>
           ) : (
@@ -97,12 +98,13 @@ export function About(): JSX.Element {
         {got.wireless ? <Srow end={<V>{got.wireless}</V>}>Wireless</Srow> : null}
       </Scard>
 
-      <Sh3>This Computer</Sh3>
+      <Sh3>{state.inCloud ? 'This Cloud Computer' : 'This Computer'}</Sh3>
       <Scard>
+        {state.inCloud ? <Srow end={<V sub="Works day and night, and sleeps when nobody needs it">Lobstack Cloud</V>}>Runs in</Srow> : null}
         {got.serial ? <Srow end={<V><span className={p('num')}>{got.serial}</span></V>}>Serial number</Srow> : null}
         {got.made ? <Srow end={<V>{got.made}</V>}>Built</Srow> : null}
         <Srow end={<V>{SIZES[at]![2]} models quickly{next ? `, ${next[2]} slowly` : ''}</V>}>Can run</Srow>
-        <Srow end={<V>On this computer</V>}>Receipts kept</Srow>
+        <Srow end={<V>{state.inCloud ? 'On this cloud computer' : 'On this computer'}</V>}>Receipts kept</Srow>
       </Scard>
       <div className={p('row g8')} style={{ marginTop: 16 }}>
         <Btn onClick={() => actions.setView({ kind: 'performance' })}>See Performance</Btn>

@@ -132,7 +132,7 @@ export function useLogIn(entry: ConnectorCatalogEntry | undefined, connectorId: 
 
 export const Waiting = ({ log, name }: { log: LoggingIn; name: string }): JSX.Element | null =>
   log.waiting ? (
-    <div className={p('st-sg')} role="status">
+    <div className="os-wait" role="status">
       <b>Finish in your browser</b>
       <small className={p('muted')}>{log.waiting.relay && log.waiting.code ? 'Check that the page shows this code. If it shows another, close it: that log-in isn’t yours' : `Say yes on ${name}’s page. This changes by itself when you have`}</small>
       {log.waiting.relay && log.waiting.code ? <b className={`${p('num')} os-code`}>{log.waiting.code}</b> : null}

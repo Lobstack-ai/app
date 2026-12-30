@@ -41,7 +41,7 @@ export function DoneLine({ approval: a }: { approval: Approval }): JSX.Element {
   const yes = a.state === 'granted';
   const name = botById(state, a.botId)?.name ?? 'This agent';
   const saved = savedRule(a, name);
-  const did = a.kind === 'shell' ? commandWords(a.intention) : a.intention;
+  const did = didOf(a);
   const who = a.state === 'expired' ? 'Nobody answered' : a.decidedBy === 'policy' ? (yes ? 'Allowed' : 'Your rules said no') : state.access?.shared && a.decidedByName ? `${a.decidedByName} ${yes ? 'approved' : 'said no'}` : yes ? 'You approved' : 'Declined';
   return (
     <div className={p('card done')} role="status">
@@ -58,6 +58,71 @@ export function DoneLine({ approval: a }: { approval: Approval }): JSX.Element {
         {back ? 'Asks again next time' : `${who}${a.decidedVia && a.decidedViaLabel ? ` on ${a.decidedViaLabel}` : ''} · ${timeOf(a.decidedAt ?? a.createdAt)}`}
       </span>
     </div>
+  );
+}
+
+const times = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+/** Everything already answered for one reply, as somebody would say it. The list is there for whoever wants it. */
+export function answered(list: readonly Approval[], did: (a: Approval) => string): string {
+  const n = (f: (a: Approval) => boolean): number => list.filter(f).length;
+  const yes = n((a) => a.state === 'granted' && a.decidedBy !== 'policy');
+  const rules = n((a) => a.state === 'granted' && a.decidedBy === 'policy');
+  const no = n((a) => a.state === 'denied');
+  const late = n((a) => a.state === 'expired');
+  if (list.length === 1) return `${yes ? 'You said yes' : rules ? 'Your rules allowed this' : no ? 'You said no' : 'Nobody answered'}: ${did(list[0]!)}`;
+  const parts = [yes ? `you said yes ${times(yes)}` : null, no ? `${yes ? '' : 'you said '}no ${times(no)}` : null, rules ? `your rules allowed ${rules === 1 ? 'one' : rules}` : null, late ? `${late === 1 ? 'one' : late} went unanswered` : null].filter((x) => x !== null);
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+const didOf = (a: Approval): string => (a.kind === 'shell' ? commandWords(a.intention) : a.intention);
+
+export function Answered({ list }: { list: readonly Approval[] }): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (list.length === 0) return null;
+  const icon = <G i={list.every((a) => a.state === 'denied') ? 'x' : 'check'} s={14} />;
+  if (list.length === 1)
+    return (
+      <div className="lob-did">
+        <div className="lob-did-1">
+          {icon}
+          <DidRow approval={list[0]!} words={answered(list, didOf)} />
+        </div>
+      </div>
+    );
+  return (
+    <div className="lob-did">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {icon}
+        <span>{answered(list, didOf)}</span>
+        <G i="chev_r" s={12} />
+      </button>
+      {open ? (
+        <ul>
+          {list.map((a) => (
+            <li key={a.id}>
+              <DidRow approval={a} words={a.state === 'granted' ? didOf(a) : `Didn’t do: ${didOf(a)}`} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+function DidRow({ approval: a, words }: { approval: Approval; words: string }): JSX.Element {
+  const actions = useActions();
+  const state = useAppState();
+  const [back, setBack] = useState(false);
+  const saved = savedRule(a, botById(state, a.botId)?.name ?? 'This agent');
+  return (
+    <>
+      <span title={a.intention}>{words}</span>
+      {saved && saved.kind !== 'conversation' && !back ? (
+        <Link onClick={() => void actions.undoRemembered(a).then((ok) => ok && setBack(true))} title={saved.text}>
+          Ask Me Again
+        </Link>
+      ) : null}
+      <small>{back ? 'Asks again next time' : `${a.decidedVia && a.decidedViaLabel ? `on ${a.decidedViaLabel} · ` : ''}${timeOf(a.decidedAt ?? a.createdAt)}`}</small>
+    </>
   );
 }
 

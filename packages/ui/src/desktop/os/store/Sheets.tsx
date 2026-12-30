@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { composeReport, type Id, type ReportBase } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
+import { LobstackMark } from '../../../components/LobstackMark.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { openUrl } from '../../../lib/openUrl.js';
 import { goApp } from '../../goApp.js';
@@ -56,8 +57,18 @@ export function ConnectApp({ l, onClose, onDone }: { l: Listing; onClose: () => 
         )
       }
     >
-      <Top l={l} title={l.cannot ? `${l.name} isn’t ready yet` : `Connect ${l.name}?`} note={`${l.sub} · ${l.kind}`} />
-      {l.cannot ? <p className={p('muted')}>{l.cannot}</p> : <Touches l={l} />}
+      <div className="os-join" aria-hidden="true">
+        <Face mark={l.mark} size={56} name={l.name} />
+        <i data-on={con.log.waiting ? '' : undefined} />
+        <span className="os-join-us">
+          <LobstackMark size={30} />
+        </span>
+      </div>
+      <div className="os-join-t">
+        <b>{l.cannot ? `${l.name} isn’t ready yet` : `Connect ${l.name}`}</b>
+        {l.cannot ? null : <small>{con.log.waiting ? 'Almost there' : 'You choose which agents get it, after this'}</small>}
+      </div>
+      {l.cannot ? <p className={p('muted')}>{l.cannot}</p> : con.log.waiting ? null : <Touches l={l} />}
       {l.cannot ? null : con.body}
     </Ask>
   );

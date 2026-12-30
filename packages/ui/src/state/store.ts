@@ -248,6 +248,8 @@ export interface AppState {
    * has to be able to answer.
    */
   daemonVersion: string | null;
+  /** This LobstackOS runs on a computer in Lobstack Cloud. */
+  inCloud: boolean;
   /**
    * The engine choice, as the daemon has it stored.
    *
@@ -434,6 +436,7 @@ const EMPTY: AppState = {
   models: [],
   engine: '',
   daemonVersion: null,
+  inCloud: false,
   provider: null,
   engineSignIn: IDLE,
   storage: null,
@@ -712,6 +715,7 @@ export class Store {
       models: b.models,
       engine: b.engine,
       daemonVersion: b.daemonVersion ?? null,
+      inCloud: b.inCloud === true,
       storage: b.storage,
       previousCrash: b.previousCrash ?? null,
       access: b.access ?? null,

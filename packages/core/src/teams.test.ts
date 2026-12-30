@@ -1,21 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { BOT_TEMPLATES, botTemplate } from './templates.js';
-import { freeChannelName, TEAM_TEMPLATES, teamAgentNames, teamTemplate } from './teams.js';
+import { checkedBy, freeChannelName, playProblem, playsFor, PLAY_STEPS_MAX, TEAM_TEMPLATES, teamAgentNames, teamTemplate } from './teams.js';
 
 /* Words a person running a shop should never have to read on a card or in the brief. */
 const JARGON = /\b(bots?|crm|llm|ai|api|mcp|workflow|pipeline stage|kpi|roi|sla|saas|leverage|synergy|orchestrat\w*|automat\w*)\b/i;
 
 describe('team templates', () => {
-  it('has the four teams, each with a unique id', () => {
-    expect(TEAM_TEMPLATES.map((t) => t.id)).toEqual(['sales', 'finance', 'support', 'marketing']);
+  it('has its teams, each with a unique id', () => {
+    expect(TEAM_TEMPLATES.map((t) => t.id)).toEqual([
+      'sales', 'finance', 'support', 'marketing', 'engineering', 'security-team', 'operations', 'people', 'legal', 'product', 'research', 'leadership', 'robotics',
+    ]);
     expect(new Set(TEAM_TEMPLATES.map((t) => t.id)).size).toBe(TEAM_TEMPLATES.length);
   });
 
   for (const team of TEAM_TEMPLATES) {
     describe(team.name, () => {
-      it('names agents that exist, 2-4 of them, no repeats', () => {
+      it('names agents that exist, 2-6 of them, no repeats', () => {
         expect(team.agents.length).toBeGreaterThanOrEqual(2);
-        expect(team.agents.length).toBeLessThanOrEqual(4);
+        expect(team.agents.length).toBeLessThanOrEqual(6);
         expect(new Set(team.agents).size).toBe(team.agents.length);
         for (const id of team.agents) expect(botTemplate(id), id).toBeDefined();
       });
@@ -62,8 +64,24 @@ describe('team templates', () => {
         expect(team.blurb.length).toBeLessThanOrEqual(110);
       });
 
+      it('knows at least one job, each one able to run, checked by somebody else and signed off by a person', () => {
+        expect(team.plays.length).toBeGreaterThanOrEqual(1);
+        expect(new Set(team.plays.map((x) => x.id)).size).toBe(team.plays.length);
+        for (const play of team.plays) {
+          expect(play.steps.length, play.name).toBeGreaterThanOrEqual(3);
+          expect(play.steps.length, play.name).toBeLessThanOrEqual(PLAY_STEPS_MAX);
+          expect(play.steps.every((s) => team.agents.includes(s.agent)), play.name).toBe(true);
+          expect(playProblem(play.steps.map((s) => ({ botId: s.agent, part: s.part, check: s.check }))), play.name).toBeNull();
+          expect(play.steps.some((s) => s.check), `${play.name} is checked`).toBe(true);
+          expect(play.steps.some((s) => s.ask), `${play.name} asks a person`).toBe(true);
+          expect(play.line.length, play.name).toBeLessThanOrEqual(110);
+          expect(play.about, play.name).not.toMatch(/!/);
+          for (const s of play.steps) expect(s.part.length, s.part).toBeLessThanOrEqual(140);
+        }
+      });
+
       it('is written in plain words', () => {
-        for (const text of [team.name, team.blurb, team.purpose, ...team.facts]) {
+        for (const text of [team.name, team.blurb, team.purpose, ...team.facts, ...team.plays.flatMap((x) => [x.name, x.line, x.about, ...x.steps.map((s) => s.part)])]) {
           expect(text, text).not.toMatch(JARGON);
         }
       });
@@ -74,6 +92,24 @@ describe('team templates', () => {
     expect(teamTemplate('finance')?.lead).toBe('ledger');
     expect(teamTemplate('nope')).toBeUndefined();
     expect(teamAgentNames(teamTemplate('finance')!)[0]).toBe('Ledger');
+  });
+});
+
+describe('a team’s jobs', () => {
+  it('put the real agents in, and never let the lead check itself when somebody is missing', () => {
+    const finance = teamTemplate('finance')!;
+    const all = playsFor(finance, (a) => `bot-${a}`);
+    expect(all[0]!.steps.map((s) => s.botId)).toEqual(finance.plays[0]!.steps.map((s) => `bot-${s.agent}`));
+    const alone = playsFor(finance, (a) => (a === 'ledger' ? 'bot-ledger' : undefined));
+    for (const play of alone) expect(playProblem(play.steps), play.name).toBeNull();
+    expect(alone[0]!.steps.some((s) => s.check)).toBe(false);
+    expect(playsFor(finance, () => undefined)).toEqual([]);
+  });
+  it('say whose work a check looks at, past any check in between', () => {
+    expect(checkedBy([{ botId: 'a' }, { botId: 'b', check: true }])).toBe('a');
+    expect(checkedBy([{ botId: 'b', check: true }])).toBeNull();
+    expect(playProblem([])).toMatch(/at least one step/);
+    expect(playProblem(Array.from({ length: PLAY_STEPS_MAX + 1 }, () => ({ botId: 'a', part: 'Look' })))).toMatch(/can have 8 steps/);
   });
 });
 

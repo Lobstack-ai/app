@@ -7,7 +7,7 @@
  * payee and card come out of the card's own detail text (core
  * `parseCheckoutDetail`), the same text the desktop card shows.
  */
-import { limitUsd, parseCheckoutDetail, type Approval, type DeviceView } from '@harness/core';
+import { limitUsd, makeWord, parseCheckoutDetail, parseMakeTarget, type Approval, type DeviceView } from '@harness/core';
 import { formatRelative } from '../lib/format.js';
 import { splitToolId } from '../lib/toolNames.js';
 
@@ -70,6 +70,10 @@ export function asksTo(a: Pick<Approval, 'kind' | 'target' | 'detail'>): string 
       return 'wants to use your computer';
     case 'artifact':
       return 'wants to post a file';
+    case 'custom_tool': {
+      const making = parseMakeTarget(a.target);
+      return making ? `wants to make a ${makeWord(making.kind)}` : 'is asking';
+    }
     case 'mcp': {
       const server = splitToolId(a.target)?.server;
       return server ? `wants to use ${titleCase(server)}` : 'wants to use a connected app';

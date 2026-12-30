@@ -286,6 +286,8 @@ export interface DownloadOptions {
   allowPrivate?: boolean | ((host: string) => boolean);
   timeoutMs?: number;
   caps?: Partial<Record<MediaKind, number>>;
+  /** Given up when this is: the run it was for was stopped. */
+  signal?: AbortSignal;
 }
 
 const mb = (n: number): string => `${Math.round(n / (1024 * 1024))} MB`;
@@ -325,8 +327,16 @@ export async function downloadMedia(url: string, confirmed: boolean, opts: Downl
   }
   if (opened.contentLength !== null && opened.contentLength > biggest) fail(`it is larger than ${mb(biggest)}`);
 
-  const data = await readMedia(body, caps, opened.deadline);
-  return { ...data, url: opened.url };
+  const { signal } = opts;
+  if (signal?.aborted) fail('it was stopped');
+  const stop = (): void => void body.destroy(new Error('stopped'));
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const data = await readMedia(body, caps, opened.deadline);
+    return { ...data, url: opened.url };
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
 }
 
 /**

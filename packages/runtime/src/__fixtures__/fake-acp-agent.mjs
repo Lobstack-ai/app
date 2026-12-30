@@ -12,6 +12,7 @@
  *   read:<path>             a read tool call that needs no permission
  *   mcp:<tool> <json>       call a tool on the MCP server it was given (stdio), after asking
  *   cost:<usd>              report a usage_update with that cost
+ *   ended:<json>            a finished tool call with exactly these fields
  *   fsread:<path>           read through fs/read_text_file
  *   fragedit:<path>:<old>=><new>  ask with Claude Code's fragment diff, then write the whole file through fs
  *   crash                   exit in the middle of the turn
@@ -259,6 +260,11 @@ const app = acp
         await say({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed' });
       } else if (line === 'crash') {
         process.exit(3);
+      } else if ((m = /^ended:(.*)$/.exec(line))) {
+        const { title, kind, rawInput, ...rest } = JSON.parse(m[1]);
+        const toolCallId = `call_${++n}`;
+        await say({ sessionUpdate: 'tool_call', toolCallId, title, kind: kind ?? 'other', status: 'in_progress', ...(rawInput ? { rawInput } : {}) });
+        await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', ...rest });
       } else if ((m = /^cost:(.*)$/.exec(line))) {
         await say({ sessionUpdate: 'usage_update', used: 100, size: 1000, cost: { amount: Number(m[1]), currency: 'USD' } });
       } else if (line === 'hang') {

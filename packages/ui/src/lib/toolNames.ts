@@ -106,6 +106,8 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   replace_file: ['Write a file', 'Wrote a file'],
   delete_file: ['Delete a file', 'Deleted a file'],
   save_file: ['Save a new file', 'Saved a new file'],
+  make_image: ['Make a picture', 'Made a picture'],
+  make_video: ['Make a video', 'Made a video'],
   request_connector: ['Ask for an app', 'Asked for an app'],
   list_connectors: ['Check its apps', 'Checked its apps'],
   attach_skill: ['Add a skill', 'Added a skill'],

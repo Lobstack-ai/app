@@ -199,3 +199,24 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## Phonon, by Gradium
+
+- Upstream: https://huggingface.co/gradium/phonon-31m-en,
+  https://huggingface.co/gradium/phonon-voices and
+  https://github.com/gradium-ai/xn-ptts
+- Licence: Apache-2.0 for the model and its voices; MIT or Apache-2.0 for the
+  runtime (npm `phonon-tts`)
+
+**In this repository:** `packages/ui/public/voices/*.mp3`, twelve short
+recordings made with that model and those voices, so each can be heard before
+anything is downloaded.
+
+The model, its voices and its runtime are not in this repository or in the
+installers. LobstackOS downloads them to a person's computer when they ask for
+Lobstack's voice (`packages/server/src/voice/speak.ts`), from the addresses
+above, each checked against the checksum written there.
+
+The licence is at https://www.apache.org/licenses/LICENSE-2.0.

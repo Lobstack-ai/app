@@ -16,9 +16,9 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
   );
   const insert = db.prepare(
     `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, archived, created_at,
-                          purpose, brief_json, lead_bot_id, proactive, digest_routine_id)
+                          purpose, brief_json, lead_bot_id, proactive, digest_routine_id, plays_json)
      VALUES (@id, @workspace_id, @kind, @name, @member_bot_ids, @archived, @created_at,
-             @purpose, @brief_json, @lead_bot_id, @proactive, @digest_routine_id)`,
+             @purpose, @brief_json, @lead_bot_id, @proactive, @digest_routine_id, @plays_json)`,
   );
   const setMembersStmt = db.prepare(
     'UPDATE channel SET member_bot_ids = ? WHERE id = ? RETURNING *',
@@ -31,7 +31,8 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
        brief_json        = CASE WHEN @has_brief THEN @brief_json ELSE brief_json END,
        lead_bot_id       = CASE WHEN @has_lead THEN @lead_bot_id ELSE lead_bot_id END,
        proactive         = CASE WHEN @has_proactive THEN @proactive ELSE proactive END,
-       digest_routine_id = CASE WHEN @has_digest THEN @digest_routine_id ELSE digest_routine_id END
+       digest_routine_id = CASE WHEN @has_digest THEN @digest_routine_id ELSE digest_routine_id END,
+       plays_json        = CASE WHEN @has_plays THEN @plays_json ELSE plays_json END
      WHERE id = @id RETURNING *`,
   );
 
@@ -67,6 +68,7 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
       leadBotId: input.leadBotId ?? null,
       proactive: input.proactive ?? false,
       digestRoutineId: null,
+      plays: [],
     };
     insert.run(fromChannel(channel));
     return channel;
@@ -111,6 +113,8 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
         proactive: patch.proactive ? 1 : 0,
         has_digest: patch.digestRoutineId !== undefined ? 1 : 0,
         digest_routine_id: patch.digestRoutineId ?? null,
+        has_plays: patch.plays !== undefined ? 1 : 0,
+        plays_json: patch.plays && patch.plays.length > 0 ? JSON.stringify(patch.plays) : null,
       }) as ChannelRow | undefined;
       if (!row) throw new Error(`channel not found: ${id}`);
       return toChannel(row);

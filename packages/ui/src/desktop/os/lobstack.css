@@ -511,3 +511,201 @@
   padding: 12px 20px 20px;
   background: var(--win);
 }
+
+/* ---- a conversation reads like one (2026-12-30) ----
+ * One column for the words and the box you type in. A name once, not on every
+ * line. What was already answered is a sentence, not a stack of boxes. */
+.lobos #win-lob .p-chat,
+.lobos #win-lob .p-chat.p-chdrop {
+  gap: 28px;
+  padding: 32px 24px;
+}
+.lobos #win-lob .p-chat > * {
+  max-width: 760px;
+}
+.lobos #win-lob #chat.p-chat > .p-me {
+  margin-right: max(0px, 50% - 380px);
+  padding: 10px 16px;
+  border-radius: var(--o-r-bubble) var(--o-r-bubble) var(--o-r-sm) var(--o-r-bubble);
+  font-size: var(--o-lede);
+  line-height: 23px;
+}
+.lobos #win-lob .p-them {
+  gap: 14px;
+  max-width: 760px;
+  font-size: var(--o-lede);
+  line-height: 24px;
+}
+.lobos #win-lob .p-them.lob-on {
+  margin-top: -14px;
+}
+.lob-gap {
+  flex: 0 0 32px;
+}
+.lobos #win-lob .p-lvm .p-lvb {
+  gap: 10px;
+}
+.lob-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  line-height: 20px;
+}
+.lob-who b {
+  font-size: var(--o-body);
+  font-weight: 600;
+}
+.lob-who small,
+.lob-day {
+  color: var(--t3);
+  font-size: var(--o-small);
+}
+.lob-day {
+  text-align: center;
+}
+.lobos #win-lob .p-th {
+  margin: 0;
+}
+.lob-did > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 28px;
+  color: var(--t2);
+  font-size: var(--o-body);
+  line-height: 20px;
+  text-align: left;
+}
+.lob-did > button > svg:first-child {
+  flex: 0 0 22px;
+  color: var(--goldtext);
+}
+.lob-did > button > svg:last-child:not(:first-child) {
+  flex: 0 0 auto;
+  color: var(--t3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.lob-did > button[aria-expanded='true'] > svg:last-child:not(:first-child) {
+  transform: rotate(90deg);
+}
+@media (hover: hover) {
+  .lob-did > button:hover {
+    color: var(--t1);
+  }
+}
+.lob-did-1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--t2);
+  font-size: var(--o-body);
+  line-height: 20px;
+}
+.lob-did-1 > svg {
+  flex: 0 0 22px;
+  align-self: center;
+  color: var(--goldtext);
+}
+.lob-did-1 small {
+  flex: 0 0 auto;
+  color: var(--t3);
+  font-size: var(--o-small);
+}
+.lob-did ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+.lob-did li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: var(--o-btn);
+  line-height: 20px;
+}
+.lob-did li > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--t2);
+}
+.lob-did li small {
+  flex: 0 0 auto;
+  color: var(--t3);
+  font-size: var(--o-small);
+  font-variant-numeric: tabular-nums;
+}
+.lobos #win-lob .p-ch-ask {
+  max-width: 760px;
+}
+
+/* An alarm going off (shell/Ringing.tsx). */
+.os-ring {
+  position: absolute;
+  z-index: 9900;
+  top: 44px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(520px, 100% - 24px);
+  transform: translateX(-50%);
+}
+.os-ring-1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--o-r-sheet);
+  background: var(--win);
+  box-shadow:
+    inset 0 0 0 1px var(--line2),
+    var(--o-shadow-pop);
+  animation: os-ring-in var(--dur-slow) var(--ease);
+}
+.os-ring-1 b {
+  font-size: var(--o-lede);
+  line-height: 20px;
+}
+.os-ring-1 small {
+  white-space: normal;
+  text-wrap: pretty;
+}
+.os-ring-i {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--blue);
+}
+@keyframes os-ring-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@media (max-width: 620px) {
+  .os-ring-1 {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-ring-1 {
+    animation: none;
+  }
+}
+
+.os-cloud {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.os-cloud + span::before {
+  content: '· ';
+}

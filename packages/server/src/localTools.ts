@@ -9,6 +9,7 @@ import type { Renderer } from '@harness/browser/render';
 import { mediaTypeFor, readInside } from './artifacts.js';
 import type { ImageLookup } from './outputs/design.js';
 import { drafts } from './outputs/drafts.js';
+import { buildMakeTools, type MakeToolContext } from './makeMedia/tools.js';
 import { buildOutputTools } from './outputTools.js';
 import { redact } from './vault.js';
 import { buildTableTools } from './tableTools.js';
@@ -228,6 +229,8 @@ export interface LocalToolContext {
   renderer?: Renderer | null;
   /** Images already in this thread, by file name: the only images a design may use. */
   readThreadImage?: ImageLookup;
+  /** Making pictures and short videos with what the person connected (makeMedia/). Absent: a daemon with no plans, and no tool that says there is one. */
+  making?: Pick<MakeToolContext, 'service' | 'own' | 'ownTool' | 'begin'> | null;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -754,6 +757,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         ...(ctx.readThreadImage ? { images: ctx.readThreadImage } : {}),
       }),
     );
+  }
+
+  /* make_image and make_video. See makeMedia/tools.ts. */
+  if (ctx.making && publishArtifact) {
+    tools.push(...buildMakeTools({ ...ctx.making, picture: ctx.readThreadImage ?? null, workingDir: workingDir ?? null }));
   }
 
   /* ---------------------------------------------------------------- */

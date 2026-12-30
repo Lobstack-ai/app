@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { outsideAgentId, planOfSeller, type ModelsView, type SellerView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
+import { makesLine, outsideAgentId, planOfSeller, type ModelsView, type SellerView, type PayWay, type PlanId, type RuntimeSetupAction } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { openUrl } from '../../../lib/openUrl.js';
@@ -263,6 +263,7 @@ function PlanRow({ w, v, open, users, onOpen, onLeave }: { w: PlanWords; v: Mode
             {on && c?.credits ? <em>{`$${c.credits.capUsd} a month`}</em> : on && (c?.plan || c?.by === 'key') ? <em>{c.plan ?? 'Key'}</em> : w.id === 'openrouter' ? <em>Credits</em> : null}
           </span>
           <small className={p('muted')}>{about}</small>
+          {on && makesLine(c?.makes) ? <small className={p('muted')}>{makesLine(c?.makes)}</small> : null}
         </span>
         {on ? (
           <>

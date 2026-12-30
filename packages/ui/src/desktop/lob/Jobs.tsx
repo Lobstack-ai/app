@@ -6,6 +6,8 @@ import { G, p } from '../p.js';
 import { Btn, Link } from '../parts.js';
 import { ApprovalCard } from './Approval.js';
 import { Bar, StepMark, StepRow } from './Cards.js';
+import { copyText } from '../../lib/clipboard.js';
+import { checksWhat, jobRecord, money, stepNote } from './jobRecord.js';
 import { jobsAt, type Laid } from './jobWords.js';
 import { PutBack, type Changed } from './PutBack.js';
 
@@ -27,14 +29,14 @@ export function Jobs({ jobs }: { jobs: readonly Laid[] }): JSX.Element {
   );
 }
 
-function Job({ job }: { job: Laid }): JSX.Element {
+export function Job({ job, inChat = false }: { job: Laid; /** In its own conversation, where it is already open and never cleared away. */ inChat?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const relay = job.relay;
   const steps = relay.steps;
   const n = steps.length;
   const over = relay.state === 'done' || relay.state === 'stopped';
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState(inChat);
   const [busy, setBusy] = useState(false);
   /* "Not Now" to a step that hadn't started: nothing is asked of the service until you ask again or skip it. */
   const [no, setNo] = useState(false);
@@ -45,7 +47,11 @@ function Job({ job }: { job: Laid }): JSX.Element {
   const cur = at >= 0 ? steps[at] : undefined;
   const paused = relay.state === 'held' && relay.hold === 'paused';
   const waits = relay.state === 'held' && relay.hold === 'yes';
-  const waiting = Boolean(cur && (ask(cur.runId) || cur.status === 'asked' || (waits && !no)));
+  /* A check that a person has to settle, or a limit that was reached. */
+  const settle = relay.state === 'held' && (relay.hold === 'back' || relay.hold === 'unsure' || relay.hold === 'cap') ? relay.hold : null;
+  const checkAt = settle === 'back' || settle === 'unsure' ? steps.findLastIndex((s) => s.check === true && s.status === 'done') : -1;
+  const title = relay.play ? `${relay.play.name}: ${job.bodyMd}` : job.bodyMd;
+  const waiting = Boolean(settle) || Boolean(cur && (ask(cur.runId) || cur.status === 'asked' || (waits && !no)));
 
   const act = async (method: 'relay.continue' | 'relay.pause' | 'relay.stop', more: { retry?: boolean; skip?: boolean } = {}): Promise<void> => {
     if (busy) return;
@@ -83,7 +89,7 @@ function Job({ job }: { job: Laid }): JSX.Element {
         <div className={p('jb-h')}>
           <StepMark s={relay.state === 'done' ? 'done' : 'skip'} />
           <button type="button" className={p('two grow jb-t')} onClick={() => setShow(true)}>
-            <b>{job.bodyMd}</b>
+            <b>{title}</b>
             <small className={p('muted')}>{say}</small>
           </button>
           <BackButton job={job} />
@@ -96,21 +102,32 @@ function Job({ job }: { job: Laid }): JSX.Element {
     );
 
   return (
-    <div className={p('jb')} role="group" aria-label={job.bodyMd}>
+    <div className={p('jb')} role="group" aria-label={title}>
       <div className={p('jb-h')}>
         <span className={p('two grow')}>
-          <b>{job.bodyMd}</b>
+          <b>{title}</b>
           <small className={p(waiting && !over ? 'amb' : 'muted')}>{say}</small>
         </span>
         {over ? (
-          <Btn kind="ghost" onClick={() => setShow(false)}>
-            Close
-          </Btn>
+          <>
+            {relay.play ? (
+              <Btn kind="ghost" onClick={() => void copyText(jobRecord(job, name)).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? 'The record is copied: every step, check and yes' : 'That didn’t copy. Try again'))}>
+                Copy the Record
+              </Btn>
+            ) : null}
+            {inChat ? null : (
+              <Btn kind="ghost" onClick={() => setShow(false)}>
+                Close
+              </Btn>
+            )}
+          </>
         ) : (
           <>
-            <Btn kind="ghost icon" disabled={busy || (relay.state === 'held' && !paused)} aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume' : 'Pause'} onClick={() => void act(paused ? 'relay.continue' : 'relay.pause')}>
-              <G d={paused ? 'M8 5l11 7-11 7z' : 'M8 6v12M16 6v12'} s={16} />
-            </Btn>
+            {settle ? null : (
+              <Btn kind="ghost icon" disabled={busy || (relay.state === 'held' && !paused)} aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume' : 'Pause'} onClick={() => void act(paused ? 'relay.continue' : 'relay.pause')}>
+                <G d={paused ? 'M8 5l11 7-11 7z' : 'M8 6v12M16 6v12'} s={16} />
+              </Btn>
+            )}
             <Btn kind="ghost" disabled={busy} onClick={() => void act('relay.stop')}>
               Stop
             </Btn>
@@ -122,12 +139,12 @@ function Job({ job }: { job: Laid }): JSX.Element {
         {steps.map((s, i) => {
           const card = s.status === 'working' ? ask(s.runId) : undefined;
           const soft = waits && i === at && !no;
-          const st = s.status === 'done' ? 'done' : s.status === 'skipped' ? 'skip' : card || soft || (s.status === 'asked' && !over) ? 'wait' : s.status === 'failed' || (no && i === at) ? 'held' : s.status === 'working' ? 'work' : s.status === 'asked' ? 'done' : 'next';
+          const st = (settle && settle !== 'cap' && i === checkAt) || (settle === 'cap' && i === at) ? 'wait' : s.status === 'done' ? 'done' : s.status === 'skipped' ? 'skip' : card || soft || (s.status === 'asked' && !over) ? 'wait' : s.status === 'failed' || (no && i === at) ? 'held' : s.status === 'working' ? 'work' : s.status === 'asked' ? 'done' : 'next';
           const held = !over && ((s.status === 'failed' && i === at) || (no && i === at) || s.status === 'asked');
           if (n === 1 && !card && !held && !soft) return null;
           return (
             <div key={i} className={p('jb-s', st)}>
-              {n > 1 ? <StepRow s={st} text={s.part} bot={botById(state, s.botId)} onBot={() => (s.messageId ? void actions.openThreadAt(job.threadId, s.messageId) : void actions.openBot(s.botId))} /> : null}
+              {n > 1 ? <StepRow s={st} text={<StepWords text={s.part} note={stepNote(relay, i, name)} />} bot={botById(state, s.botId)} onBot={() => (s.messageId ? void actions.openThreadAt(job.threadId, s.messageId) : void actions.openBot(s.botId))} /> : null}
               {card ? <ApprovalCard approval={card} away /> : null}
               {soft ? (
                 <div className={p('card apr')} role="group" aria-label={`${name(s.botId)} needs your yes. ${s.part}`}>
@@ -148,6 +165,27 @@ function Job({ job }: { job: Laid }): JSX.Element {
                     </Btn>
                   </div>
                 </div>
+              ) : null}
+              {settle && settle !== 'cap' && i === checkAt ? (
+                <Settle
+                  note={settle === 'back' ? `${name(s.botId)} sent it back ${s.sentBack === 1 ? 'once' : s.sentBack === 2 ? 'twice' : `${s.sentBack ?? 0} times`} and still says it isn’t right. Read what it found, then decide` : `${name(s.botId)} didn’t say whether it passed. Read what it found, then decide`}
+                  busy={busy}
+                  yes="Let It Through"
+                  onYes={() => void act('relay.continue')}
+                  more={
+                    <>
+                      <Btn kind="white" onClick={() => void (s.messageId ? actions.openThreadAt(job.threadId, s.messageId) : actions.openThread(job.threadId))}>
+                        Read It
+                      </Btn>
+                      <Btn kind="ghost" disabled={busy} onClick={() => void act('relay.continue', { retry: true })}>
+                        Send It Back to {name(steps[Math.max(0, checksWhat(steps, i))]!.botId)}
+                      </Btn>
+                    </>
+                  }
+                />
+              ) : null}
+              {settle === 'cap' && i === at ? (
+                <Settle note={`It has spent ${money(relay.spentUsd ?? 0)}, and you said up to ${money(relay.capUsd ?? 0)}. This step hasn’t started`} busy={busy} yes={`Allow ${money(relay.capUsd ?? 0)} More`} onYes={() => void act('relay.continue')} />
               ) : null}
               {held ? (
                 <div className={p('jb-q')}>
@@ -178,6 +216,30 @@ function Job({ job }: { job: Laid }): JSX.Element {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+const StepWords = ({ text, note }: { text: string; note: string | null }): JSX.Element => (
+  <span className="os-js">
+    <span>{text}</span>
+    {note ? <small className={p('muted')}>{note}</small> : null}
+  </span>
+);
+
+/** Something only a person can decide before the job goes on. */
+function Settle({ note, yes, onYes, more, busy }: { note: string; yes: string; onYes: () => void; more?: JSX.Element; busy: boolean }): JSX.Element {
+  return (
+    <div className={p('card apr')} role="group" aria-label={note}>
+      <div className={p('apr-b')}>
+        <div className={p('apr-x')}>{note}</div>
+      </div>
+      <div className={p('row g8 apr-f')}>
+        {more}
+        <button type="button" className={p('btn gold')} disabled={busy} onClick={onYes}>
+          {yes}
+        </button>
       </div>
     </div>
   );

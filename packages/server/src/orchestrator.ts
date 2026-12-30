@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import { KEPT_APPROVED, KEPT_DENIED, KEPT_WAITING, canOutliveRestart, carriedYes, carryOnPrompt, isCarriedCall, type CarriedYes } from './keptApproval.js';
 import { buildRequestHelpTool } from './browserHelp.js';
@@ -101,6 +102,7 @@ import {
   towardAskingLess,
   baseName,
   isEnvFileName,
+  fileToAllow,
   folderToAllow,
   isInsideFolder,
   hardAskOf,
@@ -133,9 +135,11 @@ import { sampleMemory } from './perf.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.js';
-import type { DownloadOptions } from './media.js';
+import { acceptMediaBytes, mediaFileName, titleFromPrompt, type DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import { personTimeZone } from './routines.js';
+import { buildBasicTools, nowLine, type ThisComputer } from './basicTools.js';
+import type { Alarms } from './alarms.js';
 import { carryOnRuns, originOf } from './astacRuns.js';
 import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
@@ -174,7 +178,9 @@ import type { SecretVault } from './vault.js';
 import type { MaybePromise } from './serial.js';
 import { touchesSettingsFile } from './secretShapes.js';
 import { redact, redactKnown, redactReply, redactValue } from './vault.js';
-import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
+import { makingOf, mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
+import { makesItself, ownMaker } from './makeMedia/index.js';
+import type { Making } from './makeMedia/tools.js';
 import type { ModelsService } from './models/service.js';
 import type { Way } from './models/resolver.js';
 import { log } from './logger.js';
@@ -313,6 +319,8 @@ export interface FeedbackSink {
 }
 
 interface ActiveRun {
+  /** Lines this run has put on the person's screen (basicTools.ts). */
+  told: number;
   runId: Id;
   threadId: Id;
   botId: Id;
@@ -380,6 +388,8 @@ interface ActiveRun {
    */
   dispatchesStarted: number;
   cancelled: boolean;
+  /** Aborted with it, for work of ours that goes on outside the engine (a video being made). */
+  stop: AbortController;
   /**
    * The client this run is billed to, fixed at start. Read by the engine at
    * every model call (`StartSessionSpec.clientTag`) through `current()`, so a
@@ -717,6 +727,8 @@ export class Orchestrator {
    * a daemon wired without one is less capable, not broken.
    */
   private dispatcher: TeammateDispatcher | null = null;
+  /** The clock that rings (alarms.ts). Made after this, which its follow-ups start. */
+  private alarms: Alarms | null = null;
 
   constructor(
     private store: Store,
@@ -804,6 +816,8 @@ export class Orchestrator {
       credentials?: CredentialVault | null;
       /** The owner's own Mail and Calendar, for an agent they let in. `mine`: whether the owner started this run. */
       ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
+      /** What this computer is and how busy it is (basicTools.ts). Without it, what Node can say. */
+      computer?: ThisComputer;
       /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
       terminal?: TerminalHub | null;
       /**
@@ -826,6 +840,10 @@ export class Orchestrator {
   ) {}
 
   /** Wire in the dispatcher. See the field. */
+  attachAlarms(alarms: Alarms): void {
+    this.alarms = alarms;
+  }
+
   attachDispatcher(dispatcher: TeammateDispatcher): void {
     this.dispatcher = dispatcher;
   }
@@ -978,6 +996,7 @@ export class Orchestrator {
       openToolSteps: new Map(),
       askedHuman: null,
       askChoices: [],
+      told: 0,
       unattended: input.unattended ?? false,
       happened: input.happened ?? null,
       approvalPolicy: input.approvalPolicy ?? null,
@@ -986,6 +1005,7 @@ export class Orchestrator {
       messageDepth,
       dispatchesStarted: 0,
       cancelled: false,
+      stop: new AbortController(),
       client,
       dryRun: input.dryRun ?? false,
       replay: input.replay ?? null,
@@ -1209,10 +1229,11 @@ export class Orchestrator {
     /* A file on the computer: "Allow this folder for <agent>" is kept, until Settings › Permissions takes it back. */
     if (approval.kind === 'files' && decision === 'approve_for_session') {
       const folder = folderToAllow(approval.target);
-      if (folder) {
-        this.store.folderGrants.allow(approval.botId, folder);
-        this.bus.emit('folders.updated', { botId: approval.botId });
-      }
+      const file = fileToAllow(approval.target);
+      if (folder) this.store.folderGrants.allow(approval.botId, folder);
+      /* A save: this one file, by name (core localFiles.ts `fileToAllow`). A schedule that keeps a list asks once. */
+      else if (file) this.store.folderGrants.set(approval.botId, file, 'save');
+      if (folder || file) this.bus.emit('folders.updated', { botId: approval.botId });
     }
 
     if (!live) {
@@ -1389,6 +1410,7 @@ export class Orchestrator {
     // it: they run in place for this answer only, and nobody would read them.
     const parts = this.partsOf(runId);
     active.cancelled = true;
+    active.stop.abort();
     const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
     // finishRun releases every pending approval this run holds, so interrupt
     // does not need its own copy of that logic -- one terminal path, not two.
@@ -1581,6 +1603,7 @@ export class Orchestrator {
   /** Stop one run because its workspace is closing: as Stop does, but recorded as a failure with the reason. */
   private async stopForShutdown(active: ActiveRun, reason: string): Promise<void> {
     active.cancelled = true;
+    active.stop.abort();
     /* Decided before the engine is told to stop, which is what would take the request down. */
     active.parked = !active.engine && this.keepable(this.store.runs.require(active.runId));
     const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
@@ -2168,6 +2191,8 @@ export class Orchestrator {
    * cards) is made for the program or engine that will really do the work.
    */
   private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
+    /* Who can make a picture or a video now, for what the tools say about it (makeMedia/tools.ts). */
+    if (this.plans) await this.plans.making.look();
     if (active.engine || !this.plans) return;
     const found = await this.plans.waysForBot(bot, { alone: active.unattended });
     if (!found) return;
@@ -2299,7 +2324,13 @@ export class Orchestrator {
     active: ActiveRun,
     input: StartRunInput,
   ): string {
-    const instruction = input.promptForModel ?? input.prompt;
+    const asked = input.promptForModel ?? input.prompt;
+    /*
+     * The time, on every turn, so nobody has to look for the day it is. In the
+     * turn and never in the instructions, which stay the same between turns
+     * and are cached. A program written in Astac reads its input as it is.
+     */
+    const instruction = astacProgram(botRuntime(bot)) || active.replay ? asked : `${asked}\n\n${nowLine(new Date(), personTimeZone())}`;
 
     const channel = this.store.channels.get(thread.channelId);
     if (channel?.kind !== 'channel') return instruction;
@@ -2489,6 +2520,53 @@ export class Orchestrator {
     return { ok: true, bytes: accepted.bytes, name: artifact.name };
   }
 
+  /**
+   * A picture or a video is about to be made for this run (makeMedia/). It is
+   * held to the run it was asked for in, whatever runs here by the time it is
+   * done: it was paid for, so it is put where the person asked for it.
+   */
+  private beginMaking(run: ActiveRun): Making {
+    return {
+      signal: run.stop.signal,
+      room: () => this.store.artifacts.listByRun(run.runId).length < MAX_ARTIFACTS_PER_RUN,
+      publish: (file) => this.publishArtifact({ runId: run.runId, messageId: run.messageId, ...file }),
+      /*
+       * Only a price with a maker's name on the model (OpenRouter's) can be
+       * "metered": without one it would be added to what the Gateway charged
+       * (store repos/usage.ts `gatewaySince`), which it was not.
+       */
+      spent: ({ kind, model, usd, said }) =>
+        this.recordUsage(run.runId, run.botId, { model, tokensIn: 0, tokensOut: 0, tokensCached: 0, costUsd: usd, costBasis: said && model.includes('/') ? 'metered' : 'estimated', latencyMs: 0 }, kind === 'image' ? 'Made a picture' : 'Made a video'),
+    };
+  }
+
+  /**
+   * A picture or a video an outside agent's program made with a tool of its
+   * own (runtime acpMade.ts): a file like any other, held to the same sizes
+   * and read by its own first bytes, whatever the program called it.
+   */
+  private keepMade(run: ActiveRun, e: { tool: string; data: Uint8Array; made: { prompt: string | null } }): void {
+    const data = Buffer.from(e.data);
+    let is;
+    try {
+      is = acceptMediaBytes(data);
+    } catch (err) {
+      return log().info('orchestrator', 'what an agent’s program made could not be shown', { runId: run.runId, tool: e.tool, err });
+    }
+    const title = titleFromPrompt(e.made.prompt ?? '') || (is.kind === 'video' ? 'Video' : 'Picture');
+    void this.publishArtifact({
+      runId: run.runId,
+      messageId: run.messageId,
+      name: mediaFileName(title, createHash('sha256').update(data).digest('hex'), is.ext),
+      title,
+      mediaType: is.mediaType,
+      data,
+      meta: { source: 'made', tool: e.tool, ...(e.made.prompt ? { prompt: e.made.prompt.slice(0, 2000) } : {}) },
+    }).then((out) => {
+      if (!out.ok) log().info('orchestrator', 'what an agent’s program made was not kept', { runId: run.runId, why: out.error });
+    }, () => undefined);
+  }
+
   /** Servers whose media is brought into the thread: connectors, not the built-in browser or our own tools. */
   private capturesMediaFrom(server: string): boolean {
     return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && !isOwnServer(server) && server !== 'builtin';
@@ -2657,7 +2735,9 @@ export class Orchestrator {
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
     const engineKey = this.engineKeyOf(current, active);
-    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`, `space:${place}`].join(';');
+    /* What its picture and video tools say they can do, which is in their descriptions. */
+    const makes = (['image', 'video'] as const).filter((k) => this.plans?.making.can(k)).join(',');
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`, `space:${place}`, `make:${makes}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2932,6 +3012,7 @@ export class Orchestrator {
     const desktopGrant = this.desktop?.grantFor(active.runId) ?? null;
     const desktopOffered = desktopAvailable && (desktopGrant !== null || active.askedForScreen);
     if (desktopOffered) void this.desktop?.prime(bot.id);
+    const runsOn = active.way?.engineModel ?? engineModel(bot);
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
@@ -2974,6 +3055,9 @@ export class Orchestrator {
       },
       renderer: this.opts.renderer ?? null,
       readThreadImage: (name) => this.threadImage(thread.id, name),
+      making: this.plans
+        ? { service: this.plans.making, own: ownMaker(runsOn), ownTool: makesItself(runsOn), begin: () => this.beginMaking(current()) }
+        : null,
       noteAskedHuman: (question: string, choices: string[]) => {
         current().askedHuman = question;
         current().askChoices = choices;
@@ -3076,6 +3160,27 @@ export class Orchestrator {
     localTools.push(...(may.code === 'none' ? [] : repoTools));
     const ownApps = this.opts.ownApps;
     if (ownApps?.mine(active.startedBy)) localTools.push(...buildOwnAppTools(ownApps, () => cleanAccess(this.store.bots.get(bot.id)?.access)));
+    /* The clock, this computer, alarms: what no run is ever without (basicTools.ts, toolFamilies.ts ALWAYS_TOOLS). */
+    localTools.push(
+      ...buildBasicTools({
+        botName: bot.name,
+        botId: bot.id,
+        threadId: thread.id,
+        zone: personTimeZone,
+        computer: this.opts.computer,
+        alarms: this.alarms ?? undefined,
+        told: () => current().told,
+        tell: (text) => {
+          current().told += 1;
+          this.bus.emit('agent.told', { botId: bot.id, threadId: thread.id, text });
+        },
+        working: () => ({
+          agents: [...new Set(this.store.runs.active().map((r) => this.store.bots.get(r.botId)?.name ?? 'An agent'))],
+          waiting: this.store.approvals.listPending().length,
+        }),
+        isDry: () => current().dryRun,
+      }),
+    );
     /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
     const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
     const own = [workspaceDir, ...(boundRepo?.kind === 'local' && inReach(boundRepo.remoteUrl) ? [boundRepo.remoteUrl] : [])].map((d) => {
@@ -3383,9 +3488,10 @@ export class Orchestrator {
 
   /**
    * One model request: a step in the run's trace, the run's totals, and a row
-   * in the request ledger Spend reads (migration 37).
+   * in the request ledger Spend reads (migration 37). `made`: it made a picture
+   * or a video, in these words, and says nothing about which model answers.
    */
-  private recordUsage(runId: Id, botId: Id, u: UsageDelta): void {
+  private recordUsage(runId: Id, botId: Id, u: UsageDelta, made: string | null = null): void {
     // The adapter has already decided what this cost and how it knows.
     // Re-deriving it here from the bundled rate card is what produced two
     // different numbers for one request; the local estimate is now only a
@@ -3400,8 +3506,9 @@ export class Orchestrator {
       // Named in the trace so a zero that means "we could not price this" is
       // not read as a turn that was free, and a call cut short is not read as
       // one that answered.
-      summary:
-        u.costBasis === 'unpriced'
+      summary: made
+        ? made
+        : u.costBasis === 'unpriced'
           ? 'Model call (cost unknown)'
           : u.incomplete
             ? 'Model call (stopped part-way, still billed)'
@@ -3434,7 +3541,7 @@ export class Orchestrator {
       costUsd: cost,
       // Which model answered and why: the engine's account, or just the model
       // from an engine that gives none. The last call's is the reply's.
-      route: this.paidRoute(runId, u),
+      route: made ? null : this.paidRoute(runId, u),
     });
     // A replay's model calls are the app testing a change, not the bot working:
     // a side call on Spend, and inside the bot's daily learning budget.
@@ -3595,6 +3702,7 @@ export class Orchestrator {
        * image, which is the part the work depends on.
        */
       case 'tool_image': {
+        if (event.made) return this.keepMade(active, { ...event, made: event.made });
         /* A connector's picture is brought in by media capture, named after what was asked for. */
         if (this.capturesMediaFrom(event.server)) return;
         void this.publishArtifact({
@@ -3984,7 +4092,7 @@ export class Orchestrator {
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target) && !fileToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -4100,6 +4208,13 @@ export class Orchestrator {
       const files = this.filesPolicy(bot.id, active.threadId, `file:${paper.path}`);
       return files.refused ? { action: 'auto_deny', reason: files.refused } : { action: 'ask' };
     }
+    /*
+     * A picture or a video costs the person's own money (makeMedia/), so with
+     * nobody there none is made, whatever the agent is set to and whatever it
+     * was allowed before. With somebody there a video asks every time
+     * (`mayMoveMoney`), and a picture is a change like any other.
+     */
+    if (active.unattended && makingOf(ask)) return { action: 'auto_deny', reason: `Making a ${makingOf(ask) === 'image' ? 'picture' : 'video'} costs money, and nobody is here to say yes to it. Ask again when a person is there.` };
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*

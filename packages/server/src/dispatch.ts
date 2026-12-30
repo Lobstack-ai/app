@@ -16,7 +16,7 @@ import type { EventBus } from './bus.js';
 import { MAX_TRIGGER_DEPTH, type Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
 import { redact } from './vault.js';
-import { relayPrompt, waitingStepFor } from './relay.js';
+import { readVerdict, relayPrompt, SENT_BACK_MAX, waitingStepFor, whatToFix } from './relay.js';
 
 /**
  * Who answers, and when the answering has to stop.
@@ -278,7 +278,23 @@ export class Dispatcher implements TeammateDispatcher {
     }
     if (relay.hold === 'yes') {
       const next = relay.steps.findIndex((s) => s.status === 'waiting');
-      if (next >= 0) this.markStep(messageId, next, skip ? { status: 'skipped' } : { ask: false });
+      if (next >= 0) this.markStep(messageId, next, skip ? { status: 'skipped' } : { ask: false, yesAt: new Date().toISOString() });
+    }
+    /* "Allow More": the same amount again, from what it has already cost. */
+    if (relay.hold === 'cap' && relay.capUsd) {
+      this.patchRelay(messageId, { capUsd: (relay.spentUsd ?? 0) + relay.capUsd });
+    }
+    /* A check left it to the person: back to the one who did the work, or on as it is, with their yes on record. */
+    if (relay.hold === 'back' || relay.hold === 'unsure') {
+      const at = relay.steps.findLastIndex((s) => s.check === true && s.status === 'done');
+      if (at >= 0 && retry) {
+        this.setRelayState(messageId, 'running');
+        this.track(message.threadId, messageId);
+        this.sendBack(messageId, at, whatToFix(this.bodyOf(relay.steps[at]!.messageId)));
+        await this.advance(messageId);
+        return this.store.messages.get(messageId)!;
+      }
+      if (at >= 0) this.markStep(messageId, at, { yesAt: new Date().toISOString() });
     }
     const failed = relay.steps.findIndex((s) => s.status === 'failed');
     this.botTurns.delete(message.threadId);
@@ -347,7 +363,8 @@ export class Dispatcher implements TeammateDispatcher {
       const steps = relay.steps.map((s) => {
         if (s.status !== 'working') return s;
         const run = s.runId ? this.store.runs.get(s.runId) : undefined;
-        if (run && run.status === 'done') return { ...s, status: 'done' as const };
+        /* A check that ended while nobody was reading it: it looks again, because what it said was never acted on. */
+        if (run && run.status === 'done') return { ...s, status: s.check ? ('waiting' as const) : ('done' as const) };
         return { ...s, status: 'failed' as const, error: 'The workspace restarted while this agent was working.' };
       });
       // Something still to run: held, never resumed by itself -- the person
@@ -395,6 +412,7 @@ export class Dispatcher implements TeammateDispatcher {
     const step = relay.steps[index];
     /* A retried or stopped step: this run is no longer the one that counts. */
     if (!step || step.runId !== run.id) return;
+    this.patchRelay(messageId, { spentUsd: this.spentOn(messageId) });
 
     if (run.status === 'done') {
       /*
@@ -414,7 +432,8 @@ export class Dispatcher implements TeammateDispatcher {
         }
         return;
       }
-      this.markStep(messageId, index, { status: 'done', error: null });
+      if (step.check) return this.checked(messageId, index);
+      this.markStep(messageId, index, { status: 'done', error: null, fix: null });
       if (relay.state === 'running') await this.advance(messageId);
       return;
     }
@@ -433,6 +452,59 @@ export class Dispatcher implements TeammateDispatcher {
     }
   }
 
+  /**
+   * A check ended. Passed: on to the next step. Sent back: the agent that did
+   * the work gets what to fix and does it again, and the same check looks
+   * again. After SENT_BACK_MAX times, or when the check never said which it
+   * was, a person decides: two agents arguing is money spent on nobody's
+   * judgement, and a missing verdict must never read as a pass.
+   */
+  private async checked(messageId: Id, index: number): Promise<void> {
+    const step = this.store.messages.get(messageId)!.relay!.steps[index]!;
+    const body = this.bodyOf(step.messageId);
+    const verdict = readVerdict(body);
+    this.markStep(messageId, index, { status: 'done', error: null, verdict });
+    if (this.store.messages.get(messageId)!.relay!.state !== 'running') return;
+    if (verdict === 'passed') return this.advance(messageId);
+    if (verdict === null || (step.sentBack ?? 0) >= SENT_BACK_MAX) {
+      this.patchRelay(messageId, { state: 'held', hold: verdict === null ? 'unsure' : 'back' });
+      return;
+    }
+    this.sendBack(messageId, index, whatToFix(body));
+    await this.advance(messageId);
+  }
+
+  /** The work goes back to the step that made it, and every check since then looks again. */
+  private sendBack(messageId: Id, check: number, fix: string): void {
+    const relay = this.store.messages.get(messageId)!.relay!;
+    let made = check - 1;
+    while (made >= 0 && relay.steps[made]!.check) made -= 1;
+    if (made < 0) return;
+    this.patchRelay(messageId, {
+      steps: relay.steps.map((s, i) => {
+        if (i === made) return { ...s, status: 'waiting' as const, runId: null, error: null, fix };
+        if (i > made && i <= check) return { ...s, status: 'waiting' as const, runId: null, verdict: null, ...(i === check ? { sentBack: (s.sentBack ?? 0) + 1 } : {}) };
+        return s;
+      }),
+    });
+  }
+
+  private bodyOf(id: Id | null | undefined): string {
+    return id ? (this.store.messages.get(id)?.bodyMd ?? '') : '';
+  }
+
+  /** Every run in the job's conversation since it started: its steps, and the helpers they asked. */
+  private spentOn(messageId: Id): number {
+    const message = this.store.messages.get(messageId)!;
+    const runs = this.store.runs.listByThread(message.threadId).filter((r) => r.startedAt >= message.createdAt);
+    return runs.reduce((sum, r) => sum + (r.costUsd || 0), 0);
+  }
+
+  private patchRelay(messageId: Id, patch: Partial<Relay>): void {
+    const relay = this.store.messages.get(messageId)?.relay;
+    if (relay) this.saveRelay(messageId, { ...relay, ...patch });
+  }
+
   /** Start the next waiting step; when none is left, the relay is done. */
   private async advance(messageId: Id): Promise<void> {
     for (;;) {
@@ -443,6 +515,10 @@ export class Dispatcher implements TeammateDispatcher {
       if (next < 0) {
         this.setRelayState(messageId, 'done');
         this.untrack(message.threadId, messageId);
+        return;
+      }
+      if (relay.capUsd && (relay.spentUsd ?? 0) >= relay.capUsd) {
+        this.saveRelay(messageId, { ...relay, state: 'held', hold: 'cap' });
         return;
       }
       if (relay.steps[next]!.ask) {

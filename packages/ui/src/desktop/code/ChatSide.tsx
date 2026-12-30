@@ -10,6 +10,7 @@ import { renderMarkdown } from '../../lib/markdown.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { startRecording } from '../../lib/record.js';
 import { transcribe } from '../../lib/transcribe.js';
+import { prepareEars } from '../../lib/speech.js';
 import { ApprovalCard } from '../lob/Approval.js';
 import { SetupCard } from '../lob/Cards.js';
 import { Made } from '../lob/FileTile.js';
@@ -302,7 +303,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
 
   /* Voice: press to talk, press again when done. What it heard goes in the box, for the person to read first. */
   const [speech, setSpeech] = useState<DictationState>({ kind: 'idle' });
-  const mic = useMemo(() => createDictation({ record: startRecording, toText: transcribe }, setSpeech), []);
+  const mic = useMemo(() => createDictation({ record: startRecording, toText: transcribe, prepare: prepareEars }, setSpeech), []);
   useEffect(() => () => mic.abandon(), [mic]);
   const talk = (): void => {
     if (speech.kind === 'listening') {

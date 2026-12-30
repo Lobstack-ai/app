@@ -94,7 +94,7 @@ interface Kit {
   steps: PlanProgress[];
   programs: { facts: ProgramFacts; loggedOut: number; logins: number; page?: (done: () => void) => LoginStep };
   net: { spentMonth: number; keyOk: boolean; openList: boolean; answer?: (url: string, init?: RequestInit) => Response | null };
-  flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean };
+  flags: { hereOnly: boolean; gateway: boolean; now: number; installed: boolean; share: number };
   dir: string;
   local: string[];
   coming: { at: { name: string; percent: number } | null };
@@ -112,7 +112,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
   const steps: PlanProgress[] = [];
   const programs: Kit['programs'] = { facts: { ...LOGGED_IN }, loggedOut: 0, logins: 0 };
   const net: Kit['net'] = { spentMonth: 1.25, keyOk: true, openList: false };
-  const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true };
+  const flags = { hereOnly: false, gateway: true, now: Date.parse('2026-12-26T12:00:00Z'), installed: true, share: 0 };
   const local: string[] = [];
   const coming: Kit['coming'] = { at: null };
   const engine = (name: string, kind: AgentRuntime['engine'], offers: string[]) => fakeEngine(name, kind, offers, seen, () => behave[name] ?? {});
@@ -152,7 +152,7 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     },
     logout: async () => void (programs.loggedOut += 1),
   };
-  const launch = async (runtime: string): Promise<AcpAgentLaunch | null> => (runtime === 'acp:claude-code' ? { id: 'claude-code', name: 'Claude Code (your login)', command: 'x', args: [], installed: flags.installed, install: { sizeMb: 440, what: 'it', run: async () => undefined } } : null);
+  const launch = async (runtime: string): Promise<AcpAgentLaunch | null> => (runtime === 'acp:claude-code' ? { id: 'claude-code', name: 'Claude Code (your login)', command: 'x', args: [], installed: flags.installed, install: { sizeMb: 440, what: 'it', run: async () => undefined, share: async () => flags.share } } : null);
   const service = new ModelsService({
     state: new StateFile(join(dir, 'plans.json')),
     list,
@@ -164,7 +164,14 @@ async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
     gatewayOn: async () => flags.gateway,
     program: (p: PlanId) => (p === 'claude' ? program : null),
     launch,
-    install: async () => void (flags.installed = true),
+    lookMs: 2,
+    install: async () => {
+      for (const at of [0.25, 0.25, 0.7, 1]) {
+        flags.share = at;
+        await tick(20);
+      }
+      flags.installed = true;
+    },
     local: { chosen: () => ({ alias: local[0] ?? null, backend: null }), backends: async () => ['vulkan', 'cpu'], runOn: async () => undefined, ollama: async () => [], coming: async () => coming.at },
     emit: { changed: () => undefined, step: (p) => void steps.push(p) },
     fetchImpl,
@@ -299,7 +306,9 @@ describe('connecting a plan', () => {
     k.programs.facts = { ...LOGGED_IN, loggedIn: false };
     k.service.connectPlan('claude');
     for (let i = 0; i < 50 && k.steps.at(-1)?.state !== 'ready'; i++) await tick();
-    expect(k.steps.map((s) => s.state)).toEqual(['installing', 'checking', 'waiting', 'checking', 'ready']);
+    expect(k.steps.map((s) => s.state).filter((s, i, all) => s !== all[i - 1])).toEqual(['installing', 'checking', 'waiting', 'checking', 'ready']);
+    /* How much is here, said once for each change, and never all of it before it is. */
+    expect(k.steps.filter((s) => s.state === 'installing').map((s) => s.progress)).toEqual([null, 0.25, 0.7, 0.99]);
     await k.service.cancel('claude');
     expect(k.steps.at(-1)!.state).toBe('cancelled');
     expect(k.programs.loggedOut).toBe(1);
@@ -770,5 +779,25 @@ describe('plans that are companies in the catalog', () => {
     await k.service.key('deepseek', 'key_good_12345678');
     expect((await k.service.waysForBot(k.store.bots.get(bot.id)!, { alone: true }))!.ways.map((w) => w.paid.plan)).toEqual(['deepseek']);
   });
-});
 
+  it('says which connected companies make pictures and video, at the addresses their keys are really saved for', async () => {
+    const k = await kit();
+    company(k);
+    const makes = async (plan: PlanId) => (await planIn(k, plan)).makes;
+    expect(await makes('minimax')).toBeUndefined();
+    await k.service.key('minimax', 'sk-cp-good_12345678');
+    await k.service.key('huggingface', 'hf_good_12345678');
+    await k.service.key('deepseek', 'key_good_12345678');
+    /* As it is on disk: a saved key and the address it belongs to (keys.ts). */
+    const keys = new PlanKeys(k.vault, join(k.dir, 'provider.json'));
+    for (const plan of ['openai', 'googlegemini', 'x'] as const) await keys.write(plan, 'key_good_12345678');
+    expect(await makes('minimax')).toEqual({ kinds: ['image', 'video'], needs: 'Video needs Explore or a bigger plan' });
+    expect((await makes('huggingface'))?.kinds).toEqual(['image', 'video']);
+    expect(await makes('openai')).toEqual({ kinds: ['image'], needs: null });
+    expect((await makes('googlegemini'))?.kinds).toEqual(['image', 'video']);
+    expect((await makes('x'))?.kinds).toEqual(['image', 'video']);
+    expect(await makes('deepseek')).toBeUndefined();
+    k.flags.hereOnly = true;
+    expect(await makes('x')).toBeUndefined();
+  });
+});

@@ -29,6 +29,7 @@ import { Privacy } from './settings/Privacy.js';
 import { Problem } from './settings/Problem.js';
 import { SetupAgain } from './settings/SetupAgain.js';
 import { Sound } from './settings/Sound.js';
+import { Voice } from './settings/Voice.js';
 import { SpendingPage } from './settings/Spending.js';
 import { Team } from './settings/Team.js';
 import { Time } from './settings/Time.js';
@@ -88,6 +89,7 @@ export const VIEW: Record<PageId, () => JSX.Element | null> = {
   network: Network,
   personalization: () => <Group of="personalization" />,
   look: Look,
+  voice: Voice,
   desktop: Desk,
   lock: LockScreen,
   accounts: Accounts,

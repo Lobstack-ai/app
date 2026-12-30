@@ -24,6 +24,7 @@ import {
   type RouteDecision,
   type Relay,
   type MessageAsk,
+  type RelayHold,
   type RelayState,
   type RelayStepStatus,
   type AuthorKind,
@@ -300,6 +301,7 @@ export interface ChannelRow {
   lead_bot_id?: string | null;
   proactive?: number | null;
   digest_routine_id?: string | null;
+  plays_json?: string | null;
 }
 
 export interface ThreadRow {
@@ -710,6 +712,7 @@ export function toChannel(r: ChannelRow): Channel {
     leadBotId: nullableStr(r.lead_bot_id ?? null),
     proactive: intToBool(r.proactive ?? 0),
     digestRoutineId: nullableStr(r.digest_routine_id ?? null),
+    plays: readPlays(r.plays_json ?? null),
   };
 }
 
@@ -727,7 +730,32 @@ export function fromChannel(c: Channel): ChannelRow {
     lead_bot_id: c.leadBotId,
     proactive: boolToInt(c.proactive),
     digest_routine_id: c.digestRoutineId,
+    plays_json: c.plays.length > 0 ? JSON.stringify(c.plays) : null,
   };
+}
+
+/** A team's jobs as stored. One that can't be read is left out rather than taking the team with it. */
+function readPlays(json: string | null): TeamPlay[] {
+  if (!json) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((v: unknown): TeamPlay[] => {
+    if (typeof v !== 'object' || v === null) return [];
+    const x = v as Record<string, unknown>;
+    const steps = (Array.isArray(x['steps']) ? x['steps'] : []).flatMap((s: unknown): TeamPlay['steps'] => {
+      if (typeof s !== 'object' || s === null) return [];
+      const y = s as Record<string, unknown>;
+      return typeof y['botId'] === 'string' && typeof y['part'] === 'string' ? [{ botId: y['botId'], part: y['part'], ask: y['ask'] === true, check: y['check'] === true }] : [];
+    });
+    const words = (k: string): string => (typeof x[k] === 'string' ? (x[k] as string) : '');
+    if (!words('id') || !words('name') || steps.length === 0) return [];
+    return [{ id: words('id'), name: words('name'), line: words('line'), about: words('about'), steps, capUsd: typeof x['capUsd'] === 'number' && x['capUsd'] > 0 ? x['capUsd'] : null }];
+  });
 }
 
 /** One list of a brief as stored: items with an id and words; anything else dropped. */
@@ -847,6 +875,7 @@ function readAsk(json: string | null): MessageAsk | null {
 }
 
 const RELAY_STATES: readonly RelayState[] = ['running', 'held', 'done', 'stopped'];
+const RELAY_HOLDS: readonly RelayHold[] = ['yes', 'paused', 'back', 'unsure', 'cap'];
 const RELAY_STEP_STATUSES: readonly RelayStepStatus[] = ['waiting', 'working', 'done', 'failed', 'asked', 'skipped'];
 
 /**
@@ -872,6 +901,11 @@ function readRelay(json: string | null): Relay | null {
         messageId: typeof st.messageId === 'string' ? st.messageId : null,
         error: typeof st.error === 'string' ? st.error : null,
         ...(st.ask === true ? { ask: true } : {}),
+        ...(typeof st.yesAt === 'string' ? { yesAt: st.yesAt } : {}),
+        ...(st.check === true ? { check: true } : {}),
+        ...(st.verdict === 'passed' || st.verdict === 'back' ? { verdict: st.verdict } : {}),
+        ...(typeof st.sentBack === 'number' && st.sentBack > 0 ? { sentBack: st.sentBack } : {}),
+        ...(typeof st.fix === 'string' && st.fix ? { fix: st.fix } : {}),
       })),
       state: v.state,
       plannedBy: v.plannedBy === 'model' ? 'model' : 'order',
@@ -879,7 +913,10 @@ function readRelay(json: string | null): Relay | null {
       startedBy: typeof v.startedBy === 'string' ? v.startedBy : null,
       effort: v.effort ?? null,
       ask: typeof v.ask === 'string' ? v.ask : null,
-      ...(v.hold === 'yes' || v.hold === 'paused' ? { hold: v.hold } : {}),
+      ...(v.hold && RELAY_HOLDS.includes(v.hold) ? { hold: v.hold } : {}),
+      ...(v.play && typeof v.play.id === 'string' && typeof v.play.name === 'string' ? { play: { id: v.play.id, name: v.play.name } } : {}),
+      ...(typeof v.capUsd === 'number' && v.capUsd > 0 ? { capUsd: v.capUsd } : {}),
+      ...(typeof v.spentUsd === 'number' ? { spentUsd: v.spentUsd } : {}),
       ...(typeof v.endedAt === 'string' ? { endedAt: v.endedAt } : {}),
     };
   } catch {
@@ -1554,7 +1591,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { ASTAC_RUNS_DEFAULT, cleanAccess, INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
+import { ASTAC_RUNS_DEFAULT, cleanAccess, INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome, type TeamPlay } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */
