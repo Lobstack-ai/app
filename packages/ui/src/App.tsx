@@ -36,6 +36,7 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { BootFailure } from './components/BootFailure.js';
+import { liveForRun } from './lib/liveRuns.js';
 import { useIdleRest } from './client/idle.js';
 import { isResting, type ConnectionStatus } from './client/transport.js';
 import { Resting } from './desktop/shell/Resting.js';
@@ -306,7 +307,7 @@ export function App(): JSX.Element {
   const actions = useActions();
   const resting = isResting(status) ? status : null;
   /* An agent waiting for a yes is not working: the computer sleeps, and answering wakes it. */
-  useIdleRest(actions.transport, status === 'open', Object.values(liveRuns).some((r) => r.status !== 'awaiting_approval'));
+  useIdleRest(actions.transport, status === 'open', Object.values(liveRuns).some((r) => liveForRun(r) === 'working'));
   useEffect(
     () =>
       actions.listen('lock.changed', ({ locked: now }) => {

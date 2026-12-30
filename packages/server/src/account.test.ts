@@ -362,7 +362,7 @@ describe('a cloud computer', () => {
   it('says what one would cost, or why there is none to have', async () => {
     const openUrl = `${BASE}/cloud`;
     for (const [answer, want] of [
-      [[200, offer], { status: 'ready', computer: null, offer: { pricePerHour: 0.1, capUsd: 10 } }],
+      [[200, offer], { status: 'ready', computer: null, offer: { pricePerHour: 0.1, capUsd: 10, includedHours: null } }],
       [[200, { available: false, computer: null }], { status: 'unavailable', computer: null, offer: null }],
       [[503, { error: 'x', code: 'CLOUD_NOT_READY' }], { status: 'unavailable', computer: null, offer: null }],
       [[404, {}], { status: 'unavailable', computer: null, offer: null }],

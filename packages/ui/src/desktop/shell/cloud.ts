@@ -4,7 +4,7 @@ import { useActions, useAppState } from '../../state/app.js';
 
 /** How it is, in a word or two. */
 export const cloudSays = (c: CloudComputer): string =>
-  c.paused === 'cap' ? 'Paused at its spending cap' : c.paused ? 'Paused by Lobstack' : c.state === 'new' ? 'Being set up' : c.state === 'broken' ? 'Didn’t start' : c.state === 'awake' ? 'Awake' : 'Asleep';
+  c.paused === 'cap' ? 'Paused at its monthly cap' : c.paused === 'hours' ? 'Paused: your team’s hours are used up' : c.paused === 'plan' ? 'Paused: Cloud comes with the Team plan' : c.paused ? 'Paused by Lobstack' : c.state === 'new' ? 'Being set up' : c.state === 'broken' ? 'Didn’t start' : c.state === 'awake' ? 'Awake' : 'Asleep';
 
 /** This person's cloud computer, while something on screen shows it: asked again after a login, and often while it is being made. */
 export function useCloud(): { view: CloudView | null; set: (v: CloudView) => void } {
