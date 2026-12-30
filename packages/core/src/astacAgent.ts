@@ -151,8 +151,21 @@ export function astacCardText(about: readonly string[], past: string | null, pro
 }
 
 const EACH = 'What each one can do alone:';
-const ONE = /^- ([A-Z]\w*): (.*?)(?:\.? ?Asks first: (.*?))?\.$/;
-const TESTED = / It has (\d+ tests?, and (?:they all pass|it passes)\..*)$/;
+const ONE = /^- ([A-Z]\w*): /;
+const ASKS = 'Asks first: ';
+const TESTS = ' It has ';
+const TESTED = /^\d+ tests?, and (?:they all pass|it passes)\./;
+
+/** "- Desk: read email. Asks first: send email." Searched for as text: an agent wrote part of it, at any length. */
+function member(line: string): AstacCard['team'][number] | null {
+  const head = ONE.exec(line);
+  if (!head || !line.endsWith('.')) return null;
+  const rest = line.slice(head[0].length, -1);
+  const at = rest.indexOf(ASKS);
+  if (at < 0) return { name: head[1]!, can: rest, asks: '' };
+  const can = rest.slice(0, at).trimEnd();
+  return { name: head[1]!, can: can.endsWith('.') ? can.slice(0, -1) : can, asks: rest.slice(at + ASKS.length) };
+}
 const WHY = /^\w+ says why: "(.*)"$/;
 const READ = /^Before writing this, \w+ read (\d+ requests?) you said no to\.$/;
 
@@ -165,17 +178,14 @@ function sorted(lines: string[]): Pick<AstacCard, 'about' | 'team' | 'tested' | 
   const at = about.indexOf(EACH);
   if (at === 2) {
     let end = at + 1;
-    while (end < about.length && ONE.test(about[end]!)) end += 1;
-    team = about.slice(at + 1, end).map((l) => {
-      const [, name = '', can = '', asks = ''] = ONE.exec(l)!;
-      return { name, can, asks };
-    });
+    while (end < about.length && member(about[end]!)) end += 1;
+    team = about.slice(at + 1, end).map((l) => member(l)!);
     about.splice(at, end - at);
     about = about.map((l) => {
-      const t = tested === null ? TESTED.exec(l) : null;
-      if (!t) return l;
-      tested = t[1]!.replace(/^./, (c) => c.toUpperCase());
-      return l.slice(0, t.index);
+      const i = tested === null ? l.indexOf(TESTS) : -1;
+      if (i < 0 || !TESTED.test(l.slice(i + TESTS.length))) return l;
+      tested = l.slice(i + TESTS.length);
+      return l.slice(0, i);
     });
   }
   const read = about.findIndex((l) => READ.test(l));

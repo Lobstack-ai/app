@@ -28,6 +28,8 @@ export interface DeclinedAction {
 /** The most one look gives. */
 const MOST = 30;
 const MOST_LETTERS = 600;
+/** More than is given, so a number is never cut in half before it is looked for. */
+const MOST_READ = 4_000;
 const MOST_LOG = 20;
 
 const OFF: DeclinedChoice = { on: false, from: [], days: 30 };
@@ -105,7 +107,7 @@ export function withoutNumbers(t: string): string {
 export function declinedOf(dir: string, who: string, days: number | null, now: Date, redact: (s: string) => string = (s) => s): DeclinedAction[] {
   const since = days === null ? null : new Date(now.getTime() - days * 86_400_000).toISOString();
   const clean = (s: string): string => {
-    const t = withoutNumbers(redact(s)).replace(/\s+/g, ' ').trim();
+    const t = withoutNumbers(redact(s).slice(0, MOST_READ)).replace(/\s+/g, ' ').trim();
     return t.length > MOST_LETTERS ? `${t.slice(0, MOST_LETTERS)}…` : t;
   };
   const out: DeclinedAction[] = [];
