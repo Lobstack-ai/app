@@ -26,6 +26,7 @@
  * Bots keep running commands through `shell`, one approved command at a time.
  */
 
+import { inRoom, roomPath } from '@harness/runtime';
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -101,6 +102,8 @@ export function terminalEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Proces
     if (k.startsWith('HARNESS_') || k === 'ELECTRON_RUN_AS_NODE') continue;
     out[k] = v;
   }
+  const path = roomPath(out.PATH);
+  if (path) out.PATH = path;
   out.TERM = 'xterm-256color';
   out.COLORTERM = 'truecolor';
   out.TERM_PROGRAM = 'Lobstack';
@@ -171,7 +174,8 @@ export class TerminalHub {
     const cwd = input.cwd && existsSync(input.cwd) ? input.cwd : homedir();
     const cols = clampDim(input.cols, 10, 500, 100);
     const rows = clampDim(input.rows, 4, 200, 24);
-    const pty = this.spawn(shell.file, shell.args, { name: 'xterm-256color', cols, rows, cwd, env: program?.env ?? (this.opts.env ?? terminalEnv)() });
+    const start = typeof shell.args === 'string' ? { file: shell.file, args: shell.args } : inRoom(shell.file, shell.args);
+    const pty = this.spawn(start.file, start.args, { name: 'xterm-256color', cols, rows, cwd, env: program?.env ?? (this.opts.env ?? terminalEnv)() });
     const terminalId = `term_${randomBytes(6).toString('hex')}`;
     const info: TerminalInfo = {
       terminalId,

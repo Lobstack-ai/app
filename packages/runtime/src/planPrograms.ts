@@ -37,6 +37,7 @@ import { AgentProcess, agentEnv, agentSignInMethod, needsSignIn, useSavedLogin, 
 import { commandFor } from './acpAgents.js';
 import { isoOf, modelChoicesOf, type OfferedModel } from './acpPlans.js';
 import { catchPage, isPageOf } from './loginPage.js';
+import { inRoom } from './room.js';
 
 export interface ProgramFacts extends PlanFacts {
   /** The models it lists for this account. Null when it wouldn't say. */
@@ -80,7 +81,8 @@ function run(launch: AcpAgentLaunch, args: readonly string[], env: Record<string
   const command = launch.program ?? launch.command;
   return new Promise((resolve, reject) => {
     const cmd = commandFor(command, [...(launch.programArgs ?? []), ...args]);
-    const child = spawn(cmd.command, cmd.args, {
+    const start = inRoom(cmd.command, cmd.args);
+    const child = spawn(start.file, start.args, {
       env,
       cwd: tmpdir(),
       /* Left open and empty: a program that also takes a pasted code waits on it instead of giving up. */
@@ -299,7 +301,8 @@ class AppServer {
     /* Beside the adapter, in the same pinned install: @openai/codex, run with our Node. */
     const adapter = launch.programArgs?.[0] ?? '';
     const cli = join(dirname(adapter), '..', '..', '..', '@openai', 'codex', 'bin', 'codex.js');
-    this.child = spawn(launch.command, [cli, 'app-server'], { env, cwd: tmpdir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    const start = inRoom(launch.command, [cli, 'app-server']);
+    this.child = spawn(start.file, start.args, { env, cwd: tmpdir(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     this.child.stdin.on('error', () => undefined);
     this.child.stdout.on('data', (d: Buffer) => this.read(d.toString('utf8')));
     this.child.on('error', () => this.end());

@@ -448,6 +448,38 @@
   background: var(--bg);
 }
 
+/* A cloud computer that is asleep, paused or signed out. */
+.os-resting > .p-stage {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+}
+
+.os-rest {
+  max-width: 400px;
+  text-align: center;
+}
+
+.os-rest svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.os-rest h1 {
+  margin: 24px 0 8px;
+  font-size: var(--t-xl);
+  line-height: 1.3;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.os-rest p {
+  margin: 0 0 24px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 .os-bare {
   display: grid;
   place-items: center;
@@ -604,6 +636,8 @@ button.p-prv-row {
 .lobos .dep-places button:disabled { cursor: default; color: var(--t3); }
 .lobos .dep-places i { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--t3); }
 .lobos .dep-places [aria-checked='true'] i { box-shadow: inset 0 0 0 5px var(--blue); }
+.lobos .dep-cloud { margin-top: 20px; }
+.lobos .dep-cloud .p-pp-box { margin-top: 12px; }
 .lobos .dep-n { display: block; margin-top: 10px; line-height: 18px; }
 .lobos .dep .p-errt { display: block; margin: 8px 0 0; }
 .lobos .dep-ft { display: flex; align-items: center; gap: 8px; margin-top: 24px; }

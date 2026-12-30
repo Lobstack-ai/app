@@ -1,0 +1,27 @@
+# What only a cloud computer does. Not in ci.yml: it needs root, and only matters when these files change.
+name: Cloud
+on:
+  pull_request:
+    paths: [scripts/cloud/**, packages/runtime/src/room*, .github/workflows/cloud.yml]
+permissions:
+  contents: read
+concurrency:
+  group: cloud-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/cloud/switch-version.test.sh
+      - run: scripts/cloud/update.test.sh
+      - run: sudo apt-get install -y -qq bubblewrap
+      # As root, so the room is a real one. A run where it was skipped is not a pass.
+      - run: |
+          sudo env "PATH=$PATH" pnpm --filter @harness/runtime exec vitest run src/room.test.ts --reporter=verbose | tee room.log
+          ! grep -q skipped room.log

@@ -1,3 +1,4 @@
+import { inRoom, roomPath } from '@harness/runtime';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
@@ -197,6 +198,8 @@ export function cleanEnv(): NodeJS.ProcessEnv {
     if (denied.test(k)) continue;
     out[k] = v;
   }
+  const path = roomPath(out.PATH);
+  if (path) out.PATH = path;
   return out;
 }
 
@@ -254,7 +257,9 @@ export async function run(
   },
 ): Promise<GitResult> {
   return new Promise((resolve) => {
-    const child = spawn(file, args, {
+    /* Git too, and not only what an agent types: a repository can name programs for git to run. */
+    const start = inRoom(file, args);
+    const child = spawn(start.file, start.args, {
       cwd: opts.cwd,
       env: opts.env ?? cleanEnv(),
       shell: opts.shell ?? false,

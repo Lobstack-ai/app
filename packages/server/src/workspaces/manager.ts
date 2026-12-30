@@ -266,6 +266,11 @@ export class WorkspaceManager {
     return undefined;
   }
 
+  /** Every open workspace. */
+  opened(): WorkspaceHandle[] {
+    return [...this.handles.values()];
+  }
+
   /** Every open workspace's store: install-wide figures (firstAnswer.ts). */
   stores(): Store[] {
     return [...this.handles.values()].map((h) => h.store);

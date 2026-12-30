@@ -27,6 +27,7 @@ export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 export { MODELS_STAY_HERE, MultiplexRuntime, routedSessionId, type EngineRoute, type Pause, type Wait } from './multiplex.js';
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
+export { agentPlaces, haveRoom, inRoom, roomPath, setRoom, type RoomSettings } from './room.js';
 export { WayError, findOffered, idOfOffered, type OfferedModel, type PlanUse } from './acpPlans.js';
 export { ClaudeProgram, CodexProgram, CopilotProgram, AcpProgram, GrokProgram, KimiProgram, type PlanProgram, type ProgramOptions, type ProgramFacts, type LoginStep } from './planPrograms.js';
 export * as astac from './astac/index.js';

@@ -16,6 +16,7 @@ import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
+import { CloudWake, cloudSettings, holdAwake, inboxesIn, moveInOnce, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
 import { AgentPause } from './pause.js';
 import { Rates } from './rates.js';
 import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
@@ -29,7 +30,7 @@ import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astac, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { agentPlaces, astac, setRoom, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { OutsideDoor } from './outsideMcp.js';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
@@ -44,7 +45,7 @@ import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
-import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
+import { followLocalServer, moveIntoCloud, signOutLobstack, type RpcDeps } from './rpc.js';
 import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
 import { graphicsGb, ModelGetter } from './llama/models.js';
@@ -122,7 +123,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * spawn site remembered `cleanEnv()`. See launchSecrets.ts.
    */
   const launch = await readLaunchSecrets();
+  const cloud = cloudSettings();
   const config = loadConfig(argv, { token: launch.token });
+  /* Before anything an agent could choose is started. Throws, and the app does not start, when there can be no room. */
+  if (cloud) process.env.HARNESS_PROFILES_DIR = join(config.dataDir, 'browser-profiles');
+  if (cloud) setRoom({ hide: [config.dataDir, '/.sprite', '/.fly'], show: () => agentPlaces(config.dataDir, config.workDir) });
 
   /*
    * The logger comes first, before anything that could fail.
@@ -546,6 +551,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     userAgent: `lobstack-app/${DAEMON_VERSION}`,
     eventUrl: (triggerId) => {
+      /* The front door lets nobody in without signing in, GitHub included. */
+      if (cloud) return null;
       const base = config.publicUrl ?? (config.remote ? `http://${config.host}:${config.port}` : null);
       return base === null ? null : `${base.replace(/\/$/, '')}/events/${triggerId}`;
     },
@@ -1197,6 +1204,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     trustProxy: config.trustProxy,
   });
 
+  /* A new cloud computer has its login, name and agents before anyone can open it, unless lobstack.ai is slow to answer. */
+  const movingIn = cloud ? moveInOnce(cloud, join(config.dataDir, 'me', 'cloud-first-start'), (it) => moveIntoCloud(deps, it)) : null;
+  if (movingIn) await Promise.race([movingIn.over, new Promise((r) => setTimeout(r, 20_000))]);
+
   await new Promise<void>((resolveListen, rejectListen) => {
     http.once('error', rejectListen);
     http.listen(config.port, config.host, () => resolveListen());
@@ -1212,6 +1223,24 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   void localModels.resume();
   void modelGetter.resume();
   account.start();
+  /* A cloud computer sleeps when nobody is connected: held awake for work, and its alarm set (cloud.ts). */
+  let cloudWake: CloudWake | null = null;
+  if (cloud) {
+    const offset = watchOffset(cloud.alarmKey);
+    cloudWake = new CloudWake({
+      /* Paused, a run under way only waits. */
+      working: () => (agentPause.on ? 0 : workingIn(workspaces.opened())) + (movingIn?.busy() ? 1 : 0),
+      next: () => (agentPause.on ? null : nextIn(workspaces.opened(), Date.now(), offset)),
+      inboxes: () => (agentPause.on ? [] : inboxesIn(workspaces.opened())),
+      woke: () => {
+        for (const w of workspaces.opened()) void w.scheduler.tick().catch((err: unknown) => log().error('cloud', 'schedules could not be checked', { err }));
+        triggerHub.lookNow();
+      },
+      hold: (ms) => holdAwake(ms),
+      tell: tellAlarm(cloud),
+    });
+    cloudWake.start();
+  }
   const auth = await runtime.auth().catch(() => null);
   printBanner(
     config,
@@ -1228,6 +1257,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     })(),
     notifier.kind,
     workspaces.list().length,
+    cloud !== null,
   );
 
   let shuttingDown = false;
@@ -1263,6 +1293,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     telegramApprovals.stop();
     sync.stop();
     energy?.stop();
+    cloudWake?.stop();
     backups.stop();
     account.stop();
     mail.stop();
@@ -1361,6 +1392,7 @@ function printBanner(
   botCount: number,
   notifierKind: string,
   workspaceCount: number,
+  cloud: boolean,
 ): void {
   const scheme = config.publicUrl?.startsWith('https') ? 'wss' : 'ws';
   const lines = [
@@ -1377,7 +1409,10 @@ function printBanner(
   if (config.uiDir) lines.push(`  client      ${config.uiDir}`);
   if (config.publicUrl) lines.push(`  public      ${config.publicUrl}`);
 
-  if (config.remote) {
+  if (cloud) {
+    /* Not the token: what is printed here is kept in the host's logs. */
+    lines.push(`  token       held by the front door`);
+  } else if (config.remote) {
     lines.push(
       ``,
       `  This daemon is reachable from the network, so every connection needs`,

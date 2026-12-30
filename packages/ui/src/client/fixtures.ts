@@ -47,6 +47,8 @@ import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
   AccountView,
+  CloudComputer,
+  CloudView,
   DeviceView,
   Approval,
   Artifact,
@@ -5018,6 +5020,17 @@ export class FixtureTransport implements Transport {
         /* Accounts and devices: this Mac, an iPhone and a Windows PC. `?devices=offline` shows the offline state. */
         case 'account.get':
           return fixtureAccount();
+        /* Lobstack Cloud. `?cloud=soon` is a person it is not open to, `out` one who is logged out; `have`, `capped` and `broken` have one. */
+        case 'cloud.get':
+          return fixtureCloudView();
+        case 'cloud.create': {
+          const { name } = params as MethodParams['cloud.create'];
+          fixtureCloud.computer = { id: 'cloud_1', name: name.trim(), address: 'quiet-otter-48213.lobstack.cloud', state: 'new', paused: null };
+          globalThis.setTimeout(() => {
+            if (fixtureCloud.computer) fixtureCloud.computer = { ...fixtureCloud.computer, state: 'awake' };
+          }, 7_000);
+          return fixtureCloudView();
+        }
         case 'devices.list':
           if (!providerState.lobstack.key) return { status: 'signed-out', devices: [] };
           if (fixtureDevicesOffline) return { status: 'offline', devices: [] };
@@ -6661,6 +6674,19 @@ const fixtureSearch = { brave: '', tavily: '' };
 const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
 
 const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';
+
+const fixtureCloudAsk = new URLSearchParams(globalThis.location?.search ?? '').get('cloud');
+const fixtureCloud: { computer: CloudComputer | null } = {
+  computer:
+    fixtureCloudAsk === 'have' || fixtureCloudAsk === 'capped' || fixtureCloudAsk === 'broken'
+      ? { id: 'cloud_1', name: 'Northwind Office', address: 'quiet-otter-48213.lobstack.cloud', state: fixtureCloudAsk === 'broken' ? 'broken' : 'asleep', paused: fixtureCloudAsk === 'capped' ? 'cap' : null }
+      : null,
+};
+function fixtureCloudView(): CloudView {
+  const { computer } = fixtureCloud;
+  const status = !providerState.lobstack.key || fixtureCloudAsk === 'out' ? 'signed-out' : fixtureCloudAsk === 'soon' ? 'unavailable' : fixtureCloudAsk === 'offline' ? 'offline' : 'ready';
+  return { status, computer: status === 'ready' ? computer : null, offer: status === 'ready' && !computer ? { pricePerHour: 0.1, capUsd: 10 } : null, openUrl: 'https://www.lobstack.ai/cloud' };
+}
 
 function fixtureAccount(): AccountView {
   if (!providerState.lobstack.key) return { status: 'signed-out', account: null, checkedAt: null };

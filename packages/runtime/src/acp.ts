@@ -97,6 +97,7 @@ import { ConsentStore, fingerprint, networkKey, settingsKey } from './acpConsent
 import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 import { findOffered, modelChoicesOf, rateLimitOf, wayStopOf, WayError, type PlanUse } from './acpPlans.js';
+import { inRoom } from './room.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -584,7 +585,8 @@ export class AgentProcess {
   readonly exit: Promise<void>;
 
   constructor(launch: AcpAgentLaunch, cwd: string, env: Record<string, string>, private readonly pidFile?: string) {
-    this.child = spawn(launch.command, [...launch.args], {
+    const start = inRoom(launch.command, launch.args);
+    this.child = spawn(start.file, start.args, {
       // A neutral directory of ours, never the repository (see the header).
       cwd,
       env,

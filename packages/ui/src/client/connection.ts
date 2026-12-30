@@ -9,8 +9,10 @@ import type {
   ServerFrame,
 } from '@harness/core';
 import {
+  isResting,
   RequestError,
   type ConnectionStatus,
+  type Rest,
   type Transport,
   type Unsubscribe,
 } from './transport.js';
@@ -20,6 +22,28 @@ const BACKOFF_MIN = 250;
 const BACKOFF_MAX = 5000;
 /** After this many consecutive failures we stop and say so rather than spin. */
 const MAX_ATTEMPTS = 12;
+
+/** The front door's own close codes (lobstack-cloud door.ts). */
+const REST_CODES: Record<number, Rest> = { 4408: 'asleep', 4402: 'capped', 4401: 'signed_out' };
+
+/**
+ * Why a line would not open, asked of the page's own address: a browser never
+ * says what status refused a WebSocket. Only the front door answers this way.
+ * Null for every other server, and when nothing answers.
+ */
+export async function askDoor(wsUrl: string, http: typeof fetch = fetch): Promise<Rest | null> {
+  if (!wsUrl.startsWith('wss:') || isLoopbackDaemon(wsUrl)) return null;
+  const at = new URL('/healthz', wsUrl.replace(/^ws/, 'http'));
+  if (globalThis.location?.origin !== at.origin) return null;
+  try {
+    const res = await http(at, { cache: 'no-store', credentials: 'same-origin' });
+    if (res.status === 409 && res.headers.get('x-lobstack-asleep')) return 'asleep';
+    if (res.headers.get('x-lobstack-door') === null) return null;
+    return res.status === 402 ? 'capped' : res.status === 401 ? 'signed_out' : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Where the daemon is.
@@ -192,9 +216,17 @@ export interface ConnectionOptions {
    */
   reachable?: (wsUrl: string) => Promise<boolean>;
   clearTimer?: (handle: number) => void;
+  /** Test seam for `askDoor`. */
+  askDoor?: (wsUrl: string) => Promise<Rest | null>;
 }
 
 type AnyHandler = (data: never) => void;
+
+const RESTING: Record<Rest, string> = {
+  asleep: 'This computer is asleep, so this did not happen. Wake it first.',
+  capped: 'This computer is paused at its spending cap, so this did not happen.',
+  signed_out: 'You’re signed out of this computer, so this did not happen.',
+};
 
 /**
  * The WebSocket client.
@@ -234,6 +266,7 @@ export class Connection implements Transport {
   readonly #setTimer: (fn: () => void, ms: number) => number;
   readonly #reachable: (wsUrl: string) => Promise<boolean>;
   readonly #clearTimer: (handle: number) => void;
+  readonly #askDoor: (wsUrl: string) => Promise<Rest | null>;
 
   constructor(options: ConnectionOptions = {}) {
     this.url = options.url ?? resolveDaemonUrl();
@@ -246,6 +279,7 @@ export class Connection implements Transport {
           () => true,
           () => false,
         ));
+    this.#askDoor = options.askDoor ?? ((u) => askDoor(u));
     this.#setTimer =
       options.setTimer ?? ((fn, ms) => globalThis.setTimeout(fn, ms) as unknown as number);
     this.#clearTimer = options.clearTimer ?? ((h) => globalThis.clearTimeout(h));
@@ -266,6 +300,9 @@ export class Connection implements Transport {
     }
     // Already given up. Nothing reconnects on its own from here -- only
     // `retry()` does -- so queueing this would be queueing it forever.
+    if (isResting(this.#status)) {
+      return Promise.reject(new RequestError('unreachable', RESTING[this.#status]));
+    }
     if (this.#status === 'failed') {
       return Promise.reject(
         new RequestError(
@@ -380,9 +417,18 @@ export class Connection implements Transport {
       // `onclose` always follows; reconnect is handled there.
     };
 
-    socket.onclose = (): void => {
+    socket.onclose = (ev?: CloseEvent): void => {
       if (this.#socket === socket) this.#socket = null;
       if (this.#closed) return;
+      const rest = REST_CODES[ev?.code ?? 0];
+      if (rest) return this.#rest(rest);
+      // A line that broke while the front door was letting go (a laptop's lid
+      // closed) never heard the code: the next tries are refused, with no reason.
+      if (!opened) {
+        void this.#askDoor(this.url).then((why) => {
+          if (why && !this.#closed && this.#status !== 'open') this.#rest(why);
+        });
+      }
       // An older remote image reads only `?token=`. But a server that was merely
       // down or restarting also closes without opening, and the URL form would
       // then stay on for good, with the token in proxy logs. So fall back only
@@ -411,18 +457,27 @@ export class Connection implements Transport {
    * it -- a request that fires minutes later, when the daemon happens to come
    * back, is not the user's intent any more.
    */
-  #abandon(): void {
+  #abandon(message = 'The Lobstack background service stopped answering, so this did not happen. Retry once it is back.'): void {
     this.#queue.length = 0;
     const waiting = [...this.#pending.values()];
     this.#pending.clear();
     for (const p of waiting) {
-      p.reject(
-        new RequestError(
-          'unreachable',
-          'The Lobstack background service stopped answering, so this did not happen. Retry once it is back.',
-        ),
-      );
+      p.reject(new RequestError('unreachable', message));
     }
+  }
+
+  /** Let go for a reason. Nothing is tried again until a person asks. */
+  #rest(why: Rest): void {
+    if (this.#timer !== null) this.#clearTimer(this.#timer);
+    this.#timer = null;
+    const socket = this.#socket;
+    this.#socket = null;
+    if (socket) {
+      socket.onclose = null;
+      socket.close();
+    }
+    this.#setStatus(why);
+    this.#abandon(RESTING[why]);
   }
 
   #scheduleReconnect(): void {
