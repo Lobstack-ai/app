@@ -102,10 +102,10 @@ async function look(app) {
     if (to.href.startsWith(back)) break;
     on = to;
   }
-  /* "I don't know that app" is an answer, whatever number it comes with (Contentful's is 500). */
+  /* "I don't know that app" is an answer, whatever number it comes with (Contentful's is 500, and so is Atlassian's some of the time). */
   const knows = res.status >= 400 && /client/i.test((await res.text().catch(() => '')).slice(0, 5_000));
   drop(res);
-  if (!knows && (res.status === 404 || res.status === 410 || res.status >= 500)) throw new Broken(`Its log-in page answers ${res.status} (${on.host})`);
+  if (!knows && [404, 410, 502, 503, 504].includes(res.status)) throw new Broken(`Its log-in page answers ${res.status} (${on.host})`);
   return `desk ${form.status}, page ${res.status} at ${on.host}`;
 }
 
