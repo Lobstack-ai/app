@@ -13,7 +13,7 @@ version=${1:?version}
 [[ $EUID -eq 0 ]] || exec sudo -n /opt/lobstack/update.sh "$version"
 export PATH=/.sprite/bin:/usr/sbin:/usr/bin:/sbin:/bin
 root=/opt/lobstack
-from=$(cat "$root/releases" 2>/dev/null || echo https://github.com/Lobstack-ai/app/releases/download/v%s)
+from=$(cat "$root/releases" 2>/dev/null || echo https://github.com/Lobstack-ai/app/releases/download/cloud-v%s)
 from=${from//%s/$version}; file=lobstackos-cloud-$version.tar.gz
 
 exec 8>"$root/.updating"; flock -n 8 || { echo "another update is running" >&2; exit 3; }
