@@ -37,6 +37,7 @@ import geminiLock from './adapters/gemini/lock.json';
 import geminiManifest from './adapters/gemini/manifest.json';
 import grokLock from './adapters/grok/lock.json';
 import grokManifest from './adapters/grok/manifest.json';
+import { inRoom } from './room.js';
 
 export interface PinnedAdapter {
   id: string;
@@ -171,9 +172,10 @@ export function ensureAdapter(
     // The install folder's own .npmrc would be project config: there is none, and there must not be.
     writeFileSync(join(root, '.npmrc'), '');
     await new Promise<void>((resolve, reject) => {
+      const start = inRoom(npm.command, [...npm.args, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`]);
       execFile(
-        npm.command,
-        [...npm.args, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`],
+        start.file,
+        start.args,
         {
           cwd: root,
           env: installEnv(env, userconfig),

@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CloudWake, GIVE_UP_MS, LEASE_MS, LOOK_MS, WATCH_EVERY_MS, cloudSettings, nextIn, tellAlarm, watchOffset, workingIn, type CloudWorkspace } from './cloud.js';
+import { CloudWake, GIVE_UP_MS, LEASE_MS, LOOK_MS, WATCH_EVERY_MS, cloudSettings, nextIn, tellAlarm, watchOffset, workingIn, inboxesIn, type Alarm, type CloudWorkspace } from './cloud.js';
 
 const T0 = Date.parse('2027-01-04T15:00:00Z');
 
-function computer(over: Partial<{ tell: (n: string | null) => Promise<void>; hold: (ms: number) => Promise<void> }> = {}) {
-  const s = { now: T0, working: 0, next: null as number | null, held: [] as number[], told: [] as Array<string | null>, woke: 0 };
+function computer(over: Partial<{ tell: (a: Alarm) => Promise<void>; hold: (ms: number) => Promise<void> }> = {}) {
+  const s = { now: T0, working: 0, next: null as number | null, held: [] as number[], told: [] as Array<string | null>, inboxes: [] as string[], woke: 0 };
   const wake = new CloudWake({
     now: () => s.now,
     working: () => s.working,
     next: () => s.next,
+    inboxes: () => [...s.inboxes],
     woke: () => void (s.woke += 1),
     hold: over.hold ?? (async (ms) => void s.held.push(s.now + ms)),
-    tell: over.tell ?? (async (n) => void s.told.push(n)),
+    tell: over.tell ?? (async (a) => void s.told.push(a.next)),
   });
   /** Time passes with the computer on. */
   const pass = async (ms: number): Promise<void> => {
@@ -59,9 +60,20 @@ describe('a cloud computer', () => {
     expect(s.told).toEqual(['2027-01-04T16:00:00.000Z', '2027-01-04T15:30:00.000Z', null]);
   });
 
+  it('tells of a webhook it has started listening to', async () => {
+    const { s, wake, pass } = computer();
+    await wake.look();
+    s.inboxes = ['b', 'a'];
+    await pass(30_000);
+    s.inboxes = ['a', 'b'];
+    await pass(30_000);
+    expect(s.told).toHaveLength(2);
+    expect(inboxesIn([workspace([], 0, [], [{ source: 'webhook', nextCheckAt: null, inboxId: 'x' }, { source: 'webhook', nextCheckAt: null, inboxId: 'y', enabled: false }])])).toEqual(['x']);
+  });
+
   it('does not go to sleep until its alarm is set, but not for ever', async () => {
     let up = false;
-    const told: Array<string | null> = [];
+    const told: Alarm[] = [];
     const { s, pass } = computer({ tell: async (n) => { if (!up) throw new Error('away'); told.push(n); } });
     s.next = T0 + 8 * 3_600_000;
     await pass(10 * 60_000);
@@ -108,7 +120,7 @@ describe('a cloud computer', () => {
   });
 });
 
-const workspace = (runs: string[], inFlight: number, routines: string[] = [], triggers: Array<{ source: string; nextCheckAt: string | null; enabled?: boolean }> = []): CloudWorkspace => ({
+const workspace = (runs: string[], inFlight: number, routines: string[] = [], triggers: Array<{ source: string; nextCheckAt: string | null; enabled?: boolean; inboxId?: string }> = []): CloudWorkspace => ({
   store: {
     runs: { active: () => runs.map((status) => ({ status })) },
     routines: { scheduled: () => routines.map((nextRunAt) => ({ nextRunAt, scheduleCron: '0 9 * * *' })) },
@@ -154,7 +166,7 @@ describe('settings and telling', () => {
   it('an answer that is not yes is a failure', async () => {
     const http = vi.fn(async () => new Response(null, { status: 503 }));
     const s = { alarmUrl: 'https://x.test/a', alarmKey: 'k' };
-    await expect(tellAlarm(s, http)('2027-01-04T17:00:00.000Z')).rejects.toThrow('503');
-    expect(http).toHaveBeenCalledWith(s.alarmUrl, expect.objectContaining({ body: '{"next":"2027-01-04T17:00:00.000Z"}' }));
+    await expect(tellAlarm(s, http)({ next: '2027-01-04T17:00:00.000Z', inboxes: [] })).rejects.toThrow('503');
+    expect(http).toHaveBeenCalledWith(s.alarmUrl, expect.objectContaining({ body: '{"next":"2027-01-04T17:00:00.000Z","inboxes":[]}' }));
   });
 });

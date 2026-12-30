@@ -28,6 +28,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 
 import hermesLock from './adapters/hermes/lock.json';
+import { inRoom } from './room.js';
 
 export const HERMES_PIN = {
   id: 'hermes',
@@ -53,7 +54,8 @@ export function hermesInstalled(dir: string, platform: NodeJS.Platform = process
 
 function run(command: string, args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { env, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const start = inRoom(command, args);
+    execFile(start.file, start.args, { env, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: `${String(stdout)}\n${String(stderr)}`.trim() });
     });
   });

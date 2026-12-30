@@ -43,6 +43,12 @@ export interface McpServerSpec {
   args?: string[];
   env?: Record<string, string>;
   cwd?: string;
+  /**
+   * Part of the app itself. Set only where the app writes the command, never
+   * from a saved connector: on a cloud computer it runs outside the room
+   * other programs are kept in (runtime room.ts).
+   */
+  own?: true;
   /** http */
   url?: string;
   headers?: Record<string, string>;

@@ -7,6 +7,7 @@
  * comes with one.
  */
 
+import { inRoom } from '@harness/runtime';
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, extname, join, posix } from 'node:path';
@@ -27,7 +28,8 @@ export interface Launch {
 const WINDOWS = process.platform === 'win32';
 const answer = (file: string, args: string[], env: NodeJS.ProcessEnv): Promise<string | null> =>
   new Promise((done) => {
-    execFile(file, args, { env, timeout: 6_000, windowsHide: true }, (err, stdout, stderr) => done(err ? null : `${stdout}${stderr}`.trim()));
+    const start = inRoom(file, args);
+    execFile(start.file, start.args, { env, timeout: 6_000, windowsHide: true }, (err, stdout, stderr) => done(err ? null : `${stdout}${stderr}`.trim()));
   });
 
 /**

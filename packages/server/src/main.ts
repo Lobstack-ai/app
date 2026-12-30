@@ -16,7 +16,7 @@ import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
-import { CloudWake, cloudSettings, holdAwake, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
+import { CloudWake, cloudSettings, holdAwake, inboxesIn, nextIn, tellAlarm, watchOffset, workingIn } from './cloud.js';
 import { AgentPause } from './pause.js';
 import { Rates } from './rates.js';
 import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
@@ -30,7 +30,7 @@ import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astac, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { agentPlaces, astac, setRoom, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { OutsideDoor } from './outsideMcp.js';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
@@ -125,6 +125,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const launch = await readLaunchSecrets();
   const cloud = cloudSettings();
   const config = loadConfig(argv, { token: launch.token });
+  /* Before anything an agent could choose is started. Throws, and the app does not start, when there can be no room. */
+  if (cloud) process.env.HARNESS_PROFILES_DIR = join(config.dataDir, 'browser-profiles');
+  if (cloud) setRoom({ hide: [config.dataDir, '/.sprite', '/.fly'], show: () => agentPlaces(config.dataDir, config.workDir) });
 
   /*
    * The logger comes first, before anything that could fail.
@@ -548,6 +551,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     userAgent: `lobstack-app/${DAEMON_VERSION}`,
     eventUrl: (triggerId) => {
+      /* The front door lets nobody in without signing in, GitHub included. */
+      if (cloud) return null;
       const base = config.publicUrl ?? (config.remote ? `http://${config.host}:${config.port}` : null);
       return base === null ? null : `${base.replace(/\/$/, '')}/events/${triggerId}`;
     },
@@ -1222,6 +1227,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       /* Paused, a run under way only waits. */
       working: () => (agentPause.on ? 0 : workingIn(workspaces.opened())),
       next: () => (agentPause.on ? null : nextIn(workspaces.opened(), Date.now(), offset)),
+      inboxes: () => (agentPause.on ? [] : inboxesIn(workspaces.opened())),
       woke: () => {
         for (const w of workspaces.opened()) void w.scheduler.tick().catch((err: unknown) => log().error('cloud', 'schedules could not be checked', { err }));
         triggerHub.lookNow();

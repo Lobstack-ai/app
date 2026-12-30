@@ -136,6 +136,9 @@ function dataDirName(): string {
 
 export function defaultProfileDir(profile: string, home = homedir()): string {
   const safe = profile.replace(/[^A-Za-z0-9._-]/g, '-') || 'default';
+  /* A cloud computer keeps them with the app's data, where agents' own programs cannot look (runtime room.ts). */
+  const told = process.env.HARNESS_PROFILES_DIR?.trim();
+  if (told) return join(told, safe);
   const name = dataDirName();
   const base =
     process.platform === 'win32'

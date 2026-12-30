@@ -153,6 +153,7 @@ function browserEnv(): Record<string, string> {
     // have stranded every logged-in browser profile in a directory nothing
     // points at any more.
     HARNESS_DATA_DIR_NAME: basename(defaultDataDir()),
+    ...(process.env.HARNESS_PROFILES_DIR ? { HARNESS_PROFILES_DIR: process.env.HARNESS_PROFILES_DIR } : {}),
     // The live view's side door (browser/live.ts), opened only to this daemon.
     HARNESS_LIVE_TOKEN: liveToken(),
   };
@@ -265,7 +266,7 @@ export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = n
   const { command, args } = browserServerCommand();
   return {
     name: BUILTIN_WEB_SERVER,
-    transport: 'stdio',
+    transport: 'stdio', own: true,
     command,
     args: [...args, '--allow=*', `--profile=default--${botId}`],
     env: {
@@ -463,7 +464,7 @@ function walletRecipe(kind: string, chain: WalletChain): Recipe {
       const { command, args } = builtinServerCommand();
       return {
         name,
-        transport: 'stdio',
+        transport: 'stdio', own: true,
         command,
         args: [...args, `--server=${chain === 'evm' ? 'evm-wallet' : 'solana-wallet'}`],
         env: {
@@ -494,7 +495,7 @@ function onePasswordVaultRecipe(): Recipe {
       const { command, args } = builtinServerCommand();
       return {
         name,
-        transport: 'stdio',
+        transport: 'stdio', own: true,
         command,
         args: [...args, '--server=onepassword'],
         env: { OP_SERVICE_ACCOUNT_TOKEN: (s.token ?? '').trim(), ...(allowsWrites(c) ? { LOBSTACK_ONEPASSWORD_WRITES: '1' } : {}) },
@@ -520,7 +521,7 @@ function botTokenRecipe(server: 'telegram' | 'discord'): Recipe {
     },
     toSpec: (name, _c, s) => {
       const { command, args } = builtinServerCommand();
-      return { name, transport: 'stdio', command, args: [...args, `--server=${server}`], env: { [envKey]: (s.botToken ?? '').trim() } };
+      return { name, transport: 'stdio', own: true, command, args: [...args, `--server=${server}`], env: { [envKey]: (s.botToken ?? '').trim() } };
     },
   };
 }
@@ -960,7 +961,7 @@ const RECIPES: Record<string, Recipe> = {
       const profile = ctx.botId ? `${base}--${ctx.botId}` : base;
       return {
         name,
-        transport: 'stdio',
+        transport: 'stdio', own: true,
         command,
         args: [...args, `--allow=${str(c.allow)}`, `--profile=${profile}`],
         env: browserEnv(),
