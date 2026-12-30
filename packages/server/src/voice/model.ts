@@ -12,15 +12,17 @@ import { download, VoiceInstallFailed, type FetchOpts } from './download.js';
  * the data folder, because the app's own folder can't be written to.
  *
  * Two sizes of OpenAI's Whisper (Apache-2.0), and both know about a hundred
- * languages. Tried 2026-12-30 with this engine, on people reading out loud
- * (FLEURS), as the share of words that came out wrong:
+ * languages, though not all well. Tried 2026-12-30 with this engine on people
+ * reading out loud (FLEURS), as the share of words that came out wrong. Few
+ * clips, so only big differences mean something:
  *
- *                    English  Spanish  French
- *   tiny.en, before    10.5%      -       -
- *   base                7.7%    19.2%   29.0%
- *   small               7.3%*     -       -      * ten of the same clips; base got 11.5% of those
+ *                            English   Spanish  French   Hindi
+ *   tiny.en, before          10.5%        -       -        -     23 English clips
+ *   base                      7.7%      28.7%   25.2%   useless  five of the others
+ *   small                       -       26.7%   10.8%    56%
  *
- * Small takes three times as long, so only a computer that can keep up gets it.
+ * English on ten clips: tiny.en 17.0%, base 11.5%, small 7.3%. Small takes
+ * three times as long, so only a computer that can keep up gets it.
  *
  * The files are named here instead of asked for by the library, so the size is
  * known before it starts, and what arrives is what was meant.

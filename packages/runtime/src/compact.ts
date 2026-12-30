@@ -45,6 +45,29 @@ export interface TranscriptView<M> {
   /** The message's text, or null when it carries something other than one string (images, parts). */
   text(m: M): string | null;
   withText(m: M, text: string): M;
+  /** The same message with what its tool calls carry cut down (`shortArguments`), or null when there is nothing to cut. */
+  shortCalls?(m: M): M | null;
+}
+
+/**
+ * A call's arguments with each long text in them cut short: a file it wrote is
+ * on the disk by now. Still JSON, and still says what was called with what.
+ * Null when nothing in them is long, or they can't be read.
+ */
+export function shortArguments(args: string): string | null {
+  if (args.length <= LONG_ARGUMENT * 2) return null;
+  let cut = false;
+  const short = (v: unknown): unknown => {
+    if (typeof v === 'string' && v.length > LONG_ARGUMENT) return ((cut = true), v.slice(0, LONG_ARGUMENT / 2) + SHORTENED);
+    if (Array.isArray(v)) return v.map(short);
+    return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, short(x)])) : v;
+  };
+  try {
+    const out = JSON.stringify(short(JSON.parse(args)));
+    return cut ? out : null;
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -82,6 +105,9 @@ export const DEFAULT_WINDOW_TOKENS = 128_000;
 export const WINDOW_SHARE = 0.75;
 /** After a refusal, fit tighter: the estimate was evidently low for this content. */
 export const REFUSED_SHARE = 0.55;
+/** Code and tables have more tokens in them than their length says, so it is made smaller twice more before giving up. */
+export const refitShare = (refusals: number): number => (refusals === 0 ? WINDOW_SHARE : REFUSED_SHARE * 0.7 ** (refusals - 1));
+export const MAX_REFITS = 3;
 
 /**
  * Did the provider refuse because the request was too long for its window?
@@ -135,6 +161,8 @@ export const EARLIER_REMOVED =
 const SHORTENED = ' … [shortened to fit]';
 const LONG_TEXT = 2_000;
 const KEEP_TEXT = 1_200;
+/** A path or a command is shorter than this. A file isn't. */
+const LONG_ARGUMENT = 300;
 
 export interface FitResult<M> {
   messages: M[];
@@ -242,6 +270,34 @@ export function fitTranscript<M>(messages: readonly M[], view: TranscriptView<M>
       if (max >= t.length) continue;
       swap(r.i, capToolResult(t, max));
       out.removedResults += 1;
+    }
+    total = tokens(ms);
+  }
+
+  /*
+   * e. A long job in one turn, where it isn't one result but all of them, and
+   * what the agent wrote itself. Its earlier steps stay, so it knows what it
+   * did and what was refused, and lose what they carried: first what came
+   * back, then what was sent. The last two steps are left as they are.
+   * (2026-12-30: thirty-three steps of writing a program on a model with room
+   * for 32,000 tokens ended in "exceeds the available context size".)
+   */
+  if (total > target) {
+    cur = currentStart();
+    const steps = ms.flatMap((m, i) => (i > cur && view.role(m) === 'assistant' ? [i] : []));
+    const until = steps.at(-2) ?? cur;
+    for (let i = cur + 1; i < until && total > target; i += 1) {
+      const t = view.role(ms[i]!) === 'tool' ? view.text(ms[i]!) : null;
+      if (t === null || t.length <= LONG_ARGUMENT) continue;
+      swap(i, REMOVED_RESULT);
+      out.removedResults += 1;
+    }
+    for (let i = cur + 1; i < until && total > target; i += 1) {
+      const short = view.role(ms[i]!) === 'assistant' ? view.shortCalls?.(ms[i]!) : null;
+      if (!short) continue;
+      total -= tokens([ms[i]]) - tokens([short]);
+      ms[i] = short;
+      out.shortened += 1;
     }
     total = tokens(ms);
   }
