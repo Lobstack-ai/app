@@ -1253,6 +1253,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     })(),
     notifier.kind,
     workspaces.list().length,
+    cloud !== null,
   );
 
   let shuttingDown = false;
@@ -1387,6 +1388,7 @@ function printBanner(
   botCount: number,
   notifierKind: string,
   workspaceCount: number,
+  cloud: boolean,
 ): void {
   const scheme = config.publicUrl?.startsWith('https') ? 'wss' : 'ws';
   const lines = [
@@ -1403,7 +1405,10 @@ function printBanner(
   if (config.uiDir) lines.push(`  client      ${config.uiDir}`);
   if (config.publicUrl) lines.push(`  public      ${config.publicUrl}`);
 
-  if (config.remote) {
+  if (cloud) {
+    /* Not the token: what is printed here is kept in the host's logs. */
+    lines.push(`  token       held by the front door`);
+  } else if (config.remote) {
     lines.push(
       ``,
       `  This daemon is reachable from the network, so every connection needs`,
