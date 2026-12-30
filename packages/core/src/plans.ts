@@ -157,6 +157,13 @@ export interface ModelsView {
 /** Where connecting a plan has got to. The sheet's middle steps follow it. */
 export interface PlanProgress {
   plan: PlanId;
+  /**
+   * Counts up with every step. A step and the answer to `plan.start` come by
+   * different ways and can arrive in either order: the higher one is the news.
+   * In 0.13.0 the answer came second, still saying "checking", and wiped out
+   * OpenRouter's page before it was ever opened.
+   */
+  n: number;
   state: 'installing' | 'waiting' | 'checking' | 'ready' | 'error' | 'cancelled';
   /** The company's page the person logs in on, when Lobstack is given one, and a code to type there. */
   url: string | null;

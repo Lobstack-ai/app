@@ -118,6 +118,7 @@ function demoCatalog(p: Record<string, unknown>): CatalogPage {
   };
 }
 
+let steps = 0;
 export function demoModels(method: string, p: Record<string, unknown>, w: ModelsWorld): unknown {
   if (!seeded) {
     seeded = true;
@@ -167,10 +168,11 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       return { models: found, found: found.length };
     }
     case 'plan.start': {
-      const step = (state: PlanProgress['state']): PlanProgress => ({ plan: id, state, url: null, code: null, progress: null, message: null, account: state === 'ready' ? 'dana@northwind.example' : null, planName: state === 'ready' ? PLAN_NAMES[id] : null });
+      const step = (state: PlanProgress['state']): PlanProgress => ({ plan: id, n: (steps += 1), state, url: null, code: null, progress: null, message: null, account: state === 'ready' ? 'dana@northwind.example' : null, planName: state === 'ready' ? PLAN_NAMES[id] : null });
+      const first = step('waiting');
       setTimeout(() => w.step(step('checking')), 1500);
       setTimeout(() => w.step(step('ready')), 2300);
-      return step('waiting');
+      return first;
     }
     case 'plan.cancel':
       return { ok: true };

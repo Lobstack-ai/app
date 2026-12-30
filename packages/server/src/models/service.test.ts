@@ -279,6 +279,21 @@ describe('connecting a plan', () => {
     await expect(k.service.finish(k.store, { plan: 'claude', agents: [] })).rejects.toThrow(/isn’t connected/);
   });
 
+  it('OpenRouter’s page is never lost to the answer that comes after it', async () => {
+    const k = await kit();
+    /* What the window gets: the answer to `plan.start`, and the news. They cross on the way. */
+    const answer = k.service.connectPlan('openrouter');
+    for (let i = 0; i < 100 && !k.steps.at(-1)?.url; i++) await tick();
+    const news = k.steps.at(-1)!;
+    expect(news).toMatchObject({ state: 'waiting', url: expect.stringMatching(/^https:\/\/openrouter\.ai\/auth\?/) });
+    expect(answer).toMatchObject({ state: 'checking', url: null });
+    expect(news.n).toBeGreaterThan(answer.n);
+    /* A second try's news is later than anything the first one said. */
+    const last = Math.max(...k.steps.map((s) => s.n));
+    expect(k.service.connectPlan('openrouter').n).toBeGreaterThan(last);
+    await k.service.cancel('openrouter');
+  });
+
   it('Gemini asks for a key, and says why', async () => {
     const k = await kit();
     for (const plan of ['googlegemini']) {

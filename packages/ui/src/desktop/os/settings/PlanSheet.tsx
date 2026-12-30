@@ -23,6 +23,28 @@ type Step = 'intro' | 'login' | 'key' | 'allow' | 'agents';
 const NAMES = ['Before You Start', 'Log In', 'Allow', 'Choose Agents'] as const;
 const AT: Record<Step, number> = { intro: 0, login: 1, key: 1, allow: 2, agents: 3 };
 const CAPS = [10, 25, 50, 100] as const;
+/** No page, no word and no download by now: something is wrong, and the person is told. */
+const SLOW_MS = 45_000;
+
+/** The later of two steps. One comes as news and one as the answer to pressing Continue, in either order. */
+export const later = (was: PlanProgress | null, now: PlanProgress): PlanProgress => (was && was.plan === now.plan && was.n > now.n ? was : now);
+
+/** Where the person last chose to log in: in LobstackOS, or in their own browser. */
+const WHERE = 'lobstack.login.where';
+const wantsTheirs = (): boolean => {
+  try {
+    return globalThis.localStorage?.getItem(WHERE) === 'yours';
+  } catch {
+    return false;
+  }
+};
+const keepWhere = (where: 'here' | 'yours'): void => {
+  try {
+    globalThis.localStorage?.setItem(WHERE, where);
+  } catch {
+    /* not kept: asked again next time */
+  }
+};
 
 export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; onConnected: (id: PlanId) => void }): JSX.Element {
   const actions = useActions();
@@ -37,7 +59,10 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const [agents, setAgents] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** Their own browser: they asked for it, or the page couldn't be shown here. */
-  const [outside, setOutside] = useState(false);
+  const [outside, setOutside] = useState(wantsTheirs);
+  /** It has given a page at least once, so "checking" now means the answer, not the start. */
+  const [paged, setPaged] = useState(false);
+  const [slow, setSlow] = useState(false);
   const started = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const bots = state.bots.filter((b) => !b.archived);
@@ -52,7 +77,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   useEffect(() => {
     const off = actions.transport.on('plan.step', (s) => {
       if (s.plan !== id) return;
-      setGot(s);
+      setGot((was) => later(was, s));
       if (s.state === 'ready') setStep((at) => (at === 'login' ? 'allow' : at));
     });
     const esc = (e: KeyboardEvent): void => {
@@ -71,15 +96,16 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const login = async (): Promise<void> => {
     if (w.keyOnly) return setStep('key');
     setGot(null);
-    setOutside(false);
+    setPaged(false);
+    setOutside(wantsTheirs());
     setStep('login');
     started.current = true;
     try {
       const s = await actions.transport.request('plan.start', { plan: id });
-      setGot(s);
+      setGot((was) => later(was, s));
       if (s.state === 'ready') setStep('allow');
     } catch (err) {
-      setGot({ plan: id, state: 'error', url: null, code: null, progress: null, message: err instanceof Error ? err.message : String(err), account: null, planName: null });
+      setGot({ plan: id, n: Number.MAX_SAFE_INTEGER, state: 'error', url: null, code: null, progress: null, message: err instanceof Error ? err.message : String(err), account: null, planName: null });
     }
   };
   const useKey = async (): Promise<void> => {
@@ -110,6 +136,17 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
     opened.current = url;
     void openUrl(url).catch(() => undefined);
   }, [url, here]);
+  useEffect(() => {
+    if (url) setPaged(true);
+  }, [url]);
+  /* Nothing yet, and nothing coming down either. */
+  const idle = step === 'login' && !url && (got === null || got.state === 'checking' || got.state === 'waiting') && !got?.needsKey;
+  useEffect(() => {
+    setSlow(false);
+    if (!idle) return undefined;
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [idle, got?.n]);
   /* Its program isn't here and can't be fetched: a key does the same job. */
   useEffect(() => {
     if (step === 'login' && got?.needsKey && w.keysAt) setStep('key');
@@ -139,12 +176,30 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} onAgain={() => void login()} />;
     foot = (
       <>
         {here ? (
-          <Btn kind="ghost" style={{ marginRight: 'auto' }} onClick={() => setOutside(true)}>
+          <Btn
+            kind="ghost"
+            style={{ marginRight: 'auto' }}
+            onClick={() => {
+              keepWhere('yours');
+              setOutside(true);
+            }}
+          >
             Use My Own Browser
+          </Btn>
+        ) : url && isDesktopShell() ? (
+          <Btn
+            kind="ghost"
+            style={{ marginRight: 'auto' }}
+            onClick={() => {
+              keepWhere('here');
+              setOutside(false);
+            }}
+          >
+            Log In Here Instead
           </Btn>
         ) : null}
         <Btn kind="ghost" onClick={() => setStep('intro')}>
@@ -303,9 +358,9 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   );
 }
 
-function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; onAgain: () => void }): JSX.Element {
+function LogIn({ w, got, credits, paged, slow, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; onAgain: () => void }): JSX.Element {
   const bad = got?.state === 'error' || got?.state === 'cancelled';
-  const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Waiting for ${w.by}`;
+  const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.url ? `Waiting for you on ${w.host}` : paged && got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Getting ${w.by}’s page`;
   return (
     <div className={p('lf-win')}>
       <div className={p('lf-bar')}>
@@ -322,11 +377,11 @@ function LogIn({ w, got, credits, onAgain }: { w: PlanWords; got: PlanProgress |
       <div className={p('lf-page')}>
         <BrandTile k={w.brand} size={48} />
         <b>{w.by}’s log-in page</b>
-        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : `${w.host} opens in your browser. Log in there and come back. Lobstack can’t read or type on that page`}</small>
+        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
           <Code code={got.code} />
         ) : null}
-        {bad ? (
+        {bad || slow ? (
           <Btn kind="white" onClick={onAgain}>
             Try Again
           </Btn>

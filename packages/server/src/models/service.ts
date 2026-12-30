@@ -151,6 +151,8 @@ const said = (err: unknown): string => redact(err instanceof Error ? err.message
 
 export class ModelsService {
   private flow: Flow | null = null;
+  /** Every step of every log in, counted (`PlanProgress.n`). */
+  private steps = 0;
   private readonly offers = new Map<PoolEngine, { at: number; list: ModelDescriptor[] | null; reading: Promise<void> | null; late: boolean }>();
   private readonly factsAt = new Map<PlanId, number>();
   private readonly here = new Map<string, { installed: boolean; mb: number | null }>();
@@ -917,7 +919,12 @@ export class ModelsService {
   }
 
   private step(f: Flow, patch: Partial<PlanProgress>): PlanProgress {
-    f.last = { ...f.last, url: null, code: null, progress: null, message: null, ...patch };
+    const was = f.last;
+    f.last = { ...was, url: null, code: null, progress: null, message: null, ...patch, n: (this.steps += 1) };
+    /* Which site, never the address: it carries one-time secrets. Written down, so "it doesn't work" can be looked into. */
+    if (f.last.state !== was.state || f.last.url !== was.url) {
+      log().info('models', 'connecting a plan', { plan: f.plan, step: f.last.n, state: f.last.state, page: f.last.url && URL.canParse(f.last.url) ? new URL(f.last.url).host : null, needsKey: f.last.needsKey === true });
+    }
     if (this.flow === f) this.o.emit.step(f.last);
     return f.last;
   }
@@ -929,7 +936,7 @@ export class ModelsService {
     const f: Flow = {
       plan,
       abort: new AbortController(),
-      last: { plan, state: 'checking', url: null, code: null, progress: null, message: null, account: null, planName: null },
+      last: { plan, n: (this.steps += 1), state: 'checking', url: null, code: null, progress: null, message: null, account: null, planName: null },
       facts: null,
       offers: null,
       ours: false,
@@ -998,7 +1005,7 @@ export class ModelsService {
     this.flow = null;
     f.abort.abort();
     f.key = null;
-    this.o.emit.step({ ...f.last, state: 'cancelled', url: null, code: null, progress: null, message: null });
+    this.o.emit.step({ ...f.last, n: (this.steps += 1), state: 'cancelled', url: null, code: null, progress: null, message: null });
     if (f.ours && f.last.state === 'ready') await this.o.program(plan)?.logout().catch((err: unknown) => log().info('models', 'a login that wasn’t allowed could not be undone', { plan, err: said(err) }));
   }
 
