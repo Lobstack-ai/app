@@ -1,10 +1,21 @@
-// Private Details: covers what shouldn't be in a log. Put this file beside your program and add:
-//   import "private.astc"
+package "private@1.1.0"
+// Covers what shouldn't be in a log.
 
 // Covers the part of an email address before the @, for logs: a***@a.com
 fn cover_email(address: Text) -> Text {
   let p = address.split("@")
   if p.len() != 2 { "***" } else { "{p[0].take(1)}***@{p[1]}" }
+}
+
+// Covers every email address in a text, and leaves the rest as it is.
+fn cover_emails(text: Text) -> Text {
+  var out = ""
+  for line in text.split("\n") {
+    var words: List[Text] = []
+    for w in line.split(" ") { words.push(if w.contains("@") { cover_email(w) } else { w }) }
+    out += "{words.join(" ")}\n"
+  }
+  out.take(out.len() - 1)
 }
 
 // Covers long runs of digits, like card and account numbers, and leaves the last four.
@@ -31,5 +42,6 @@ fn all_digits(t: Text) -> Bool {
 
 test "covers what shouldn't be in a log" {
   expect cover_email("ana@a.com") == "a***@a.com"
+  expect cover_emails("Hi ana@a.com and\nbo@b.co, bye") == "Hi a***@a.com and\nb***@b.co, bye"
   expect cover_numbers("card 4111-1111-1111-1234 on file") == "card ****1234 on file"
 }

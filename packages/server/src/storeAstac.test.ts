@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { astac } from '@harness/runtime';
 import { ASTAC_PACKAGES } from './astacPackages.js';
-import { filesOf, filled, PackageRefused, packageOf, putBooks } from './storeAstac.js';
+import { filesOf, filled, PackageRefused, packageOf, putBooks, SHELF } from './storeAstac.js';
 
 const AT = fileURLToPath(new URL('../astac/', import.meta.url));
 
@@ -22,7 +22,7 @@ describe('the Astac agents and packages in the Store', () => {
     for (const [id, pack] of Object.entries(ASTAC_PACKAGES)) {
       const texts = pack.program ? [filled(pack)] : filesOf(id, pack).map((f) => f.text.replace(/\{\{\w+\}\}/g, 'x'));
       for (const text of texts) {
-        const { ok, tests } = astac.look('test', text);
+        const { ok, tests } = astac.look('test', text, { files: SHELF });
         expect(ok, id).toBe(true);
         expect(tests?.length, id).toBeGreaterThan(0);
         expect(tests!.filter((t) => !t.ok), id).toEqual([]);
@@ -33,7 +33,8 @@ describe('the Astac agents and packages in the Store', () => {
     for (const id of ['../x', 'constructor', '']) expect(() => packageOf(id)).toThrow(PackageRefused);
   });
   it('adds one file to a project, or a folder of them', () => {
-    expect(filesOf('dates', packageOf('dates')).map((f) => f.file)).toEqual(['dates.astc']);
+    expect(filesOf('dates', packageOf('dates')).map((f) => f.file)).toEqual(['packages/dates@1.1.0.astc']);
+    expect(SHELF.map(([p]) => p)).toEqual(['dates', 'money', 'private', 'tables', 'tidy'].map((n) => `.astac/packages/${n}@1.1.0.astc`));
     expect(filesOf('cookbook', packageOf('cookbook')).every((f) => /^cookbook\/\d\d-[a-z-]+\.astc$/.test(f.file))).toBe(true);
   });
 });

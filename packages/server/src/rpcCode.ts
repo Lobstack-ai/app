@@ -13,7 +13,7 @@ import {
   replaceIn, saveIn, searchIn, stageIn, staleIn, statusIn, stopMergeIn, switchIn, trackIn, uncommitIn,
 } from './codeService.js';
 import { handOver, proposalsIn, sessionsIn, settleIn } from './codeAgent.js';
-import { checkAstac, installAstac, testAstac, tryAstac } from './codeAstac.js';
+import { checkAstac, installAstac, projectPackages, testAstac, tryAstac } from './codeAstac.js';
 import { cloneIn, githubIn, mergePrIn, newProject, openFolder, openPrIn, packagesIn, prIn, projectsIn, publishIn, type HubDeps } from './codeProjects.js';
 import { runIn, sayRun, stepRun, stopRun, stopsRun, varsRun, waysOf, type RunDeps } from './codeRun.js';
 import { installerFor } from './astacTools.js';
@@ -133,10 +133,10 @@ export const codeHandlers: Handlers = {
   'code.proposals': mine(proposalsIn),
   'code.settle': mine(settleIn),
 
-  'code.astacCheck': mine((_deps, p) => checkAstac(p)),
+  'code.astacCheck': mine(checkAstac),
   'code.astacTry': mine(tryAstac),
-  'code.astacTest': mine((_deps, p) => testAstac(p)),
-  'code.astacInstall': (p, deps) => mine((_d, q: typeof p) => installAstac(q, installerFor({ store: deps.store, bus: deps.bus, dir: deps.orchestrator.astacPrograms(), connectors: deps.connectors })))(p, deps),
+  'code.astacTest': mine(testAstac),
+  'code.astacInstall': (p, deps) => mine(async (d, q: typeof p) => installAstac(q, installerFor({ store: deps.store, bus: deps.bus, dir: deps.orchestrator.astacPrograms(), connectors: deps.connectors, packages: await projectPackages(d, q) })))(p, deps),
   'code.ways': mine(waysOf),
   'code.run': runs(runIn),
   'code.stop': runs(stopRun),

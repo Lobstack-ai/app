@@ -1,6 +1,6 @@
 {
   "id": "tables",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Tables",
   "sub": "Astac",
   "line": "Read and write spreadsheet files without breaking them",

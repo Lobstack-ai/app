@@ -52,7 +52,7 @@ import { ToolGate } from '../acpTools.js';
 import { actionName } from './apps.js';
 import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf, type AstacSettings } from './folder.js';
 import { fileTools, Hands } from './hands.js';
-import { install, problemText, type Act, type Entry, type RuleSaid, type StateFile, type Step } from './language.js';
+import { byName, install, problemText, type Act, type Entry, type RuleSaid, type StateFile, type Step } from './language.js';
 import { Program, type ProgramOpts } from './program.js';
 import { keepRun } from './pastRuns.js';
 import { actWords, judge, mustRead } from './rules.js';
@@ -281,7 +281,7 @@ class AstacSession implements RuntimeSession {
           addReceipts(place.dir, name, day, time, at.receipts);
           /* Where it broke off, for whoever improves it. The reason can hold what it was reading, so that stays with the person. */
           if (at.state === 'stopped' && !this.stopped && !simulated) {
-            const line = at.problem.line && !at.problem.file?.startsWith('astac/') ? `line ${at.problem.line}` : '';
+            const line = at.problem.line && !byName(at.problem.file) ? `line ${at.problem.line}` : '';
             addReceipts(place.dir, name, day, time, [{ who: name, action: 'run', detail: line, status: 'Stopped' }]);
           }
           /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
@@ -310,7 +310,7 @@ class AstacSession implements RuntimeSession {
     }
     const now = this.opts.now?.() ?? new Date();
     const [day, time] = dayAndTime(now, place.timeZone());
-    const checked = install({ source, files: [], by: '', why: '', day });
+    const checked = install({ source, files: [], by: '', why: '', day, kept: true });
     if (!checked.ok) throw new Error(`${name}’s program no longer passes this version of Astac.\n${problemText(checked.problems)}`);
     const needs = checked.agent.needs;
     const happened = place.happened?.() ?? null;

@@ -1,6 +1,6 @@
 {
   "id": "tidy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Tidy Text",
   "sub": "Astac",
   "line": "File names, short lines and clear questions",

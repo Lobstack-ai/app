@@ -27,6 +27,7 @@ import { catalogEntry } from './connectors/catalog.js';
 import type { ConnectorManager } from './connectors/manager.js';
 import { readProjectText } from './fileTools.js';
 import { nextRunAt, personTimeZone } from './routines.js';
+import { SHELF } from './storeAstac.js';
 
 export interface AstacToolContext {
   store: Store;
@@ -37,6 +38,8 @@ export interface AstacToolContext {
   /** For matching a program's apps with the real ones. */
   connectors: Pick<ConnectorManager, 'appTools'>;
   now?: () => Date;
+  /** Packages from the person's own project, when they install from there. */
+  packages?: readonly astac.StateFile[];
   /** The project this session works in, when it has one: a program can be checked where it is. */
   project?: string | null;
 }
@@ -124,8 +127,16 @@ type Considered = Extract<astac.Install, { ok: true }> & { bot: Bot | null } & M
 export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
   const day = (): string => astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0];
 
+  /** What agents here can import: what comes with LobstackOS, then the person's own. */
+  const state = (): astac.StateFile[] => {
+    astac.stock(ctx.dir, SHELF);
+    const kept = astac.loadState(ctx.dir);
+    const have = new Set(kept.map(([p]) => p));
+    return [...kept, ...(ctx.packages ?? []).filter(([p]) => !have.has(p))];
+  };
+
   const consider = async (asked: Asked, install = false): Promise<Considered> => {
-    const files = astac.loadState(ctx.dir);
+    const files = state();
     const r = astac.install({ source: asked.program, files, by: ctx.bot.name, why: asked.why, day: day(), install });
     if (!r.ok) throw new Error(astac.problemText(r.problems));
     /* By its program first: the person may have renamed the agent. */
@@ -150,7 +161,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       p = (async () => {
         const runs = astac.pastRuns(ctx.dir, r.agent.name);
         if (!runs.length) return null;
-        const all = await astac.rehearse(asked.program, runs);
+        const all = await astac.rehearse(r.source, runs);
         const held = astacProgram(ctx.bot.runtime) ? astac.split(runs).held.length : 0;
         const h = all.each.slice(0, held);
         const n = (v: string): number => h.filter((e) => e.verdict === v).length;
@@ -176,7 +187,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     if (rules.length) lines.push(`Your rules over what it does: ${rules.map((n) => `“${n}”`).join(', ')}.`);
     for (const [name, address] of Object.entries(s.payees ?? {})) lines.push(`"${name}" is the wallet ${address}.`);
     const past = await onPastRuns(asked, r);
-    return astacCardText(lines, past, asked.program);
+    return astacCardText(lines, past, r.source);
   };
 
   return [
@@ -187,7 +198,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
         'Astac is Lobstack’s own language for small agents that do one job the same way every time: checked before they run, and asking a person before anything permanent. ' +
         'Read this page before writing one. Use it when the person wants a job done on a schedule or to exact rules, not when a conversation will do.',
       parameters: { type: 'object', properties: {} },
-      handler: async () => ({ guide: astac.guide() }),
+      handler: async () => ({ guide: astac.guide('language', state()) }),
     },
     {
       name: 'describe_app',
@@ -222,10 +233,10 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
         try {
           const at = str(obj(args).path).trim();
           const asked = read(ctx.project && at ? { ...obj(args), program: readProjectText(ctx.project, at).text } : args);
-          const { agent, more, new: isNew } = await consider(asked);
+          const { agent, more, new: isNew, source } = await consider(asked);
           /* The agent asking hears how many and in what way, never what was in a run, and never about the newest. */
           const { practice } = isNew ? { practice: [] } : astac.split(astac.pastRuns(ctx.dir, agent.name));
-          const past = practice.length ? astac.forAgent(await astac.rehearse(asked.program, practice)).text : null;
+          const past = practice.length ? astac.forAgent(await astac.rehearse(source, practice)).text : null;
           return { ok: true, name: agent.name, can: agent.can, asks_first: agent.asksFirst, runs: agent.runs, needs: agent.needs, tests: agent.tests, ...(isNew ? {} : { new_powers: more }), ...(past ? { on_past_runs: past } : {}) };
         } catch (err) {
           return { ok: false, problems: err instanceof Error ? err.message : String(err) };
@@ -284,11 +295,12 @@ export function installerFor(ctx: Omit<AstacToolContext, 'bot'>): {
   card: (text: string) => Promise<string>;
   install: (text: string, card: string) => Promise<Bot | null>;
 } {
+  astac.stock(ctx.dir, SHELF);
   const tool = buildAstacTools({ ...ctx, bot: { name: 'You', connectorIds: [] as Id[] } as Bot }).find((t) => t.name === astac.INSTALL_TOOL)!;
   const args = (program: string): unknown => ({ program, why: '' });
   return {
     look: (text) => {
-      const r = astac.install({ source: text, files: astac.loadState(ctx.dir), by: 'You', why: '', day: astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0] });
+      const r = astac.install({ source: text, files: [...(ctx.packages ?? []), ...astac.loadState(ctx.dir)], by: 'You', why: '', day: astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0] });
       if (!r.ok) throw new ProtocolError(ErrorCodes.CONFLICT, astac.problemText(r.problems));
       return { agent: { ...r.agent, builds: (r.agent as { builds?: string[] }).builds ?? [] }, more: r.more, fresh: r.new };
     },
