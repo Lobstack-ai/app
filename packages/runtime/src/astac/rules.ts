@@ -12,7 +12,7 @@
  * starts: a run can wait for days, and a rule set meanwhile holds it too.
  */
 
-import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentPowers, Act } from './language.js';
 import { problemText, readRules, type JudgedAct, type RuleSaid, type RuleWords } from './language.js';
@@ -92,6 +92,31 @@ function alsoMail(act: Act): Act | null {
   return { do: 'mail.send', args: [who.join(', '), of(/subject|title/i), of(WORDS)] };
 }
 
+/** What a program does, by its own name for it, in words. */
+const WANTS: Record<string, string> = {
+  'files.list': 'Look in the folder',
+  'files.read': 'Read',
+  'files.exists': 'See whether there is a file called',
+  'files.save': 'Save a new file,',
+  'files.write': 'Replace',
+  'files.delete': 'Delete',
+  'mail.inbox': 'Read your email',
+  'mail.send': 'Email',
+  'pay.send': 'Pay',
+  'web.read': 'Open',
+  'web.send': 'Send something to',
+  'code.run': 'Run',
+  'code.push': 'Push code:',
+  'model.answer': 'Ask the model:',
+  'notify.tell': 'Tell you:',
+};
+/** One thing an agent does, short enough for a line: "Email ana@oak.com". */
+export function actWords(act: Act): string {
+  const first = String(act.args[0] ?? '');
+  const more = act.do === 'pay.send' ? ` ${String(act.args[1] ?? '')}` : '';
+  return `${WANTS[act.do] ?? act.do.replace(/[._]/g, ' ')} ${first}${more}`.replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
 export interface Who {
   who: string;
   day: string;
@@ -113,13 +138,17 @@ export function judge(dir: string, act: Act, by: Who): RuleSaid {
   return { say: 'refuse', rule: 'This workspace’s rules', broken: true, why: 'This workspace’s rules can’t be read, so it wasn’t done.' };
 }
 
+/** Whether a rule is about something this agent can touch. */
+export function touches(r: Pick<RuleWords, 'cap' | 'app'>, agent: Pick<AgentPowers, 'uses' | 'apps'>): boolean {
+  if (r.app) return agent.apps.some((a) => a.name.toLowerCase() === r.cap.toLowerCase());
+  const mails = (): boolean => agent.apps.some((a) => a.actions.some((x) => alsoMail({ do: `${a.name}.${x.name}`, args: [], with: {} })));
+  return agent.uses.includes(r.cap) || (r.cap === 'mail' && mails());
+}
+
 /** The rules that are about something this agent can touch, by name. */
 export function rulesOver(dir: string, agent: Pick<AgentPowers, 'uses' | 'apps'>): string[] {
   const source = rulesText(dir);
-  if (source === null) return [];
-  const apps = new Set(agent.apps.map((a) => a.name.toLowerCase()));
-  const mails = agent.apps.some((a) => a.actions.some((x) => alsoMail({ do: `${a.name}.${x.name}`, args: [], with: {} })));
-  return checkRules(source).filter((r) => (r.app ? apps.has(r.cap.toLowerCase()) : agent.uses.includes(r.cap) || (r.cap === 'mail' && mails))).map((r) => r.name);
+  return source === null ? [] : checkRules(source).filter((r) => touches(r, agent)).map((r) => r.name);
 }
 
 /** What rules would have done on runs that are kept. */
@@ -127,8 +156,35 @@ export interface RuleTried {
   rule: string;
   refused: number;
   asked: number;
-  /** A few of them, newest first: "Chaser, 2026-12-28 19:10: mail.send ana@oak.com". */
-  such: string[];
+  /** A few of them, newest first. */
+  such: Array<{ who: string; what: string; day: string; time: string }>;
+}
+
+/** Rules by name: how many times each has stopped something, in a month like "2026-12". From the agents' own receipts. */
+export function stoppedIn(dir: string, month: string): Record<string, number> {
+  const at = join(dir, '.astac/agents');
+  const out: Record<string, number> = {};
+  let names: string[] = [];
+  try {
+    names = readdirSync(at);
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    let text = '';
+    try {
+      text = readFileSync(join(at, n, 'receipts.txt'), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of text.split('\n')) {
+      const f = line.split('\t');
+      if (!f[0]?.startsWith(month) || f.at(-1) !== 'Blocked') continue;
+      const rule = /\(rule: (.*)\)$/.exec(f.at(-2) ?? '')?.[1];
+      if (rule) out[rule] = (out[rule] ?? 0) + 1;
+    }
+  }
+  return out;
 }
 
 const MOST_RUNS = 50;
@@ -151,7 +207,7 @@ export function tryRules(dir: string, source: string): { runs: number; tried: Ru
       for (const a of mail ? [act, mail] : [act]) acts.push({ ...a, who, day: r.day, time: r.time });
     }
   }
-  const out = new Map(rules.map((x) => [x.name, { rule: x.name, refused: 0, asked: 0, such: [] as string[] }]));
+  const out = new Map(rules.map((x) => [x.name, { rule: x.name, refused: 0, asked: 0, such: [] as RuleTried['such'] }]));
   for (let i = 0; i < acts.length; i += 500) {
     const some = acts.slice(i, i + 500);
     const r = readRules(source, some);
@@ -163,7 +219,7 @@ export function tryRules(dir: string, source: string): { runs: number; tried: Ru
       if (!t) return;
       if (s.say === 'refuse') t.refused += 1;
       else t.asked += 1;
-      if (t.such.length < 5) t.such.push(`${a.who}, ${a.day} ${a.time}: ${a.do} ${String(a.args[0] ?? '').replace(/\s+/g, ' ').slice(0, 80)}`.trim());
+      if (t.such.length < 5) t.such.push({ who: a.who, what: actWords(a), day: a.day, time: a.time });
     });
   }
   return { runs, tried: [...out.values()] };

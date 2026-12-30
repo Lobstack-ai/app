@@ -55,7 +55,7 @@ import { fileTools, Hands } from './hands.js';
 import { install, problemText, type Act, type Entry, type RuleSaid, type StateFile, type Step } from './language.js';
 import { Program, type ProgramOpts } from './program.js';
 import { keepRun } from './pastRuns.js';
-import { judge, mustRead } from './rules.js';
+import { actWords, judge, mustRead } from './rules.js';
 import { RunFile, type RunStart } from './runFile.js';
 
 /** The tool an install goes through (server astacTools.ts). */
@@ -403,7 +403,7 @@ class AstacSession implements RuntimeSession {
     const d = await this.ask({
       requestId: `apr_${randomBytes(8).toString('hex')}`,
       kind: 'setup',
-      intention: `${WANTS[act.do] ?? act.do} ${String(act.args[0] ?? '').replace(/\s+/g, ' ').slice(0, 200)}`.trim(),
+      intention: actWords(act),
       target: act.do,
       detail: [`Your rule “${rule}” asks you first.`, ...(act.with ? [JSON.stringify(act.with, null, 2)] : act.args.map(String))].join('\n\n').replace(/^([\s\S]{20000})[\s\S]+$/, (all, some: string) => `${some}\n\n… and ${(all.length - 20_000).toLocaleString('en-US')} more letters that aren’t shown here.`),
       readOnly: false,
@@ -508,19 +508,6 @@ function realName(act: Act, apps: AstacSettings['apps']): Act {
   const pin = apps?.[app]?.[action];
   return pin ? { ...act, do: `${app.toLowerCase()}.${actionName(app, pin.tool)}` } : act;
 }
-
-/** What a program wants, at the head of a question a rule put there. */
-const WANTS: Record<string, string> = {
-  'files.list': 'Look in the folder',
-  'files.read': 'Read',
-  'files.exists': 'See whether there is a file called',
-  'files.save': 'Save a new file,',
-  'mail.inbox': 'Read your email',
-  'web.read': 'Open',
-  'code.run': 'Run',
-  'model.answer': 'Ask the model:',
-  'notify.tell': 'Tell you:',
-};
 
 const MOST_STOPPED = 5;
 function stoppedText(rule: string, asks: readonly string[]): string {

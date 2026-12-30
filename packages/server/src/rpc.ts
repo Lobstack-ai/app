@@ -178,6 +178,7 @@ import { filesHandlers } from './rpcFiles.js';
 import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
+import { astacRulesHandlers } from './rpcAstacRules.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { setupHandlers } from './rpcSetup.js';
 import { mailHandlers } from './rpcMail.js';
@@ -795,6 +796,7 @@ export const handlers: HandlerMap = {
   ...moneyHandlers,
   /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
   ...reportHandlers,
+  ...astacRulesHandlers,
   ...setupHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,

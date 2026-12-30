@@ -64,6 +64,32 @@ export interface PastRunsView {
   runs: PastRunView[];
 }
 
+/** One rule that holds a workspace's Astac agents, as Settings shows it. */
+export interface AstacRule {
+  name: string;
+  /** "send email" */
+  about: string;
+  /** Each thing it says, in plain words worked out from its code. Null when they can't say it exactly, and then the code does. */
+  lines: Array<{ refuse: boolean; words: string | null; code: string }>;
+  code: string;
+  /** The agents here it is about today, by name. */
+  over: string[];
+  /** Times it stopped something this month. */
+  stopped: number;
+}
+export interface AstacRulesView {
+  rules: AstacRule[];
+  /** Why they can't be read. Nothing runs while they can't. */
+  problem: string | null;
+  /** Every agent they hold, by name. */
+  holds: string[];
+}
+/** A rule nobody has turned on yet, or why there isn't one. */
+export type AstacRuleDraft =
+  | { ok: true; rule: AstacRule; runs: number; refused: number; asked: number; such: Array<{ who: string; what: string; day: string; time: string }> }
+  /** `ask`: something it needs to know first. `code`: what was tried, for somebody who would rather fix it. */
+  | { ok: false; ask: string | null; problem: string | null; code: string | null };
+
 /** The tool an install goes through, and how its card's target starts. */
 export const ASTAC_INSTALL = 'install_astac_program';
 

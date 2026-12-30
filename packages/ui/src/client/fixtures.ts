@@ -4597,6 +4597,11 @@ export class FixtureTransport implements Transport {
         case 'money.unapprove':
         case 'store.services':
         case 'astac.check':
+        case 'astacRules.get':
+        case 'astacRules.write':
+        case 'astacRules.look':
+        case 'astacRules.set':
+        case 'astacRules.remove':
         case 'local.detect':
         case 'local.pull':
         case 'local.pullStop':

@@ -10,7 +10,7 @@ import { quoted } from './hands.js';
 import { install, type Entry } from './language.js';
 import { keepRun, listPast } from './pastRuns.js';
 import { Program } from './program.js';
-import { checkRules, judge, keepRules, rulesOver, rulesText, tryRules } from './rules.js';
+import { checkRules, judge, keepRules, rulesOver, rulesText, stoppedIn, tryRules } from './rules.js';
 import { NOT_KNOWN, RunFile } from './runFile.js';
 
 /**
@@ -548,6 +548,7 @@ describe('a workspace’s rules', () => {
     const receipts = readFileSync(join(dir, '.astac/agents/Reply/receipts.txt'), 'utf8');
     expect(receipts).toContain('(rule: No email outside after 10)\tBlocked');
     expect(receipts).not.toContain('Declined');
+    expect([stoppedIn(dir, '2026-12'), stoppedIn(dir, '2026-11')]).toEqual([{ 'No email outside after 10': 2 }, {}]);
     expect((await run(name, { connector: true, now: () => early })).text).toBe('Sent 2');
   });
 
@@ -616,9 +617,9 @@ describe('a workspace’s rules', () => {
     const start = { v: 1 as const, name: 'Reply', prompt: 'Run', source: REPLY, day: '2026-12-26', time: '11:00', give: {}, files: [], origin: null, at: '2026-12-26T17:00:00.000Z' };
     const mail = (to: string): Entry => ({ do: 'mail.send', args: [to, 'Hi', 'x'], ok: true, value: null });
     keepRun(dir, start, [{ ask: 'a', yes: true }, mail('ana@oak.com'), mail('me@lobstack.ai'), { ask: 'b', yes: false, rule: 'R' }, { ask: 'c', yes: false }], 'thr_1', 30, 'done');
-    expect(tryRules(dir, HOURS)).toEqual({ runs: 1, tried: [{ rule: 'No email outside after 10', refused: 1, asked: 0, such: ['Reply, 2026-12-26 11:00: mail.send ana@oak.com'] }] });
+    expect(tryRules(dir, HOURS)).toEqual({ runs: 1, tried: [{ rule: 'No email outside after 10', refused: 1, asked: 0, such: [{ who: 'Reply', what: 'Email ana@oak.com', day: '2026-12-26', time: '11:00' }] }] });
     expect(listPast(dir, 'Reply')[0]!.declined).toBe(1);
-    expect(checkRules(HOURS)).toEqual([{ name: 'No email outside after 10', about: 'send email', cap: 'mail', app: false, action: 'send', refuse: ['not all_at(to, "lobstack.ai") and clock.time() >= "10:00"'], ask: [] }]);
+    expect(checkRules(HOURS)).toMatchObject([{ name: 'No email outside after 10', about: 'send email', cap: 'mail', app: false, action: 'send', refuse: ['not all_at(to, "lobstack.ai") and clock.time() >= "10:00"'], ask: [] }]);
   });
 });
 

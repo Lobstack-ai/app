@@ -4,6 +4,6 @@ export { answer, describe, fingerprint, match, type AppTool, type DeclaredApp } 
 export { mailIds, readEmail } from './hands.js';
 export { clearPast, countPast, keepRun, listPast, pastRuns, prunePast, sizePast, TRIED, type PastRun } from './pastRuns.js';
 export { forAgent, forPerson, rehearse, split, type Rehearsed } from './rehearse.js';
-export { checkRules, keepRules, rulesOver, rulesText, tryRules, type RuleTried } from './rules.js';
+export { checkRules, keepRules, rulesOver, rulesText, stoppedIn, touches, tryRules, type RuleTried } from './rules.js';
 export { RunFile, type RunStart } from './runFile.js';
 export { guide, install, look, problemText, type AgentPowers, type Install, type Looked, type RuleWords } from './language.js';
