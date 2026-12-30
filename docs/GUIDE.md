@@ -322,7 +322,7 @@ install and no key to paste.
 
 **What it costs.** LobstackOS is free to download and free to use with your own AI plan
 or provider key, neither of which goes through Lobstack. Models through Lobstack come
-with Team, $79 a month flat for up to 10 people with $20 of usage included; past that,
+with Team, $125 a month flat for up to 10 people with $20 of usage included; past that,
 and for credit you buy, models are at provider price + 50%. See
 [lobstack.ai/pricing](https://www.lobstack.ai/pricing). If your account was given credit
 earlier, it keeps it, and Settings shows what is left.
