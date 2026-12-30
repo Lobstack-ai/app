@@ -15,8 +15,8 @@ export type DevicePlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'android' |
 
 /** What this app says about the computer it runs on, at sign-in and on every call. */
 export interface DeviceInfo {
-  kind: 'desktop';
-  platform: 'macos' | 'windows' | 'linux';
+  kind: 'desktop' | 'cloud';
+  platform: 'macos' | 'windows' | 'linux' | 'cloud';
   /** A name the person recognises: "Dan’s MacBook Pro". At most 80 characters. */
   name: string;
   appVersion: string;
