@@ -1,4 +1,5 @@
 import type { LiveBrowserHub } from './liveBrowser.js';
+import { KEPT_APPROVED, KEPT_DENIED, KEPT_WAITING, canOutliveRestart, carriedYes, carryOnPrompt, isCarriedCall, type CarriedYes } from './keptApproval.js';
 import { buildRequestHelpTool } from './browserHelp.js';
 import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
@@ -430,6 +431,10 @@ interface ActiveRun {
   waysLeft: Way[];
   /** The way in force said it can't serve this turn; `execute` takes the next one. */
   wayStop: { stop: WayStop; message: string } | null;
+  /** A yes given to a request that outlived a restart, for that one call. See keptApproval.ts. */
+  carried: CarriedYes | null;
+  /** The app is stopping while this run waits for a person: its request is kept for the next start. */
+  parked: boolean;
 }
 
 /**
@@ -448,6 +453,8 @@ export interface StartRunInput {
   threadId: Id;
   botId: Id;
   prompt: string;
+  /** A person's yes to a request the app restarted under, spent on that one call (keptApproval.ts). */
+  carried?: CarriedYes | null;
   /** What the model is told. Defaults to `prompt`. */
   promptForModel?: string;
   routineId?: Id | null;
@@ -991,6 +998,8 @@ export class Orchestrator {
       way: null,
       waysLeft: [],
       wayStop: null,
+      carried: input.carried ?? null,
+      parked: false,
     };
     this.runs.set(run.id, active);
     /* The clock for time-to-first-token and the run's total starts here, where the person's wait does (core perf.ts). */
@@ -1112,6 +1121,16 @@ export class Orchestrator {
       this.letters.delete(approvalId);
     }
 
+    /*
+     * A request that outlived a restart (keptApproval.ts). A yes starts a new
+     * run, so whether one can start is asked BEFORE the yes is written down:
+     * refused here, the card is still there to answer again.
+     */
+    const kept = this.keptRunFor(approval);
+    if (kept && decision !== 'deny') {
+      this.checkCanStart(this.store.threads.require(approval.threadId), this.store.bots.require(approval.botId));
+    }
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1161,6 +1180,11 @@ export class Orchestrator {
       const run = this.store.runs.finish(approval.runId, 'done', null);
       this.bus.emit('run.updated', { run });
       this.emitPresence();
+      return;
+    }
+
+    if (kept) {
+      await this.answerKept(approval, kept, decision !== 'deny', reason, edits?.args ?? null);
       return;
     }
 
@@ -1298,9 +1322,63 @@ export class Orchestrator {
     if (typeof kept.toolCallId === 'string') this.store.toolCalls.setArgs(kept.toolCallId, now);
   }
 
+  /** The run this request belongs to, when nothing is running it any more and it was kept for an answer. */
+  private keptRunFor(approval: Approval): Run | null {
+    const run = this.store.runs.get(approval.runId);
+    if (!run || this.runs.has(run.id) || this.letters.has(approval.id)) return null;
+    return this.keepable(run) ? run : null;
+  }
+
+  /** Whether a run's one waiting request can be answered after a restart (keptApproval.ts). */
+  private keepable(run: Run): boolean {
+    /* An Astac agent picks its own run up where it stood, card and all (`carryOn`). Two of them would do the work twice. */
+    const bot = this.store.bots.get(run.botId);
+    if (!bot || astacProgram(botRuntime(bot))) return false;
+    return canOutliveRestart({
+      run,
+      pending: this.store.approvals.listByRun(run.id).filter((a) => a.state === 'pending'),
+      partOfTeamAnswer: Boolean(this.store.messages.get(run.messageId)?.partOf),
+      isJob: Boolean(this.store.jobs.forThread(run.threadId)),
+      fromOutsideApp: Object.values(this.store.outsideAccess.get(run.botId)?.threads ?? {}).some((ids) => ids.includes(run.threadId)),
+    });
+  }
+
+  /** The person answered a kept request: a yes carries the work on in a new run, a no ends it. */
+  private async answerKept(approval: Approval, run: Run, yes: boolean, reason: string, edits: Record<string, string> | null): Promise<void> {
+    const ended = this.store.runs.finish(run.id, yes ? 'done' : 'cancelled', null);
+    const body = this.store.messages.get(run.messageId)?.bodyMd.trim() ?? '';
+    if (!body || body === KEPT_WAITING) {
+      this.bus.emit('message.updated', { message: this.store.messages.setBody(run.messageId, yes ? KEPT_APPROVED : KEPT_DENIED) });
+    }
+    this.bus.emit('run.updated', { run: ended });
+    this.emitPresence();
+    if (!yes) return;
+    const steps = this.store.steps.listByRun(run.id).map((s) => s.summary);
+    await this.startRun({
+      threadId: run.threadId,
+      botId: run.botId,
+      prompt: run.prompt,
+      promptForModel: carryOnPrompt({ approval, prompt: run.prompt, steps, note: reason }),
+      startedBy: run.startedBy ?? null,
+      client: run.client ?? null,
+      ...(run.effort ? { effort: run.effort } : {}),
+      carried: carriedYes(approval, edits),
+    });
+  }
+
   async interrupt(runId: Id): Promise<void> {
     const active = this.runs.get(runId);
     if (!active) {
+      /* Kept across a restart: nothing is running, so stopping it is taking its request down. */
+      const waiting = this.store.runs.get(runId);
+      if (waiting?.status === 'awaiting_approval' && this.keepable(waiting)) {
+        for (const a of this.store.approvals.listByRun(runId)) {
+          if (a.state === 'pending') this.bus.emit('approval.resolved', { approval: this.store.approvals.decide(a.id, 'expired', 'policy') });
+        }
+        this.bus.emit('run.updated', { run: this.store.runs.finish(runId, 'cancelled', null) });
+        this.emitPresence();
+        return;
+      }
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That run is not active.');
     }
     // Its teammates' parts of a team answer (agent channels, step 2) go with
@@ -1478,6 +1556,7 @@ export class Orchestrator {
     // Rows left active by a run this process never had (one that outlived a
     // restart while waiting on a card) are failed too.
     for (const run of this.store.runs.active()) {
+      if (this.keepable(run)) continue;
       this.store.runs.finish(run.id, 'failed', reason);
     }
   }
@@ -1498,6 +1577,8 @@ export class Orchestrator {
   /** Stop one run because its workspace is closing: as Stop does, but recorded as a failure with the reason. */
   private async stopForShutdown(active: ActiveRun, reason: string): Promise<void> {
     active.cancelled = true;
+    /* Decided before the engine is told to stop, which is what would take the request down. */
+    active.parked = !active.engine && this.keepable(this.store.runs.require(active.runId));
     const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
     await live?.session.interrupt().catch(() => undefined);
     this.finishRun(active, 'failed', reason);
@@ -1675,9 +1756,19 @@ export class Orchestrator {
     }
   }
 
-  /** Recover from a restart: mark orphaned runs failed, expire dangling approvals. */
+  /**
+   * Recover from a restart: mark orphaned runs failed, expire dangling
+   * approvals. A run that was only waiting for a person's yes is neither: its
+   * request stays up, and the answer carries the work on (keptApproval.ts).
+   */
   reconcileOnBoot(): void {
-    const orphans = this.store.runs.active();
+    const kept = new Set<Id>();
+    const orphans = this.store.runs.active().filter((run) => {
+      if (this.runs.has(run.id) || !this.keepable(run)) return true;
+      kept.add(run.id);
+      this.sayKept(run.messageId);
+      return false;
+    });
     for (const run of orphans) {
       this.store.runs.finish(
         run.id,
@@ -1693,8 +1784,9 @@ export class Orchestrator {
       }
     }
     for (const approval of this.store.approvals.listPending()) {
-      this.store.approvals.decide(approval.id, 'expired', 'policy');
+      if (!kept.has(approval.runId)) this.store.approvals.decide(approval.id, 'expired', 'policy');
     }
+    if (kept.size > 0) log().info('orchestrator', 'kept requests that were waiting for an answer', { count: kept.size });
     if (orphans.length > 0) {
       log().info('orchestrator', 'recovered interrupted runs from last boot', { count: orphans.length });
     }
@@ -3648,6 +3740,27 @@ export class Orchestrator {
     if (!live) return;
     const threadId = active.threadId;
 
+    /*
+     * An engine that was killed while it waited offers the same request again,
+     * under the same id, once its session is resumed. That id already has its
+     * row, so it is settled from the row: a second one cannot be written, and
+     * trying used to leave the turn waiting for ever. If it is the request the
+     * person has just said yes to, the yes is for this. Anything else belongs
+     * to a run that is over, and the agent asks afresh if it still needs it.
+     */
+    const seen = this.store.approvals.findByRequestId(ask.requestId);
+    if (seen && seen.runId !== active.runId) {
+      const yes = active.carried?.approvalId === seen.id && isCarriedCall(active.carried, ask) ? active.carried : null;
+      /* A yes never outranks a refusal: the settings may have changed since the card went up. */
+      if (yes && this.policyFor(bot.id, active, ask, live.sessionRules).action !== 'auto_deny') {
+        active.carried = null;
+        live.session.decide(ask.requestId, { decision: 'approve_once', by: 'person', ...(yes.edits ? { edits: yes.edits } : {}) });
+      } else {
+        live.session.decide(ask.requestId, { decision: 'deny', feedback: 'That request ended when the app restarted, and was not done. Ask again if it is still needed.' });
+      }
+      return;
+    }
+
     // Session rules only. The persisted `rememberRule` on an approval row is
     // an audit record of what was granted and when -- it is deliberately not
     // read back as standing authority, because the button says "for this
@@ -3779,6 +3892,19 @@ export class Orchestrator {
       return;
     }
 
+    /*
+     * The one call a person already said yes to, before the app restarted
+     * (keptApproval.ts). Only where the answer would have been "ask", only the
+     * identical call, and only once: anything else asks again below.
+     */
+    if (active.carried && isCarriedCall(active.carried, ask)) {
+      const { approvalId, edits } = active.carried;
+      active.carried = null;
+      record('granted', `Approved by a person before the app restarted (${approvalId}).`);
+      live.session.decide(ask.requestId, { decision: 'approve_once', by: 'person', ...(edits ? { edits } : {}) });
+      return;
+    }
+
     // Ask a human.
     //
     // The arguments matter more than anything else on the card: "send a message
@@ -3815,6 +3941,13 @@ export class Orchestrator {
      * in the command's environment, so its first use is on screen (credentials.ts).
      */
     const keys = ask.kind === 'shell' ? this.keysOnCard(bot.id, active, ask.target) : [];
+
+    /* The same call already on a card kept from before a restart: this card takes its place, so one yes is one call. */
+    for (const old of this.store.approvals.listPending()) {
+      if (old.threadId === threadId && old.botId === bot.id && this.keptRunFor(old) && isCarriedCall(carriedYes(old, null), ask)) {
+        void this.interrupt(old.runId).catch(() => undefined);
+      }
+    }
 
     const approval = this.store.approvals.create({
       runId: active.runId,
@@ -4460,6 +4593,12 @@ export class Orchestrator {
     return { files: await this.opts.checkpoints.redo(runId) };
   }
 
+  /** An empty reply over a kept request says what it is waiting for. */
+  private sayKept(messageId: Id): void {
+    const message = this.store.messages.get(messageId);
+    if (message && !message.bodyMd.trim()) this.bus.emit('message.updated', { message: this.store.messages.setBody(messageId, KEPT_WAITING) });
+  }
+
   private finishRun(
     active: ActiveRun,
     status: 'done' | 'failed' | 'cancelled',
@@ -4482,7 +4621,7 @@ export class Orchestrator {
     for (const [requestId, ask] of this.pendingAsks) {
       if (ask.runId !== active.runId) continue;
       const approval = this.store.approvals.get(ask.approvalId);
-      if (approval && approval.state === 'pending') {
+      if (approval && approval.state === 'pending' && !active.parked) {
         const expired = this.store.approvals.decide(ask.approvalId, 'expired', 'policy');
         this.bus.emit('approval.resolved', { approval: expired });
       }
@@ -4503,6 +4642,14 @@ export class Orchestrator {
       });
     }
     active.openToolSteps.clear();
+
+    /* The app is stopping and this run waits for a person: its row and its request stay as they are (keptApproval.ts). */
+    if (active.parked) {
+      this.runtime.finishRun?.(active.runId, 'cancelled');
+      this.sayKept(active.messageId);
+      active.settle();
+      return;
+    }
 
     const run = this.store.runs.finish(active.runId, status, error);
     /* The "after" snapshot for Undo (checkpoints.ts). Never awaited; a plan asked for meanwhile waits for it. */

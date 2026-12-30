@@ -27,6 +27,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import type { ToolOutcome } from './outcome.js';
 import { detectChallenge, humanCheckSkipped } from './challenge.js';
+import { isRefusal, refusalSentence } from './refusal.js';
 import {
   PROVIDER_LABEL,
   SearchState,
@@ -539,6 +540,10 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
   const hint = statusHint(page.status);
   const head = `URL: ${page.url}\nStatus: ${page.status}${hint ? `\n${hint}` : ''}`;
   if (isHtml) {
+    /* Nothing to render it with: a refusal still isn't the page's words. */
+    if (isRefusal({ status: page.status, html: raw })) {
+      return { text: `URL: ${page.url}\nStatus: ${page.status}\n\n${refusalSentence(safeHost(page.url), page.status)}`, isError: true };
+    }
     const { title, text } = htmlToText(raw, page.url);
     const body = capText(text, cap);
     return {
@@ -561,6 +566,14 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
       ...(page.status >= 400 ? { isError: true } : {}),
     };
   }
+  if (type === 'application/xml' || type === 'text/xml' || type.endsWith('+xml')) {
+    const feed = feedToText(raw, page.url);
+    const body = capText(feed ?? raw.trim(), cap);
+    return {
+      text: `${head}\nType: ${feed ? 'feed' : type}\n\n${body.text}${body.truncated ? `\n\n[Truncated at ${cap} characters.]` : ''}${cut}`,
+      ...(page.status >= 400 ? { isError: true } : {}),
+    };
+  }
   if (type.startsWith('text/')) {
     const body = capText(raw.trim(), cap);
     return {
@@ -572,6 +585,92 @@ export async function webFetch(rawUrl: string, opts: FetchReadOptions = {}): Pro
     text: `${page.url} is ${type || 'an unknown type'}, which web_fetch does not read. Open it with browser_navigate instead.`,
     isError: true,
   };
+}
+
+/**
+ * An RSS or Atom feed as a list a person could read, or null for other XML.
+ * A feed is how many sites hand their headlines to a program, including ones
+ * that turn a browser on a cloud computer away.
+ */
+export function feedToText(xml: string, feedUrl: string): string | null {
+  if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 4_000))) return null;
+  const one = (block: string, tag: string): string => {
+    const [first] = elements(block, tag, 1);
+    /* Written as text, so marked-up text arrives escaped: decoded, then its tags are dropped. */
+    return first ? collapse(htmlToText(decodeEntities(withoutCdata(first.body).slice(0, 20_000)), feedUrl).text.replace(/\s+/g, ' ')) : '';
+  };
+  const rss = elements(xml, 'item', FEED_ITEMS);
+  const items = rss.length ? rss : elements(xml, 'entry', FEED_ITEMS);
+  const lines = items.map(({ body: item }, n) => {
+    const links = openTags(item, 'link', 10);
+    const href = links.find((l) => /rel=["']alternate/i.test(l)) ?? links.find((l) => /href=/i.test(l)) ?? '';
+    const raw = one(item, 'link') || decodeEntities(/href=["']([^"']*)/i.exec(href)?.[1] ?? '');
+    let link = '';
+    try {
+      const u = new URL(raw, feedUrl);
+      if (raw && /^https?:$/.test(u.protocol)) link = u.toString();
+    } catch {
+      /* no address that can be opened */
+    }
+    const when = one(item, 'pubDate') || one(item, 'published') || one(item, 'updated') || one(item, 'dc:date');
+    const says = one(item, 'description') || one(item, 'summary');
+    return [`${n + 1}. ${one(item, 'title') || '(no title)'}${when ? ` (${when})` : ''}`, link, says && capText(says, 400).text].filter(Boolean).join('\n   ');
+  });
+  const title = one(items[0] ? xml.slice(0, items[0].at) : xml.slice(0, 20_000), 'title');
+  return `Feed: ${title || '(no title)'}\n\n${lines.join('\n\n') || '(nothing in it)'}`;
+}
+
+/** Entries read from one feed. More than fit in an answer. */
+const FEED_ITEMS = 200;
+
+/*
+ * Found by position, not by a pattern over the whole feed: a feed is a
+ * stranger's text, and `<x>…</x>` as a pattern takes the square of the time on
+ * one that opens many and closes none. Each of these reads the text once.
+ */
+
+/** Where `<tag` starts as a whole name, from `from`; -1 when there is none. `lower` is lower-cased. */
+function tagAt(lower: string, tag: string, from: number): number {
+  for (let at = lower.indexOf(`<${tag}`, from); at >= 0; at = lower.indexOf(`<${tag}`, at + 1)) {
+    if (/[\s/>]/.test(lower[at + tag.length + 1] ?? '')) return at;
+  }
+  return -1;
+}
+
+/** The elements called `tag`, in order. One that is never closed ends the search. */
+function elements(xml: string, tag: string, max: number): Array<{ at: number; body: string }> {
+  const lower = xml.toLowerCase();
+  const name = tag.toLowerCase();
+  const out: Array<{ at: number; body: string }> = [];
+  for (let at = tagAt(lower, name, 0); at >= 0 && out.length < max; ) {
+    const open = lower.indexOf('>', at);
+    if (open < 0) break;
+    if (lower[open - 1] === '/') {
+      at = tagAt(lower, name, open);
+      continue;
+    }
+    const close = lower.indexOf(`</${name}`, open);
+    if (close < 0) break;
+    out.push({ at, body: xml.slice(open + 1, close) });
+    at = tagAt(lower, name, close);
+  }
+  return out;
+}
+
+/** The insides of the opening tags called `tag`. */
+function openTags(xml: string, tag: string, max: number): string[] {
+  const lower = xml.toLowerCase();
+  const out: string[] = [];
+  for (let at = tagAt(lower, tag, 0); at >= 0 && out.length < max; at = tagAt(lower, tag, at + 1)) {
+    const end = lower.indexOf('>', at);
+    if (end < 0) break;
+    out.push(xml.slice(at + tag.length + 1, end));
+  }
+  return out;
+}
+
+function withoutCdata(text: string): string {
+  return text.split('<![CDATA[').join('').split(']]>').join('');
 }
 
 /**
