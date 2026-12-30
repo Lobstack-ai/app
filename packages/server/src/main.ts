@@ -43,8 +43,7 @@ import { createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
-import { readModelFile } from './voice/model.js';
-import { readRuntimeFile } from './voice/runtime.js';
+import { Listener } from './voice/hear.js';
 import { SpeechParts } from './voice/parts.js';
 import { Speaker } from './voice/speak.js';
 import { followLocalServer, moveIntoCloud, signOutLobstack, type RpcDeps } from './rpc.js';
@@ -1011,6 +1010,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   };
   const speechParts = new SpeechParts((view) => tellWindows(() => workspaces.active().bus.emit('speech.changed', view)));
   const speaker = new Speaker();
+  const listener = new Listener();
   const backups = new Backups({
     file: join(config.dataDir, 'me', 'backup.json'),
     vault,
@@ -1078,7 +1078,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get alarms() {
       return workspaces.active().alarms;
     },
-    speech: { parts: speechParts, speaker },
+    speech: { parts: speechParts, speaker, listener },
     get scheduler() {
       return workspaces.active().scheduler;
     },
@@ -1188,16 +1188,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // Resolved per request against the ACTIVE workspace, like every other
     // getter on `deps`: this server outlives a workspace switch.
     readAttachment: (sha256) => readAttachment(workspaces.active().dir, sha256),
-    /*
-     * NOT per workspace. The speech model is a property of this machine, like
-     * the browser engine beside it — it is tens of megabytes, it says nothing
-     * about any conversation, and re-fetching it for each workspace would be
-     * forty megabytes to learn the same English.
-     */
-    // The model and the runtime share one route and one directory, and each
-    // keeps its own allow-list beside its own file list — so neither can be
-    // widened by a change to the other.
-    readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
     speak: (id, frame, end) => speaker.redeem(id, frame, end),
     mcpCallback: async (params) => {
       const page = pageAnswer(params) ?? (await mcpSignIn.callback(params));
@@ -1342,6 +1332,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     closeBrowserSignIns();
     await humanChecks.stop().catch(() => undefined);
     speaker.close();
+    listener.close();
     await workspaces.shutdown();
     userMemory?.close();
     await renderer.close();

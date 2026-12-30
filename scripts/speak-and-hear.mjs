@@ -10,12 +10,16 @@
  *
  *   node scripts/speak-and-hear.mjs --app=/Applications/Lobstack.app --out=pictures
  *   node scripts/speak-and-hear.mjs --daemon=<a packed daemon> [--browser=chromium] [--browser-at=<its program>]
+ *
+ * In Chromium the page comes from the installed app's own address, under the
+ * app's own rules. From the service's address the microphone always worked;
+ * from the app's it never had.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -54,7 +58,8 @@ const LISTEN_IN = `(() => {
     }
     return start.call(this, at, ...rest);
   };
-  navigator.mediaDevices.getUserMedia = async () => {
+  /* On what every one of them is made from: Safari's kind may hand out a fresh one, without this. */
+  MediaDevices.prototype.getUserMedia = async () => {
     const ctx = new AudioContext();
     await ctx.resume();
     const all = heard.parts.reduce((n, p) => n + p.length, 0);
@@ -110,15 +115,20 @@ export async function speakAndHear({ page, say, shot = async () => undefined }) 
   await until('it to listen', 420_000, async () => {
     const why = await page(`/[^.\\n]*(cannot reach a microphone|No microphone was found|Microphone access|recording stopped|Listening couldn’t|didn’t finish)[^\\n]*/.exec(document.body.innerText)?.[0] ?? ''`);
     if (why) throw new Error(`It can’t listen: ${why.trim()}`);
-    return page(`Boolean(window.__speak && document.querySelector('[class*=vchat] [aria-label="Stop listening"]'))`);
+    return page(`Boolean(document.querySelector('[class*=vchat] [aria-label="Stop listening"]'))`);
   });
   say(`it was listening after ${Math.round((Date.now() - began) / 1000)} seconds, the first time`);
+  await until('the microphone to be opened', 20_000, () => page('Boolean(window.__speak)'));
   await page('(window.__speak(), true)');
   await until('the words to be played to it', 60_000, () => page('Boolean(window.__said)'));
   await wait(500);
   began = Date.now();
   await pressed(page, 'Stop listening', '[class*=vchat]');
-  const wrote = await until('it to write down what it heard', 180_000, async () => (await box()).trim());
+  const wrote = await until('it to write down what it heard', 180_000, async () => {
+    const why = await page(`/[^.\\n]*(couldn’t be written down|isn’t set up|isn’t ready to listen|Nothing was said|could not be turned)[^\\n]*/.exec(document.body.innerText)?.[0] ?? ''`);
+    if (why) throw new Error(`It heard nothing: ${why.trim()}`);
+    return (await box()).trim();
+  });
   await shot('listening');
   if (!SAID.test(wrote)) throw new Error(`It wrote down something else: ${wrote.slice(0, 300)}`);
   say(`it wrote down, after ${Math.round((Date.now() - began) / 1000)} seconds: ${wrote}`);
@@ -141,7 +151,7 @@ async function alone() {
   const playwright = createRequire(join(ROOT, 'packages/browser/package.json'))('playwright-core');
   const home = mkdtempSync(join(tmpdir(), 'speak-'));
   const node = [join(daemon, 'runtime/bin/node'), join(daemon, 'runtime/node.exe')].find((f) => existsSync(f)) ?? process.execPath;
-  const child = spawn(node, [join(daemon, 'daemon.mjs'), '--port=8873', `--data-dir=${home}`, `--ui-dir=${join(ROOT, 'packages/ui/dist')}`], { env: { ...process.env, HOME: home, HARNESS_DATA_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(node, [join(daemon, 'daemon.mjs'), '--port=8787', `--data-dir=${home}`, `--ui-dir=${join(ROOT, 'packages/ui/dist')}`], { env: { ...process.env, HOME: home, HARNESS_DATA_DIR: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   child.stdout.on('data', (d) => (said += d));
   child.stderr.on('data', (d) => (said += d));
@@ -150,10 +160,25 @@ async function alone() {
   const hide = (t) => String(t).replace(/token=[^\s&"']+/g, 'token=…');
   try {
     const url = await until('the service to start', 90_000, () => /http:\/\/\S*token=\S+/.exec(said)?.[0]);
-    browser = await playwright[arg('browser') ?? 'webkit'].launch(arg('browser-at') ? { executablePath: arg('browser-at') } : {});
+    browser = await playwright[arg('browser') ?? 'webkit'].launch({
+      ...(arg('browser-at') ? { executablePath: arg('browser-at') } : {}),
+      /* The page is handed over by this script, which Chromium takes for the open web asking after this computer. */
+      ...(arg('browser') === 'chromium' ? { args: ['--disable-features=LocalNetworkAccessChecks'] } : {}),
+    });
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     tab.on('pageerror', (e) => console.log(`  the page said: ${hide(e.message).slice(0, 300)}`));
-    await tab.goto(url);
+    if (arg('browser') === 'chromium') {
+      const ui = join(ROOT, 'packages/ui/dist');
+      const { csp } = JSON.parse(readFileSync(join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8')).app.security;
+      const kinds = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+      await tab.route('http://tauri.localhost/**', (route) => {
+        const { pathname } = new URL(route.request().url());
+        const file = join(ui, pathname === '/' ? 'index.html' : pathname);
+        if (!existsSync(file)) return route.fulfill({ status: 404 });
+        return route.fulfill({ path: file, contentType: kinds[extname(file)], headers: { 'content-security-policy': csp } });
+      });
+      await tab.goto(`http://tauri.localhost/${new URL(url).search}`);
+    } else await tab.goto(url);
     await until('the desktop to draw', 60_000, () => tab.evaluate(`Boolean(document.querySelector('.lobos')) && document.body.innerText.trim().length > 40`));
     await wait(3_000);
     const out = arg('out');

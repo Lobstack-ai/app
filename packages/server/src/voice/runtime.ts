@@ -28,8 +28,7 @@ import { findInTar } from './tar.js';
  * including for the people who never hold the microphone button.
  *
  * So it is fetched from the registry the first time somebody speaks, into the
- * same directory as the model, and served from the daemon's own origin — which
- * the webview can reach under `connect-src 'self'` without widening the CSP.
+ * same directory as the model, and run from there (hear.ts).
  *
  * WHY `transformers.min.js`, AND WHY ALL THREE COME FROM ONE PACKAGE
  *
@@ -66,7 +65,7 @@ export interface RuntimeFile {
  * it is doing slightly more work, because these bytes are EXECUTED. A file of
  * the right length is not proof of anything, but a proxy's sign-in page or a
  * truncated transfer is caught before anything is written under a name the
- * webview will later import.
+ * service will later import.
  */
 export const RUNTIME_FILES: readonly RuntimeFile[] = [
   {
@@ -108,10 +107,6 @@ export function runtimeState(dir = voiceDir()): 'installed' | 'missing' | 'parti
   }
   if (found === RUNTIME_FILES.length) return 'installed';
   return found === 0 ? 'missing' : 'partial';
-}
-
-export function isRuntimeFile(path: string): boolean {
-  return RUNTIME_FILES.some((f) => f.path === path);
 }
 
 /** Registry metadata, narrowed to the one field this needs. */
@@ -253,22 +248,6 @@ async function json(
   } catch {
     throw new VoiceInstallFailed(`The registry did not return package data for ${key}.`);
   }
-}
-
-/**
- * Read a runtime file back, for the route that serves it.
- *
- * The allow-list is applied here, beside the list it checks against, for the
- * same reason the model's is: a future second caller cannot reach the
- * filesystem through this without passing it. These paths are flat, so no
- * separator should ever appear in one — but that is a property of the list
- * rather than of the caller, and the list is what is consulted.
- */
-export function readRuntimeFile(path: string, dir = voiceDir()): Buffer | null {
-  if (!isRuntimeFile(path)) return null;
-  const full = join(dir, path);
-  if (!existsSync(full) || !statSync(full).isFile()) return null;
-  return readFileSync(full);
 }
 
 /** Remove a half-finished install, so a retry starts from a known state. */

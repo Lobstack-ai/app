@@ -165,10 +165,10 @@ export interface SayJob {
 export type ToSpeaker = { say: number; dir: string; job: SayJob } | { stop: number };
 export type FromSpeaker = { id: number; pcm: ArrayBuffer } | { id: number; end: true; problem?: string };
 
-function workerPath(): string {
+export function voiceWorker(name: 'speakWorker' | 'hearWorker'): string {
   const at = dirname(fileURLToPath(import.meta.url));
   /* Packaged, it sits beside the daemon; from source it is the .ts beside this file. */
-  for (const name of ['speakWorker.js', 'speakWorker.ts', 'voice/speakWorker.js']) if (existsSync(join(at, name))) return join(at, name);
+  for (const file of [`${name}.js`, `${name}.ts`, `voice/${name}.js`]) if (existsSync(join(at, file))) return join(at, file);
   throw new ProtocolError(ErrorCodes.INTERNAL, 'The voice is missing from this build.');
 }
 
@@ -230,7 +230,7 @@ export class Speaker {
 
   #mouth(): Worker {
     if (this.#worker) return this.#worker;
-    const worker = new Worker(workerPath());
+    const worker = new Worker(voiceWorker('speakWorker'));
     worker.unref();
     worker.on('message', (m: FromSpeaker) => {
       const on = this.#on.get(m.id);
