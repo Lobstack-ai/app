@@ -354,7 +354,9 @@ async function tryRegister(authServerUrl, metadata, prm, serverUrl, scopeOverrid
     if (!note) {
       const body = res.status === 200 ? (await res.text()).slice(0, 20000) : '';
       const title = /<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1]?.trim() ?? '';
-      const refused = /not (allowed|approved|authori[sz]ed)|invalid[_ ]client|unauthori[sz]ed[_ ]client|error/i.exec(body.replace(/<script[\s\S]*?<\/script>/gi, ''))?.[0];
+      /* What the page says, without what its scripts say. Only read here, never shown as a page. */
+      const words = body.split(/<script\b/i).map((part, i) => (i === 0 ? part : part.slice(Math.max(0, part.search(/<\/script/i))))).join(' ');
+      const refused = /not (allowed|approved|authori[sz]ed)|invalid[_ ]client|unauthori[sz]ed[_ ]client|error/i.exec(words)?.[0];
       note = `${res.status} at ${at.host}${at.pathname}`.slice(0, 90) + (title ? ` "${title.slice(0, 50)}"` : '') + (refused ? ` [page mentions: ${refused}]` : '');
       try {
         await res.body?.cancel();

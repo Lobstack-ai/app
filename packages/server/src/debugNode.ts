@@ -144,7 +144,7 @@ export class NodeDebug implements Debuggee {
   /** Joins a program started with `--inspect-brk` on this port, which waits at its first line until told to go. */
   static async join(port: number, root: string, stops: readonly CodeStop[], tell: (s: Told) => void, alive: () => boolean): Promise<NodeDebug> {
     let url: string | undefined;
-    for (let i = 0; i < 200 && !url; i += 1) {
+    for (let i = 0; i < 600 && !url; i += 1) {
       if (!alive()) throw new Error('It ended before it could be debugged. What it said is in Output.');
       url = await fetch(`http://127.0.0.1:${port}/json/list`)
         .then((r) => r.json() as Promise<Array<{ webSocketDebuggerUrl?: string }>>)
@@ -152,7 +152,7 @@ export class NodeDebug implements Debuggee {
         .catch(() => undefined);
       if (!url) await new Promise((r) => setTimeout(r, 50));
     }
-    if (!url) throw new Error('Node didn’t open its debugger in ten seconds.');
+    if (!url) throw new Error('Node didn’t open its debugger in thirty seconds.');
     const ws = new WebSocket(url, { perMessageDeflate: false });
     await new Promise<void>((done, fail) => {
       ws.once('open', () => done());
