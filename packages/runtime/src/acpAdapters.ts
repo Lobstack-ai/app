@@ -58,6 +58,8 @@ export interface PinnedAdapter {
    * glibc system and the other way round (safety review, round 3, S5).
    */
   sizeMb: number;
+  /** It runs without the libraries it only names as peers: npm leaves them out. Prove a whole job after moving the version (receipt-check.mjs). */
+  noPeers?: true;
 }
 
 export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
@@ -69,7 +71,9 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     manifest: claudeManifest,
     lock: claudeLock,
     // It carries Claude Code itself (the Claude Agent SDK), so nothing else has to be installed.
-    sizeMb: 440,
+    sizeMb: 390,
+    /* 1,700 files and not 8,800: on Windows, where each is checked as it is written, that was over a minute of a first log in (2026-12-29). */
+    noPeers: true,
   },
   codex: {
     id: 'codex',
@@ -217,7 +221,7 @@ export function ensureAdapter(
     // The install folder's own .npmrc would be project config: there is none, and there must not be.
     writeFileSync(join(root, '.npmrc'), '');
     await new Promise<void>((resolve, reject) => {
-      const start = inRoom(npm.command, [...npm.args, behind ? 'install' : 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`]);
+      const start = inRoom(npm.command, [...npm.args, behind ? 'install' : 'ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(adapter.noPeers ? ['--omit=peer'] : []), `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`]);
       execFile(
         start.file,
         start.args,
