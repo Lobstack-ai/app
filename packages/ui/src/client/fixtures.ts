@@ -21,7 +21,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
-import { engineModel, playsFor, type Alarm, type TeamPlay } from '@harness/core';
+import { engineModel, playsFor, type Alarm, type SpeechView, type TeamPlay } from '@harness/core';
 import { fixtureOutsideAccess, fixtureOutsideConsents, fixtureOutsideKeys, fixtureRuntimeSetup, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
@@ -403,6 +403,11 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('agents') === 'ou
  * update_brief steps) -- and what the team is waiting on.
  */
 const asked = (what: string): boolean => typeof location !== 'undefined' && new URLSearchParams(location.search).has(what);
+/** Lobstack's voice. `?voice` has it here already; there is no sound in the demo, so the computer's own voice does the talking. */
+const fixtureSpeech: SpeechView = {
+  voice: { state: asked('voice') ? 'ready' : 'missing', size: 74_897_818, received: 0, problem: null },
+  ears: { state: 'ready', size: 66_328_149, received: 0, problem: null },
+};
 /** One an agent set, and with `?ring` one that is going off. */
 const fixtureAlarms: Alarm[] = [
   { id: 'alm_call', label: 'Call Harbor Cloud about the invoice', at: iso(-55 * MIN), repeat: 'once', timezone: 'America/Chicago', botId: 'bot_ledger', threadId: 'th_ops_relay', then: null, state: 'set', seen: false, createdAt: iso(20 * MIN) },
@@ -4211,6 +4216,26 @@ export class FixtureTransport implements Transport {
           this.#emit('alarm.changed', { alarms: [...fixtureAlarms] });
           return { ...a };
         }
+        case 'speech.get':
+          return structuredClone(fixtureSpeech);
+        case 'speech.install': {
+          const part = fixtureSpeech[p['part'] as 'voice' | 'ears'];
+          if (part.state === 'ready') return structuredClone(fixtureSpeech);
+          part.state = 'getting';
+          return new Promise((done) => {
+            const step = (i: number): void => {
+              part.received = Math.round((part.size * i) / 10);
+              if (i === 10) part.state = 'ready';
+              this.#emit('speech.changed', structuredClone(fixtureSpeech));
+              if (i === 10) done(structuredClone(fixtureSpeech));
+              else this.#later(400, () => step(i + 1));
+            };
+            step(0);
+          });
+        }
+        case 'speech.remove':
+          fixtureSpeech.voice = { ...fixtureSpeech.voice, state: 'missing', received: 0 };
+          return structuredClone(fixtureSpeech);
         case 'relay.make':
           return laidFixture.make(String(p['text']), bots);
         case 'relay.start':

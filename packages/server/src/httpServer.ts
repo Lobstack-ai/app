@@ -68,6 +68,11 @@ export interface HttpServerOptions {
    */
   readVoiceFile?: (path: string) => Buffer | null;
   /**
+   * Reads out what a one-time ticket was made for, for `GET /speech/<id>`.
+   * Null when there is no such ticket. Answers the way to stop it.
+   */
+  speak?: (id: string, frame: (pcm: Buffer) => void, end: (problem?: string) => void) => (() => void) | null;
+  /**
    * Handle an inbound event delivery, for `POST /events/<triggerId>`. M3.1.
    *
    * A function rather than the ingress object itself, for the same reason
@@ -519,7 +524,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
      * A model file is named by a relative path — `onnx/encoder_model_…` — so
      * there is no character class that both admits a slash and excludes
      * `../../harness.db`, and a prefix check has to stay correct as the code
-     * around it moves. Ten string equalities do not.
+     * around it moves. A list of string equalities does not.
      */
     if (url.pathname.startsWith('/voice/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -554,6 +559,53 @@ export function createHttpServer(opts: HttpServerOptions): Server {
         return;
       }
       res.end(data);
+      return;
+    }
+
+    /*
+     * Lobstack's voice, as it is made: raw 16-bit sound, a frame at a time.
+     *
+     * The address is a ticket from `speech.say`: random, good once and for
+     * half a minute, so a page in some other browser tab can't make this
+     * computer talk. Closing the connection hushes it.
+     */
+    const spoken = /^\/speech\/([0-9a-f]{32})$/.exec(url.pathname);
+    if (spoken) {
+      if (req.method !== 'GET') {
+        json(res, 405, { error: 'Method not allowed.' });
+        return;
+      }
+      const origin = req.headers.origin;
+      const begin = (): void => {
+        if (res.headersSent) return;
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+          ...(typeof origin === 'string' && SHELL_ORIGINS.has(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}),
+        });
+      };
+      const hush = opts.speak?.(
+        spoken[1]!,
+        (pcm) => {
+          begin();
+          res.write(pcm);
+        },
+        (problem) => {
+          /* Broken off, not finished: the window falls back to the computer's own voice. */
+          if (problem && !res.headersSent) json(res, 500, { error: 'The voice stopped.' });
+          else if (problem) res.destroy();
+          else {
+            begin();
+            res.end();
+          }
+        },
+      );
+      if (!hush) {
+        json(res, 404, { error: 'Nothing to say there.' });
+        return;
+      }
+      res.on('close', hush);
       return;
     }
 

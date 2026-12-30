@@ -8,6 +8,7 @@ import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
 import { playSound } from '../sounds.js';
 import { tell } from '../tell.js';
+import { sayIt, voicePrefs } from '../../lib/speech.js';
 
 /** Rings for a minute, then waits in silence until somebody answers it. */
 const EVERY_MS = 2400;
@@ -41,6 +42,7 @@ export function RingingHost(): JSX.Element | null {
   useEffect(() => {
     if (!key) return undefined;
     playSound('wait');
+    if (voicePrefs.get().alarms) setTimeout(() => sayIt(ringing.map((r) => r.alarm.label).join('. ')), 900);
     if (quiet) return undefined;
     let n = 1;
     const t = setInterval(() => {

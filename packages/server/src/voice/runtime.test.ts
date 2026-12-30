@@ -128,7 +128,7 @@ function fakeRegistry(over: { corrupt?: boolean; short?: boolean; missing?: bool
 describe('installing the runtime', () => {
   it('extracts every file and reports itself installed', async () => {
     const dir = workspace();
-    await installVoiceRuntime({ dir, fetchUrl: fakeRegistry() });
+    await installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry() });
     expect(runtimeState(dir)).toBe('installed');
     for (const f of RUNTIME_FILES) {
       expect(statSync(join(dir, f.path)).size, f.path).toBe(f.bytes);
@@ -145,19 +145,20 @@ describe('installing the runtime', () => {
     const tarballs: string[] = [];
     await installVoiceRuntime({
       dir,
+      sums: false,
       fetchUrl: async (url) => {
         if (url.endsWith('.tgz')) tarballs.push(url);
         return fakeRegistry()(url);
       },
     });
     expect(tarballs.length).toBe(new Set(tarballs).size);
-    expect(tarballs.length).toBe(2);
+    expect(tarballs.length).toBe(1);
   });
 
   it('refuses a file of the wrong length and installs nothing', async () => {
     const dir = workspace();
     await expect(
-      installVoiceRuntime({ dir, fetchUrl: fakeRegistry({ short: true }) }),
+      installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry({ short: true }) }),
     ).rejects.toThrow(VoiceInstallFailed);
     expect(runtimeState(dir)).toBe('missing');
   });
@@ -166,26 +167,33 @@ describe('installing the runtime', () => {
    * The captive portal again, and here it is gunzip that throws. "incorrect
    * header check" is true and useless, so the sentence names the likely cause.
    */
+  it('refuses a file of the right length that is not the one it asked for', async () => {
+    const dir = workspace();
+    await expect(installVoiceRuntime({ dir, fetchUrl: fakeRegistry() })).rejects.toThrow(/not the file/);
+    expect(runtimeState(dir)).toBe('missing');
+  });
+
   it('explains a tarball that is not a tarball', async () => {
     const dir = workspace();
     await expect(
-      installVoiceRuntime({ dir, fetchUrl: fakeRegistry({ corrupt: true }) }),
+      installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry({ corrupt: true }) }),
     ).rejects.toThrow(/proxy|sign-in/);
   });
 
   it('says so when the package no longer contains what was asked for', async () => {
     const dir = workspace();
     await expect(
-      installVoiceRuntime({ dir, fetchUrl: fakeRegistry({ missing: true }) }),
+      installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry({ missing: true }) }),
     ).rejects.toThrow(/no longer contains/);
   });
 
   it('keeps what it already has', async () => {
     const dir = workspace();
-    await installVoiceRuntime({ dir, fetchUrl: fakeRegistry() });
+    await installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry() });
     let calls = 0;
     await installVoiceRuntime({
       dir,
+      sums: false,
       fetchUrl: async (url) => {
         calls += 1;
         return fakeRegistry()(url);
@@ -197,7 +205,7 @@ describe('installing the runtime', () => {
   it('reports progress ending at the total it promised', async () => {
     const dir = workspace();
     const seen: number[] = [];
-    await installVoiceRuntime({ dir, fetchUrl: fakeRegistry(), onProgress: (d) => seen.push(d) });
+    await installVoiceRuntime({ dir, sums: false, fetchUrl: fakeRegistry(), onProgress: (d) => seen.push(d) });
     expect(seen.at(-1)).toBe(runtimeBytes());
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
   });
@@ -206,14 +214,14 @@ describe('installing the runtime', () => {
 describe('serving the runtime back', () => {
   it('reads a file on the list', () => {
     const dir = workspace();
-    writeFileSync(join(dir, 'transformers.web.js'), 'x');
-    expect(readRuntimeFile('transformers.web.js', dir)?.toString()).toBe('x');
+    writeFileSync(join(dir, 'transformers.js'), 'x');
+    expect(readRuntimeFile('transformers.js', dir)?.toString()).toBe('x');
   });
 
   it('refuses anything not on the list, even when it exists', () => {
     const dir = workspace();
     writeFileSync(join(dir, 'harness.db'), 'the workspace database');
-    for (const bad of ['harness.db', '../harness.db', '', 'transformers.web.js.map']) {
+    for (const bad of ['harness.db', '../harness.db', '', 'transformers.js.map']) {
       expect(readRuntimeFile(bad, dir), bad).toBeNull();
     }
   });
@@ -237,7 +245,7 @@ describe('against the real registry', () => {
   it(
     'finds each pinned file at the size it was pinned to',
     async () => {
-      const reachable = await fetch('https://registry.npmjs.org/onnxruntime-web/1.30.0', {
+      const reachable = await fetch('https://registry.npmjs.org/@huggingface/transformers/3.8.1', {
         signal: AbortSignal.timeout(8000),
       }).then(
         (r) => r.ok,
@@ -257,6 +265,9 @@ describe('against the real registry', () => {
       // only by coincidence, but it would never start with these four bytes.
       const wasm = readFileSync(join(dir, 'ort-wasm-simd-threaded.jsep.wasm'));
       expect(wasm.subarray(0, 4).toString('hex')).toBe('0061736d');
+
+      // And a window can load the library as it is: one that imports a package by name can't be.
+      expect(readFileSync(join(dir, 'transformers.js'), 'utf8')).not.toMatch(/from ?"(?:onnxruntime|@huggingface)[^"]*"/);
     },
     120_000,
   );

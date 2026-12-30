@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { SpeechPace, SpeechPart, SpeechView } from './speech.js';
 import type { EditedWords } from './approvalEdit.js';
 import type { Alarm, AlarmRepeat } from './alarms.js';
 import type { TeamPlay } from './teams.js';
@@ -227,7 +228,8 @@ import type {
  * `cloud.create`).
  *
  * 27: a team's jobs (`channel.update` plays, `relay.start` channelId, play and
- * capUsd), and alarms an agent or the person sets (`alarm.*`, `agent.told`).
+ * capUsd), and alarms an agent or the person sets (`alarm.*`, `agent.told`),
+ * and the voice that reads things out (`speech.*`).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
@@ -1411,6 +1413,13 @@ export interface MethodParams {
 
   /* This computer's own controls, and the lock screen. Owner only (server/src/rpcComputer.ts). */
   /** Alarms, reminders and follow-ups: what is set, and what rang with nobody looking. */
+  /** The voice and the listening on this computer (core speech.ts). */
+  'speech.get': Record<string, never>;
+  /** Downloads one of them. Answers when it is here or has stopped; `speech.changed` says how far along it is. */
+  'speech.install': { part: SpeechPart };
+  'speech.remove': Record<string, never>;
+  /** A one-time address, `/speech/<id>`, that streams these words as 16-bit mono sound. */
+  'speech.say': { text: string; voice?: string; pace?: SpeechPace };
   'alarm.list': Record<string, never>;
   'alarm.set': { label: string; at: string; repeat?: AlarmRepeat };
   /** Turn one off, for good. */
@@ -2593,6 +2602,10 @@ export interface MethodResults {
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
+  'speech.get': SpeechView;
+  'speech.install': SpeechView;
+  'speech.remove': SpeechView;
+  'speech.say': { id: string; rate: number };
   'alarm.list': { alarms: Alarm[] };
   'alarm.set': Alarm;
   'alarm.stop': { ok: true };
@@ -3434,6 +3447,7 @@ export interface EventPayloads {
   'alarm.rang': { alarm: Alarm; late: boolean };
   /** What is set changed. */
   'alarm.changed': { alarms: Alarm[] };
+  'speech.changed': SpeechView;
   /** An agent wants the person to see one line now, wherever they are. */
   'agent.told': { botId: Id; threadId: Id; text: string };
 

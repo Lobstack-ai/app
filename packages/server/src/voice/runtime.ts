@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -30,14 +31,18 @@ import { findInTar } from './tar.js';
  * same directory as the model, and served from the daemon's own origin — which
  * the webview can reach under `connect-src 'self'` without widening the CSP.
  *
- * WHY THE JSEP BUILD, AND WHY THE PAIR MUST MATCH
+ * WHY `transformers.min.js`, AND WHY ALL THREE COME FROM ONE PACKAGE
  *
- * transformers.js ships the loader `ort-wasm-simd-threaded.jsep.mjs`, and that
- * loader instantiates `ort-wasm-simd-threaded.jsep.wasm` specifically. Taking
- * the smaller 13.6 MiB non-jsep binary to save 13 MiB gives a loader and a
- * module that disagree about their own imports, which surfaces as a
- * LinkError deep inside instantiation rather than as anything about versions.
- * The two travel together or not at all.
+ * `transformers.web.min.js` is the build for a bundler: it imports
+ * `onnxruntime-common` by name, which a window can't resolve, so it loads as
+ * far as its first line and stops. That was the build here until it was tried
+ * in a real window. `transformers.min.js` carries its runtime inside it.
+ *
+ * That runtime loads `ort-wasm-simd-threaded.jsep.mjs`, which instantiates
+ * `ort-wasm-simd-threaded.jsep.wasm`, and all three have to be from the same
+ * build or it is a LinkError deep inside instantiation. 3.8.1 ships the three
+ * together in one 10 MB package, so they can't come apart. 4.x asks for a
+ * second, 33 MB one.
  */
 
 export interface RuntimeFile {
@@ -49,6 +54,8 @@ export interface RuntimeFile {
   /** Path inside the package tarball. npm prefixes everything with `package/`. */
   inTar: string;
   bytes: number;
+  /** These bytes are run, so the right length is not enough. */
+  sha256: string;
 }
 
 /**
@@ -63,25 +70,28 @@ export interface RuntimeFile {
  */
 export const RUNTIME_FILES: readonly RuntimeFile[] = [
   {
-    path: 'transformers.web.js',
+    path: 'transformers.js',
     pkg: '@huggingface/transformers',
-    version: '4.3.0',
-    inTar: 'package/dist/transformers.web.min.js',
-    bytes: 450_131,
+    version: '3.8.1',
+    inTar: 'package/dist/transformers.min.js',
+    bytes: 888_173,
+    sha256: 'aa5002b70e789798da263f5f99c62bd3e8fcd0c119258a493c40c180648365fa',
   },
   {
     path: 'ort-wasm-simd-threaded.jsep.mjs',
     pkg: '@huggingface/transformers',
-    version: '4.3.0',
+    version: '3.8.1',
     inTar: 'package/dist/ort-wasm-simd-threaded.jsep.mjs',
-    bytes: 46_851,
+    bytes: 44_484,
+    sha256: '08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9',
   },
   {
     path: 'ort-wasm-simd-threaded.jsep.wasm',
-    pkg: 'onnxruntime-web',
-    version: '1.30.0',
+    pkg: '@huggingface/transformers',
+    version: '3.8.1',
     inTar: 'package/dist/ort-wasm-simd-threaded.jsep.wasm',
-    bytes: 28_312_028,
+    bytes: 21_596_019,
+    sha256: 'c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39',
   },
 ];
 
@@ -127,6 +137,8 @@ export async function installVoiceRuntime(
     dir?: string;
     fetchUrl?: (url: string) => Promise<Response>;
     registry?: string;
+    /** Off only in tests, whose files are the right length and nothing else. */
+    sums?: boolean;
     onProgress?: (done: number, total: number) => void;
   } = {},
 ): Promise<void> {
@@ -141,6 +153,7 @@ async function run(opts: {
   dir?: string;
   fetchUrl?: (url: string) => Promise<Response>;
   registry?: string;
+  sums?: boolean;
   onProgress?: (done: number, total: number) => void;
 }): Promise<void> {
   const dir = opts.dir ?? voiceDir();
@@ -209,6 +222,9 @@ async function run(opts: {
           `${f.inTar} in ${key} is ${data.byteLength} bytes and should be ${f.bytes}. ` +
             `Nothing was installed.`,
         );
+      }
+      if (opts.sums !== false && createHash('sha256').update(data).digest('hex') !== f.sha256) {
+        throw new VoiceInstallFailed(`${f.inTar} in ${key} is not the file Lobstack asked for. Nothing was installed.`);
       }
       const target = join(dir, f.path);
       const temp = `${target}.${process.pid}.part`;

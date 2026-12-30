@@ -12,6 +12,7 @@ import { useElapsed } from './RunCard.js';
 import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
+import { prepareEars } from '../lib/speech.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
 import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
 import { leashWords } from '../lib/policy.js';
@@ -125,7 +126,7 @@ export function Composer({
    * it -- a fresh one every render is a counter that always reads zero.
    */
   const dictation = useMemo(
-    () => createDictation({ record: startRecording, toText: transcribe }, setSpeech),
+    () => createDictation({ record: startRecording, toText: transcribe, prepare: prepareEars }, setSpeech),
     [],
   );
 

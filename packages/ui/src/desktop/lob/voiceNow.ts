@@ -3,6 +3,7 @@ import type { Actions } from '../../state/app.js';
 import { createDictation, type DictationState } from '../../lib/dictation.js';
 import { startRecording } from '../../lib/record.js';
 import { transcribe } from '../../lib/transcribe.js';
+import { canSpeak, hush, prepareEars, sayIt } from '../../lib/speech.js';
 import { speakable } from '../../mobile/Voice.js';
 
 /**
@@ -69,15 +70,14 @@ let off: Array<() => void> = [];
 let ears: { close: () => void } | null = null;
 let last: { id: string; text: string } | null = null;
 let turn = 0;
-const mic = createDictation({ record: startRecording, toText: transcribe }, (s: DictationState) => {
+const mic = createDictation({ record: startRecording, toText: transcribe, prepare: prepareEars }, (s: DictationState) => {
   if (s.kind === 'problem') {
     /* Nothing was said, or too little to hear: listen again without a word about it. */
     const quiet = /too short|nothing was said/i.test(s.message);
     set({ problem: quiet ? null : s.message, busy: null });
     if (quiet) again();
-  } else set({ problem: null, busy: s.kind === 'preparing' ? 'Getting ready to listen' : s.kind === 'thinking' ? 'Writing down what you said' : null });
+  } else set({ problem: null, busy: s.kind === 'preparing' ? (s.total > 0 ? `Getting ready to listen, ${Math.round((s.done / s.total) * 100)}%. Only this once` : 'Getting ready to listen') : s.kind === 'thinking' ? 'Writing down what you said' : null });
 });
-const aloud = (): SpeechSynthesis | undefined => globalThis.speechSynthesis as SpeechSynthesis | undefined;
 
 /** Hear the pause after someone speaks. Resolves nothing when the mic can't be measured: then Hold Space still works. */
 export async function untilPause(done: () => void, started: () => void): Promise<{ close: () => void } | null> {
@@ -185,16 +185,15 @@ function answered(text: string): void {
   const words = speakable(text);
   if (!words) return again();
   say(false, words);
-  const voice = aloud();
   set({ stage: 'speak' });
-  if (!voice) return again();
-  const u = new SpeechSynthesisUtterance(words);
+  if (!canSpeak()) return again();
   const mine = ++turn;
-  u.onend = u.onerror = () => {
-    if (mine === turn && now?.stage === 'speak') again();
-  };
-  voice.cancel();
-  voice.speak(u);
+  sayIt(words, {
+    botId: now.botId,
+    done: () => {
+      if (mine === turn && now?.stage === 'speak') again();
+    },
+  });
 }
 
 /** The card it is waiting on, when there is one it can answer out loud. */
@@ -230,7 +229,7 @@ export const voice = {
     turn += 1;
     deaf();
     mic.abandon();
-    aloud()?.cancel();
+    hush();
     off.forEach((f) => f());
     off = [];
     answering = null;
@@ -266,7 +265,7 @@ export const voice = {
     if (!now || now.mode !== 'hold' || now.muted || now.held === down) return;
     set({ held: down });
     if (down) {
-      aloud()?.cancel();
+      hush();
       void listen();
     } else void finish();
   },
@@ -275,7 +274,7 @@ export const voice = {
   interrupt(): void {
     if (now?.stage !== 'speak') return;
     turn += 1;
-    aloud()?.cancel();
+    hush();
     again();
   },
   retry: (): void => void listen(),

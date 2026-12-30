@@ -61,6 +61,7 @@ export * from './channelBrief.js';
 export * from './channelOffer.js';
 export * from './channelHome.js';
 export * from './alarms.js';
+export * from './speech.js';
 export * from './teams.js';
 export * from './space.js';
 export * from './print.js';

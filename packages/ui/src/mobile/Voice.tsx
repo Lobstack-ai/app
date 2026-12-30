@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { createDictation, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
+import { canSpeak, hush, keepSpeech, prepareEars, sayIt } from '../lib/speech.js';
 import { Answers } from './Approve.js';
 import { askOf, useComputers } from './data.js';
 import { paymentFacts } from '../phone/words.js';
@@ -46,8 +47,8 @@ export function Voice({ bot, threadId, onClose }: { bot: Bot; threadId: Id; onCl
   const [seconds, setSeconds] = useState(0);
   const words = useRef<HTMLDivElement>(null);
   const said = useRef<string | null>(null);
-  const dictation = useMemo(() => createDictation({ record: startRecording, toText: transcribe }, setMic), []);
-  const voice = globalThis.speechSynthesis as SpeechSynthesis | undefined;
+  const dictation = useMemo(() => createDictation({ record: startRecording, toText: transcribe, prepare: prepareEars }, setMic), []);
+  useEffect(() => keepSpeech(actions), [actions]);
 
   useEffect(() => {
     void dictation.press();
@@ -55,7 +56,7 @@ export function Voice({ bot, threadId, onClose }: { bot: Bot; threadId: Id; onCl
     return () => {
       clearInterval(t);
       dictation.abandon();
-      globalThis.speechSynthesis?.cancel();
+      hush();
     };
   }, [dictation]);
 
@@ -70,13 +71,10 @@ export function Voice({ bot, threadId, onClose }: { bot: Bot; threadId: Id; onCl
   useEffect(() => {
     if (busy || !answer || !answerId || said.current === answerId) return;
     said.current = answerId;
-    if (!aloud || !voice) return;
-    const u = new SpeechSynthesisUtterance(answer);
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
+    if (!aloud || !canSpeak()) return;
     setSpeaking(true);
-    voice.speak(u);
-  }, [aloud, answer, answerId, busy, voice]);
+    sayIt(answer, { botId: bot.id, done: () => setSpeaking(false) });
+  }, [aloud, answer, answerId, busy, bot.id]);
   useEffect(() => {
     if (words.current) words.current.scrollTop = words.current.scrollHeight;
   }, [answer, turns.length]);
@@ -87,14 +85,14 @@ export function Voice({ bot, threadId, onClose }: { bot: Bot; threadId: Id; onCl
     ? ['I can’t hear you', problem]
     : {
         listen: ['Listening', 'Tap the mic when you’ve finished'],
-        think: [mic.kind === 'thinking' ? 'Writing down what you said' : mic.kind === 'preparing' ? 'Getting ready to listen' : 'Thinking', ''],
+        think: [mic.kind === 'thinking' ? 'Writing down what you said' : mic.kind === 'preparing' ? (mic.total > 0 ? `Getting ready to listen, ${Math.round((mic.done / mic.total) * 100)}%` : 'Getting ready to listen') : 'Thinking', ''],
         speak: [`${bot.name} is speaking`, 'Tap the mic to interrupt'],
         wait: ['Waiting for you', 'Answer it here, or in the conversation'],
         done: [asked === null ? 'Ready' : 'Your turn', 'Tap the mic to talk, or end'],
       }[stage];
 
   const tap = async (): Promise<void> => {
-    voice?.cancel();
+    hush();
     setSpeaking(false);
     if (mic.kind !== 'listening') return dictation.press();
     const text = (await dictation.release())?.trim();
@@ -178,7 +176,7 @@ export function Voice({ bot, threadId, onClose }: { bot: Bot; threadId: Id; onCl
           aria-label={aloud ? 'Stop reading answers out loud' : 'Read answers out loud'}
           aria-pressed={aloud}
           onClick={() => {
-            if (aloud) voice?.cancel();
+            if (aloud) hush();
             setAloud(!aloud);
           }}
         >

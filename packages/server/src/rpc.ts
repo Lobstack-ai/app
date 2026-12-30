@@ -114,6 +114,7 @@ import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
 import { alarmHandlers } from './rpcAlarms.js';
+import { speechHandlers, type SpeechDeps } from './rpcSpeech.js';
 import { cleanPlays, planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -414,6 +415,8 @@ export interface RpcDeps {
   /** "Sign in with Lobstack" for the engine. Injected by tests; otherwise one per daemon. */
   engineSignIn?: DeviceSignIn;
   scheduler: Scheduler;
+  /** The voice of this computer (voice/). Absent only in a test harness. */
+  speech?: SpeechDeps;
   /** The clock that rings (alarms.ts). Absent only in a test harness. */
   alarms?: import('./alarms.js').Alarms;
   /** Every trigger source, the inbox poller, and the Test button. Absent in some tests. */
@@ -773,6 +776,7 @@ export const handlers: HandlerMap = {
   ...relayHandlers,
   ...planHandlers,
   ...alarmHandlers,
+  ...speechHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */

@@ -3,6 +3,7 @@ import type { CalendarEvent, MeetingAct, MeetingNotes } from '@harness/core';
 import type { Actions } from '../state/app.js';
 import { RecordingFailed, startRecording } from '../lib/record.js';
 import { TranscriptionFailed, transcribe } from '../lib/transcribe.js';
+import { prepareEars } from '../lib/speech.js';
 import { untilPause } from './lob/voiceNow.js';
 
 /**
@@ -92,6 +93,18 @@ function deafen(): void {
 async function listen(id: string, who: string): Promise<void> {
   const mine = ++ear;
   set({ hears: true });
+  try {
+    let told = false;
+    await prepareEars(() => {
+      if (!told) actions?.store.toast('info', 'Getting ready to listen. The first time takes a minute');
+      told = true;
+    });
+  } catch (err) {
+    if (mine !== ear) return;
+    deafen();
+    actions?.store.toast('warn', err instanceof Error ? err.message : 'Listening couldn’t be set up');
+    return;
+  }
   while (mine === ear) {
     let rec: Awaited<ReturnType<typeof startRecording>>;
     try {

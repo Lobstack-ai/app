@@ -45,6 +45,8 @@ import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
+import { SpeechParts } from './voice/parts.js';
+import { Speaker } from './voice/speak.js';
 import { followLocalServer, moveIntoCloud, signOutLobstack, type RpcDeps } from './rpc.js';
 import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
@@ -1003,6 +1005,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (!got.ok) throw new Error(got.problem);
     return got.pack;
   };
+  const speechParts = new SpeechParts((view) => tellWindows(() => workspaces.active().bus.emit('speech.changed', view)));
+  const speaker = new Speaker();
   const backups = new Backups({
     file: join(config.dataDir, 'me', 'backup.json'),
     vault,
@@ -1070,6 +1074,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get alarms() {
       return workspaces.active().alarms;
     },
+    speech: { parts: speechParts, speaker },
     get scheduler() {
       return workspaces.active().scheduler;
     },
@@ -1189,6 +1194,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // keeps its own allow-list beside its own file list — so neither can be
     // widened by a change to the other.
     readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
+    speak: (id, frame, end) => speaker.redeem(id, frame, end),
     mcpCallback: async (params) => {
       const page = await mcpSignIn.callback(params);
       return { status: page.status, html: callbackHtml(page, config.uiDir) };
@@ -1324,6 +1330,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await terminal.closeAll();
     closeBrowserSignIns();
     await humanChecks.stop().catch(() => undefined);
+    speaker.close();
     await workspaces.shutdown();
     userMemory?.close();
     await renderer.close();

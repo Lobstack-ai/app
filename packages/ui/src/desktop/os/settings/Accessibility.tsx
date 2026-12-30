@@ -6,6 +6,7 @@ import { openSystemSettings } from '../../machine.js';
 import { G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import { cursorPrefs, easePrefs, type Filter } from '../../prefs.js';
+import { goSettings } from '../../shell/goSettings.js';
 import { flashNow, magnify, sayAloud } from '../../shell/Ease.js';
 import type { Glyph } from '../../glyphs.js';
 import { Scard, Slider, Srow, Trow, useAsk, useDo } from './rows.js';
@@ -306,6 +307,9 @@ function Calm(): JSX.Element {
         <Trow name="Simpler words" note="Agents write short sentences and explain any word you might not know" on={plain !== null} onChange={(on) => void simpler(on)} />
         <Trow name="Read approvals aloud" note="Each new approval is read out once: the agent, what it wants and how much" on={ease.aloud} onChange={(aloud) => easePrefs.set({ aloud })} />
         <Srow end={<Btn onClick={read}>Read the First Approval</Btn>}>Try it</Srow>
+        <Srow note="A dozen to pick from, and how fast it talks" end={<Btn onClick={() => goSettings(actions, 'voice')}>Choose</Btn>}>
+          Lobstack’s voice
+        </Srow>
       </Scard>
       <H3>Time</H3>
       <Scard>
