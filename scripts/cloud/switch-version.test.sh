@@ -2,7 +2,7 @@
 # switch-version.sh against a tiny stand-in for the app. Run: scripts/cloud/switch-version.test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); port=$((20000 + RANDOM % 20000))
-cleanup() { [[ -f $t/pid ]] && kill "$(cat "$t/pid")" 2>/dev/null; rm -rf "$t"; }; trap cleanup EXIT
+cleanup() { [[ -f $t/pid ]] && kill "$(cat "$t/pid")" 2>/dev/null || true; rm -rf "$t"; }; trap cleanup EXIT
 mkdir -p "$t"/versions/{one,two,crash,mute} "$t/data/work"
 
 # Each version writes its name in the "database" as it starts, the way a migration would.
