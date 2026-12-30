@@ -203,7 +203,8 @@ export class ToolGate {
    * `mustAsk`: a card every time, even for a tool that says it only reads.
    * `starting` is told once the call is allowed and about to happen, unless it only reads.
    */
-  async run(name: string, rawArgs: unknown, starting?: () => void, opts: { mustAsk?: boolean } = {}): Promise<GateRun> {
+  /** `starting` is told once it is allowed and about to happen. Words back from it are why it shouldn't go ahead after all. */
+  async run(name: string, rawArgs: unknown, starting?: (args: unknown) => string | void, opts: { mustAsk?: boolean } = {}): Promise<GateRun> {
     const { spec, emit } = this.session;
     const id = `${this.idPrefix}_${++this.seq}`;
     const text = (t: string, isError = false, raw: unknown = t): GateRun => ({ text: t, ok: !isError, raw });
@@ -255,6 +256,7 @@ export class ToolGate {
         readOnly,
         ...irreversibleWord(local, remote),
         canRememberForSession: !opts.mustAsk,
+        ...(opts.mustAsk ? { mustAsk: true as const } : {}),
         server: remote?.server ?? null,
         toolCallId: id,
         args: parsed,
@@ -275,7 +277,11 @@ export class ToolGate {
       shown = edits ? undefined : { detail: body.detail };
     }
 
-    if (!readOnly) starting?.();
+    const stop = readOnly ? undefined : starting?.(parsed);
+    if (typeof stop === 'string') {
+      emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: stop, notRun: true });
+      return text(stop, true);
+    }
     if (remote) {
       const { ok, text: raw, raw: result } = await this.pool!.call(name, parsed);
       const note = await connectorNote(spec, { toolCallId: id, server: remote.server, tool: remote.tool, args: parsed, ok, result: result ?? raw });

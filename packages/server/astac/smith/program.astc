@@ -28,7 +28,8 @@ agent Smith {
   fn main(job: Text) -> Text {
     let wants = plan(job)
     if wants.contains("CAN'T") {
-      return "This job needs something I can't give an agent: paying, websites or running code. {wants.replace("CAN'T", "").trim()}"
+      let why = wants.replace("CAN'T", "").replace("\n", " ").trim()
+      return "I can't make this one. The agents I write can't pay, open websites or run code. The plan said: {why}"
     }
 
     let recipe = closest(job)
@@ -127,6 +128,6 @@ test "a no installs nothing, and keeps the draft" {
 
 test "says so when the job is out of bounds" {
   trial.model("CAN'T It has to pay someone.")
-  expect Smith.run("Pay the rent").contains("I can't give an agent")
+  expect Smith.run("Pay the rent").contains("I can't make this one")
   expect not trial.did("workshop.install")
 }

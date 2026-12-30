@@ -23,9 +23,10 @@ export interface Act {
 /** One thing that happened: what a program is told, and what it is started over from. */
 export type Entry =
   | (Act & { ok: true; value: unknown })
-  | (Act & { ok: false; error: string })
+  | (Act & { ok: false; error: string; rule?: string })
   | (Act & { denied: true })
-  | { ask: string; yes: boolean };
+  /** `rule`: the workspace's rule that answered, instead of a person. */
+  | { ask: string; yes: boolean; rule?: string };
 
 export type StateFile = [path: string, text: string];
 
@@ -166,9 +167,31 @@ export function look(mode: 'check' | 'run' | 'debug' | 'test', source: string, o
   return call([mode, source, on.answers ?? '', on.day ?? '', on.time ?? '', '', ...(on.files ?? []).map(([p, t]) => `${p}\x02${t}`)].join('\x01')) as Looked;
 }
 
-/** The language in one page, written for a model. */
-export function guide(): string {
-  return (call('guide\x01') as { guide: string }).guide;
+/** The language in one page, written for a model. Or how to write a workspace's rules. */
+export function guide(of: 'language' | 'rules' = 'language'): string {
+  return (call(`guide\x01${of === 'rules' ? 'rules' : ''}`) as { guide: string }).guide;
+}
+
+/** One of a workspace's rules, as the language reads it. */
+export interface RuleWords {
+  name: string;
+  /** "send email" */
+  about: string;
+  /** "mail", or an app's name when `app`. */
+  cap: string;
+  app: boolean;
+  action: string | null;
+  /** When it refuses and when it has the person asked, in the rule's own words. "always" for always. */
+  refuse: string[];
+  ask: string[];
+}
+/** Something an agent did or is about to do, by whom and when. */
+export type JudgedAct = Act & { who: string; day: string; time: string };
+export type RuleSaid = { say: 'fine' } | { say: 'ask'; rule: string } | { say: 'refuse'; rule: string; broken: boolean; why: string };
+
+/** Read a workspace's rules, and say what they make of each of these. */
+export function readRules(source: string, acts: readonly JudgedAct[] = []): { ok: true; rules: RuleWords[]; said: RuleSaid[] } | { ok: false; problems: Problem[] } {
+  return call(`rules\x01${JSON.stringify({ source, acts })}`) as ReturnType<typeof readRules>;
 }
 
 /** Problems as a person or a model reads them. */

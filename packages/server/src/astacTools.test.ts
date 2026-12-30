@@ -56,6 +56,15 @@ describe('installing', () => {
     expect(text).toContain('notify.tell("Good morning")');
   });
 
+  it('names the workspace’s rules over what it does, and makes its folder', async () => {
+    const files = TELL('', 'notify, files');
+    expect(await card({ program: files, why: 'x' })).not.toContain('Your rules');
+    astac.keepRules(dir, 'rule "No scripts" {\n on code\n refuse always\n}\nrule "Pay stays shut" {\n on files.read(p)\n refuse when p.starts_with("pay/")\n}');
+    expect(await card({ program: files, why: 'x' })).toContain('Your rules over what it does: “Pay stays shut”.');
+    const done = await install({ program: files, why: 'x' });
+    expect(existsSync(String(done.files))).toBe(true);
+  });
+
   it('always asks, even on Never ask, and never on a schedule', () => {
     const ask = { requestId: 'r', kind: 'setup', intention: '', target: 'Morning', detail: '', readOnly: false, canRememberForSession: true, server: null, args: null } as PermissionAsk;
     expect(tools.get('install_astac_program')!.kind).toBe('setup');
@@ -412,7 +421,10 @@ test "t" { expect 1 == 1 }`;
     const o = kit.orchestrator as unknown as { basePolicyFor(b: string, a: object, k: PermissionAsk, r: Set<string>): { action: string } };
     const ask = { requestId: 'r', kind: 'mcp', intention: '', target: 'create_issue', detail: '', readOnly: false, canRememberForSession: false, server: 'linear', args: {} } as PermissionAsk;
     for (const unattended of [false, true]) expect(o.basePolicyFor(ops.id, { unattended, threadId: 't', startedBy: null }, ask, new Set()).action).toBe('ask');
-    expect(o.basePolicyFor(ops.id, { unattended: true, threadId: 't', startedBy: null }, { ...ask, kind: 'setup', server: null, target: 'X' }, new Set()).action).toBe('auto_deny');
+    /* A question of its own waits too. Installing an agent is still nothing to do with nobody there. */
+    const setup = (target: string) => o.basePolicyFor(ops.id, { unattended: true, threadId: 't', startedBy: null }, { ...ask, kind: 'setup', server: null, target }, new Set()).action;
+    expect(setup('Send the report to Ana?')).toBe('ask');
+    expect(setup('install_astac_program:X')).toBe('auto_deny');
   });
 });
 
