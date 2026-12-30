@@ -43,6 +43,9 @@ export const DEFAULT_VOICE = 'juniper';
 export const lobstackVoice = (id: string | null | undefined): LobstackVoice => LOBSTACK_VOICES.find((v) => v.id === id) ?? LOBSTACK_VOICES.find((v) => v.id === DEFAULT_VOICE)!;
 
 export type SpeechPace = 'slow' | 'normal' | 'fast';
+/** What a recording is turned into before it is written down, and the longest one taken. */
+export const HEAR_RATE = 16_000;
+export const HEAR_MAX_S = 130;
 /** The most read out in one go. */
 export const SPEECH_MAX = 6000;
 

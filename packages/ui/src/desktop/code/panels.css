@@ -669,11 +669,24 @@
 
 /* ---- the panel under the code ---- */
 
+.lobos .p-vwel-h small {
+  display: block;
+  text-wrap: balance;
+}
+
+/* A narrow panel keeps its close button: the tabs give way. */
 .lobos .p-vsc .p-ibh {
+  overflow: hidden;
   padding: 0 8px 0 10px;
 }
 
+.lobos .p-vsc .p-ibh > .p-btn {
+  flex: none;
+}
+
 .lobos .p-vsc .p-ibh > button:not(.p-btn) {
+  overflow: hidden;
+  min-width: 0;
   height: 40px;
   padding: 0 10px;
   color: var(--t2);
@@ -682,6 +695,10 @@
 
 .lobos .p-vsc .p-ibh > button.p-on {
   color: var(--t1);
+}
+
+.lobos .p-vsc .p-ibh > button.p-on::after {
+  bottom: 0;
 }
 
 .lobos .p-vsc .p-iempty {

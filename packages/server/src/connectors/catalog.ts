@@ -3106,6 +3106,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
   },
   // support.read.ai/hc/en-us/articles/49381158409491
+  // 2026-12-30: it registers us, then sends the person to http://api.read.ai/oauth/login, where nothing answers (docs/connector-probe.md).
   {
     kind: 'read-ai',
     label: 'Read AI',
@@ -3116,10 +3117,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     sampleTools: ['list_meetings', 'get_meeting_by_id', 'search_meeting_agent', 'list_folders', 'share_meeting_report'],
     category: 'work',
     auth: 'signin',
-    status: 'available',
+    status: 'requested',
     useCases: ['sales', 'operations', 'people'],
     risk: 'messages',
     tier: 'standard',
+    blocker: 'vendor',
+    pendingNote: 'Read AI’s own log-in page doesn’t open for apps today. Waiting on Read AI to fix it.',
     examples: [
       'What were the action items from Tuesday’s call?',
       'List last week’s meetings with the design team',
@@ -3238,6 +3241,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
   },
   // developer.hootsuite.com/ai-mcp/perch.md. Perch saves drafts and never publishes, so this is not `publishes`.
+  // 2026-12-30: its registration address answered 403 to every try, from two networks (docs/connector-probe.md).
   {
     kind: 'hootsuite',
     label: 'Hootsuite',
@@ -3249,10 +3253,12 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     sampleTools: ['get_social_profiles', 'list_drafts', 'create_draft', 'update_draft', 'query_analytics'],
     category: 'social',
     auth: 'signin',
-    status: 'available',
+    status: 'requested',
     useCases: ['marketing', 'content'],
     risk: 'writes',
     tier: 'standard',
+    blocker: 'vendor',
+    pendingNote: 'Hootsuite refuses new apps like Lobstack today. Waiting on Hootsuite to let it in.',
     examples: [
       'Draft a post about our sale for every account',
       'What’s planned on the calendar for next week?',

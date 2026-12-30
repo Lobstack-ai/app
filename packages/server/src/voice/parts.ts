@@ -1,6 +1,7 @@
 import type { SpeechPart, SpeechPartView, SpeechView } from '@harness/core';
-import { downloadBytes, installVoiceModel, voiceState } from './model.js';
-import { installVoiceRuntime, runtimeBytes, runtimeState } from './runtime.js';
+import { earsReady } from './hear.js';
+import { downloadBytes, installVoiceModel } from './model.js';
+import { installVoiceRuntime, runtimeBytes } from './runtime.js';
 import { installSpeech, speechBytes, speechReady } from './speak.js';
 
 /**
@@ -16,7 +17,7 @@ const PARTS: Record<SpeechPart, Part> = {
   voice: { size: speechBytes, ready: () => speechReady(), get: (on) => installSpeech({ onProgress: (n) => on(n) }) },
   ears: {
     size: () => downloadBytes() + runtimeBytes(),
-    ready: () => voiceState() === 'installed' && runtimeState() === 'installed',
+    ready: () => earsReady(),
     get: async (on) => {
       await installVoiceModel({ onProgress: (p) => on(p.done) });
       await installVoiceRuntime({ onProgress: (done) => on(downloadBytes() + done) });
