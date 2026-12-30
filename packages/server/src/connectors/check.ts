@@ -274,6 +274,12 @@ const SERVICE_REQUESTS: Record<
     // Brave answers an unknown key with 422 SUBSCRIPTION_TOKEN_INVALID.
     authStatuses: [401, 403, 422],
   }),
+  // Who the token belongs to. A made-up one got 401 (2026-12-30).
+  huggingface: (_c, s) => ({
+    service: 'Hugging Face',
+    url: 'https://huggingface.co/api/whoami-v2',
+    init: { headers: bearer((s.token ?? '').trim()) },
+  }),
   /*
    * The onchain-data servers start with any key and list their tools, so each
    * service is asked directly, with the lightest read it has. Each answered a
@@ -400,6 +406,35 @@ export const HANDSHAKE_CHECKED_KINDS = [
   // 2026-10-22: each answered an unauthenticated `initialize` with 401 + WWW-Authenticate (docs/connector-probe.md, team batch).
   'clickup',
   'asana',
+  // 2026-12-30: each answered an unauthenticated `initialize` with 401 (docs/connector-probe.md, store batch).
+  'trello',
+  'basecamp',
+  'ticktick',
+  'evernote',
+  'coda',
+  'granola',
+  'fathom',
+  'read-ai',
+  'lucid',
+  'superhuman',
+  'jotform',
+  'mailchimp',
+  'klaviyo',
+  'hootsuite',
+  'close',
+  'help-scout',
+  'pandadoc',
+  'wix',
+  'framer',
+  'fal',
+  'runway',
+  'descript',
+  'postman',
+  'context7',
+  'neon',
+  'netlify',
+  'railway',
+  'grafana',
 ];
 
 async function checkService(
@@ -496,6 +531,8 @@ const SERVER_READS: Record<
    * check, and there is no credential to prove.
    */
   'x402-bazaar': async () => ({ note: 'It is open: there is nothing to sign in to.' }),
+  // Kiwi.com's flight search is open too.
+  kiwi: async () => ({ note: 'It is open: there is nothing to log in to.' }),
   postgres: (pool, server) => pool.listResources(server),
   mongodb: async (pool, server) => {
     const tool = pool.tools().find((t) => t.tool === 'list-databases');

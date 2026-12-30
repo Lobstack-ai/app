@@ -15,6 +15,8 @@
  */
 
 import type { EditedWords } from './approvalEdit.js';
+import type { Alarm, AlarmRepeat } from './alarms.js';
+import type { TeamPlay } from './teams.js';
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
@@ -224,11 +226,14 @@ import type {
  * 26: a computer in Lobstack Cloud, seen and made from the app (`cloud.get`,
  * `cloud.create`).
  *
+ * 27: a team's jobs (`channel.update` plays, `relay.start` channelId, play and
+ * capUsd), and alarms an agent or the person sets (`alarm.*`, `agent.told`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -677,6 +682,8 @@ export interface LaidStep {
   part: string;
   /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
   ask: boolean;
+  /** Looks at the step before it, which another agent did: it passes, or the work goes back. */
+  check?: boolean;
 }
 
 export interface RunUndoResult {
@@ -720,6 +727,8 @@ export interface MethodParams {
     purpose?: string;
     leadBotId?: Id | null;
     proactive?: boolean;
+    /** The jobs the team knows, all of them: what is left out is gone. */
+    plays?: TeamPlay[];
   };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
@@ -1399,6 +1408,15 @@ export interface MethodParams {
   'trash.empty': { ids?: string[] };
 
   /* This computer's own controls, and the lock screen. Owner only (server/src/rpcComputer.ts). */
+  /** Alarms, reminders and follow-ups: what is set, and what rang with nobody looking. */
+  'alarm.list': Record<string, never>;
+  'alarm.set': { label: string; at: string; repeat?: AlarmRepeat };
+  /** Turn one off, for good. */
+  'alarm.stop': { id: Id };
+  /** The person has seen it ring. */
+  'alarm.seen': { id: Id };
+  /** Ring again in this many minutes. */
+  'alarm.snooze': { id: Id; minutes: number };
   'machine.state': Record<string, never>;
   /** Looks around for Wi-Fi: a few seconds. */
   'machine.networks': Record<string, never>;
@@ -2004,7 +2022,16 @@ export interface MethodParams {
   /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
   'relay.make': { text: string };
   /** Start those steps, as the person left them. */
-  'relay.start': { text: string; steps: LaidStep[] };
+  'relay.start': {
+    text: string;
+    steps: LaidStep[];
+    /** The team whose job it is: it runs in the team's own conversations. */
+    channelId?: Id;
+    /** Which of the team's jobs, by id. */
+    play?: string;
+    /** No step starts once this much is spent, in dollars. */
+    capUsd?: number | null;
+  };
   /** Jobs with steps: everything still open, and what ended in the last day. */
   'relay.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
@@ -2564,6 +2591,11 @@ export interface MethodResults {
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
+  'alarm.list': { alarms: Alarm[] };
+  'alarm.set': Alarm;
+  'alarm.stop': { ok: true };
+  'alarm.seen': { ok: true };
+  'alarm.snooze': Alarm;
   'machine.state': ComputerState;
   'machine.networks': { networks: WifiNetwork[] };
   'machine.join': { ok: true };
@@ -3396,6 +3428,12 @@ export interface EventPayloads {
   /** Streaming assistant text. Append to the message body in place. */
   'message.delta': { messageId: Id; threadId: Id; text: string };
   'message.updated': { message: Message };
+  /** An alarm went off. `late`: the computer was off or asleep when it should have. */
+  'alarm.rang': { alarm: Alarm; late: boolean };
+  /** What is set changed. */
+  'alarm.changed': { alarms: Alarm[] };
+  /** An agent wants the person to see one line now, wherever they are. */
+  'agent.told': { botId: Id; threadId: Id; text: string };
 
   'run.updated': { run: Run };
   'step.created': { step: Step; toolCall: ToolCall | null };

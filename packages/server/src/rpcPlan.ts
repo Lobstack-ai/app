@@ -4,7 +4,9 @@
  * as the person left it.
  */
 
-import { ErrorCodes, ProtocolError, planByRules, stepSends, type Bot, type MethodName, type MethodParams, type MethodResults, type LaidStep } from '@harness/core';
+import { ErrorCodes, ProtocolError, planByRules, PLAYS_MAX, type Id, type TeamPlay, playProblem, PLAY_STEPS_MAX, stepSends, type Bot, type MethodName, type MethodParams, type MethodResults, type LaidStep } from '@harness/core';
+import { randomUUID } from 'node:crypto';
+import { redact } from './vault.js';
 import { askLightModel } from './lightModel.js';
 import { newRelay } from './relay.js';
 import type { RpcDeps } from './rpc.js';
@@ -12,7 +14,7 @@ import type { RpcDeps } from './rpc.js';
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 type Methods = 'relay.make' | 'relay.start' | 'relay.list';
 
-const MAX_STEPS = 8;
+const MAX_STEPS = PLAY_STEPS_MAX;
 const PLAN_MS = 6000;
 const DAY = 86_400_000;
 
@@ -56,12 +58,32 @@ export function readSteps(answer: string, bots: readonly Pick<Bot, 'id' | 'name'
   }
 }
 
-const team = (deps: RpcDeps): Bot[] => deps.store.bots.list().filter((b) => !b.archived);
+/** A team's jobs as the person left them: whole, in plain text, and none a job could not start from. */
+export function cleanPlays(raw: unknown, members: readonly Id[]): TeamPlay[] {
+  if (!Array.isArray(raw) || raw.length > PLAYS_MAX) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `A team keeps up to ${PLAYS_MAX} jobs.`);
+  const line = (v: unknown, n: number): string => redact(typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const seen = new Set<string>();
+  return raw.map((v: Partial<TeamPlay> | null) => {
+    const steps = (Array.isArray(v?.steps) ? v.steps : []).map((s) => ({ botId: String(s?.botId ?? ''), part: line(s?.part, 280), ask: s?.ask === true, check: s?.check === true })).filter((s) => s.part);
+    const name = line(v?.name, 60);
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Give the job a name.');
+    const wrong = playProblem(steps);
+    if (wrong) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${name}: ${wrong}`);
+    if (steps.some((s) => !members.includes(s.botId))) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${name}: every step needs an agent who is on this team.`);
+    let id = line(v?.id, 60) || randomUUID();
+    if (seen.has(id)) id = randomUUID();
+    seen.add(id);
+    const cap = v?.capUsd;
+    return { id, name, line: line(v?.line, 160), about: line(v?.about, 160), steps, capUsd: typeof cap === 'number' && Number.isFinite(cap) && cap > 0 ? cap : null };
+  });
+}
+
+const everyone = (deps: RpcDeps): Bot[] => deps.store.bots.list().filter((b) => !b.archived);
 
 export const planHandlers: { [M in Methods]: Handler<M> } = {
   'relay.make': async (p, deps) => {
     const text = p.text.trim();
-    const bots = team(deps);
+    const bots = everyone(deps);
     if (!text || bots.length === 0) return { steps: [] };
     const rules = planByRules(
       text,
@@ -79,14 +101,22 @@ export const planHandlers: { [M in Methods]: Handler<M> } = {
 
   'relay.start': async (p, deps) => {
     const text = p.text.trim();
-    const known = new Set(team(deps).map((b) => b.id));
+    const known = new Set(everyone(deps).map((b) => b.id));
     const steps = p.steps.map((s) => ({ ...s, part: s.part.trim() })).filter((s) => s.part);
-    if (!text || steps.length === 0) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Add at least one step.');
-    if (steps.length > MAX_STEPS) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `A job can have ${MAX_STEPS} steps. Start it with those, and ask for the rest after.`);
+    if (!text) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Say what the job is.');
+    const wrong = playProblem(steps);
+    if (wrong) throw new ProtocolError(ErrorCodes.BAD_REQUEST, wrong);
+    if (p.capUsd != null && !(Number.isFinite(p.capUsd) && p.capUsd > 0)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A limit is an amount above zero.');
     const gone = steps.find((s) => !known.has(s.botId));
     if (gone) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Nobody has the step “${clip(gone.part, 60)}”. Pick an agent for it.`);
     const first = steps[0]!.botId;
-    const channel = deps.store.channels.list().find((c) => c.kind === 'dm' && c.memberBotIds.includes(first));
+    /* A team's job runs where the team talks, so everybody on it can see it. */
+    const team = p.channelId ? deps.store.channels.get(p.channelId) : undefined;
+    if (p.channelId && (!team || team.archived || team.kind !== 'channel')) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That team isn’t here any more.');
+    const outside = team ? steps.find((s) => !team.memberBotIds.includes(s.botId)) : undefined;
+    if (outside) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${deps.store.bots.get(outside.botId)?.name ?? 'That agent'} isn’t on this team. Pick somebody who is for “${clip(outside.part, 60)}”.`);
+    const play = p.play ? team?.plays.find((x) => x.id === p.play) : undefined;
+    const channel = team ?? deps.store.channels.list().find((c) => c.kind === 'dm' && c.memberBotIds.includes(first));
     if (!channel) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent has no conversation to start in.');
     const thread = deps.store.threads.create({ channelId: channel.id, botId: first, title: clip(text, 80) });
     deps.bus.emit('thread.updated', { thread });
@@ -96,8 +126,11 @@ export const planHandlers: { [M in Methods]: Handler<M> } = {
     const relay = newRelay({ steps, plannedBy: 'order', why: null, together: false, firstNamed: first }, { startedBy: deps.caller?.name ?? null });
     relay.steps.forEach((s, i) => {
       /* A step that sends or pays stops for its own yes when it gets there. This one is the person's own wish to be asked. */
-      if (steps[i]!.ask && !stepSends(steps[i]!.part)) s.ask = true;
+      if (steps[i]!.ask && (team || !stepSends(steps[i]!.part))) s.ask = true;
+      if (steps[i]!.check) s.check = true;
     });
+    if (play) relay.play = { id: play.id, name: play.name };
+    if (p.capUsd) relay.capUsd = p.capUsd;
     return deps.dispatcher.startPlan(message, relay);
   },
 

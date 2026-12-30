@@ -60,6 +60,8 @@ interface Call {
   tool: string;
   args: unknown;
   result: unknown;
+  /** What an outside agent's program made with a tool of its own (runtime acpMade.ts). */
+  made?: Buffer;
 }
 
 async function runWith(calls: Call[]) {
@@ -92,6 +94,7 @@ async function runWith(calls: Call[]) {
       for (const c of calls) {
         const toolCallId = `call_${(n += 1)}`;
         emit({ type: 'tool_start', toolCallId, server: c.server, tool: c.tool, args: c.args });
+        if (c.made) emit({ type: 'tool_image', toolCallId, server: c.server, tool: c.tool, mediaType: 'image/png', data: c.made, made: { prompt: 'A cat at dusk. Soft light.' } });
         const note = (await spec.onConnectorResult?.({ toolCallId, server: c.server, tool: c.tool, args: c.args, ok: true, result: c.result })) ?? null;
         notes.push(note);
         const end: RuntimeEvent = { type: 'tool_end', toolCallId, ok: true, result: note ?? 'ok' };
@@ -164,5 +167,21 @@ describe('media a connector returns', () => {
     ]);
     expect(artifacts).toEqual([]);
     expect(notes).toEqual([null, null]);
+  });
+});
+
+describe('a picture an outside agent’s own program made', () => {
+  it('is a file under the reply, by what its bytes are; anything else is not', async () => {
+    const call = { server: 'acp:codex', tool: 'Image generation', args: {}, result: 'ok' };
+    const { artifacts } = await runWith([
+      { ...call, made: PNG },
+      { ...call, made: MP4 },
+      { ...call, made: Buffer.from('{"token":"not a picture, whatever it is called"}') },
+    ]);
+    expect(artifacts.map((a) => [a.title, a.mediaType])).toEqual([
+      ['A cat at dusk.', 'image/png'],
+      ['A cat at dusk.', 'video/mp4'],
+    ]);
+    expect(artifacts[0]!.name).toMatch(/^a-cat-at-dusk-[0-9a-f]{6}\.png$/);
   });
 });

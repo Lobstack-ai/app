@@ -8,6 +8,7 @@
  */
 
 import type { PageAsk, ThreadPage } from './threadPage.js';
+import type { Alarm } from '@harness/core';
 import type { ComputerHolds,
   DataHolds, DataLeftovers } from '@harness/core';
 import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
@@ -170,7 +171,7 @@ export interface ChannelRepo {
   /** Change the team fields (migration 52). Only the fields present change. */
   update(
     id: Id,
-    patch: Partial<Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId'>>,
+    patch: Partial<Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId' | 'plays'>>,
   ): Channel;
   /** The DM channel for a bot, created on demand. */
   dmFor(botId: Id, botName: string): Channel;
@@ -827,6 +828,16 @@ export interface SpaceRepo {
   spentUsd(id: Id): number;
 }
 
+/** Alarms, reminders and follow-ups (repos/alarms.ts). */
+export interface AlarmRepo {
+  /** What is set first, soonest first; then what rang and nobody has seen. */
+  list(): Alarm[];
+  get(id: Id): Alarm | undefined;
+  create(alarm: Pick<Alarm, 'label' | 'at' | 'repeat' | 'timezone' | 'botId' | 'threadId' | 'then'>): Alarm;
+  set(id: Id, patch: Partial<Pick<Alarm, 'at' | 'state' | 'seen'>>): Alarm | undefined;
+  delete(id: Id): boolean;
+}
+
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
 export interface FolderGrantRepo {
   /** One agent's, or everybody's, newest first. `blocks`: with the files it still asks about inside a folder it may read. */
@@ -1427,6 +1438,7 @@ export interface Store {
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
   readonly folderGrants: FolderGrantRepo;
+  readonly alarms: AlarmRepo;
   /** The desktop's workspaces (migration 71). */
   readonly spaces: SpaceRepo;
   /** Apps outside Lobstack using an agent (migration 61). See repos/outsideAccess.ts. */

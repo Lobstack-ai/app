@@ -96,3 +96,10 @@ Four connectors still keep the drawn glyphs in `ConnectorIcon.tsx`:
   (zoominfo.com/legal/terms-of-use) say its trademarks and graphics may not be
   downloaded, modified or published. Its logomark is left out until ZoomInfo
   grants that.
+
+Thirteen more, added 2026-12-30, have no mark yet and draw the generic plug:
+granola, fathom, read-ai, superhuman, jotform, klaviyo, close, pandadoc, fal,
+runway, descript, context7 and kiwi. None is in `simple-icons`,
+`developer-icons` or any other package installed here, and nobody has yet looked
+for a file each vendor publishes. `simple-icons` does have a `fathom`, but it is
+Fathom Analytics, a different company from the meeting recorder: do not use it.

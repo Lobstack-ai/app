@@ -61,6 +61,9 @@ import { Checkpoints } from '../checkpoints.js';
 import { Orchestrator } from '../orchestrator.js';
 import { replayServiceFor } from '../replay.js';
 import { Scheduler } from '../routines.js';
+import { Alarms } from '../alarms.js';
+import type { ThisComputer } from '../basicTools.js';
+import { followUp } from '../followUp.js';
 import type { TriggerToolHost } from '../triggers/tools.js';
 import { dropStarterKnowledge, seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
@@ -85,6 +88,7 @@ export interface WorkspaceHandle {
   readonly orchestrator: Orchestrator;
   readonly dispatcher: Dispatcher;
   readonly scheduler: Scheduler;
+  readonly alarms: Alarms;
   /** Delegated jobs (jobs.ts). */
   readonly jobs: JobService;
   /** Feedback and taste (taste.ts). */
@@ -146,6 +150,8 @@ export interface WorkspaceManagerOptions {
   /** The owner's own Mail and Calendar (ownAppTools.ts). */
   printing?: import('../printAgents.js').Printing;
   ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
+  /** This computer, for the agents on it (basicTools.ts). */
+  computer?: ThisComputer;
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
@@ -470,6 +476,7 @@ export class WorkspaceManager {
   /** Its schedules, and the Astac runs that closing the app cut short. */
   private startSchedule(handle: WorkspaceHandle): void {
     handle.scheduler.start();
+    handle.alarms.start();
     void handle.orchestrator.carryOn().catch((err: unknown) => log().warn('workspaces', 'could not carry on the runs the last closing cut short', { err }));
   }
 
@@ -586,6 +593,7 @@ export class WorkspaceManager {
       ...(this.opts.credentials ? { credentials: this.opts.credentials } : {}),
       ...(this.opts.printing ? { printing: this.opts.printing } : {}),
       ...(this.opts.ownApps ? { ownApps: this.opts.ownApps } : {}),
+      ...(this.opts.computer ? { computer: this.opts.computer } : {}),
       ...(this.opts.terminal ? { terminal: this.opts.terminal } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
@@ -635,6 +643,10 @@ export class WorkspaceManager {
       ...(this.opts.paused ? { paused: this.opts.paused } : {}),
     });
 
+    /* Alarms, and the follow-ups that start their agent again in the conversation they were set in. */
+    const alarms = new Alarms(store, bus, (alarm, late) => followUp({ store, bus, orchestrator }, alarm, late));
+    orchestrator.attachAlarms(alarms);
+
     /*
      * `seedIfEmpty` guards on any bot existing. With one database per
      * workspace that guard is now per workspace, which is exactly what a new
@@ -658,6 +670,7 @@ export class WorkspaceManager {
       orchestrator,
       dispatcher,
       scheduler,
+      alarms,
       jobs,
       taste,
       improvements,
@@ -722,6 +735,7 @@ export class WorkspaceManager {
     for (const detach of this.detachers.get(id) ?? []) detach();
     this.detachers.delete(id);
     handle.scheduler.stop();
+    handle.alarms.stop();
     handle.jobs.stop();
     await handle.orchestrator.shutdown();
     await handle.scheduler.settled();

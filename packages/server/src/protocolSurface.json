@@ -1,11 +1,16 @@
 {
-  "version": 26,
+  "version": 27,
   "methods": [
     "account.get",
     "agentRecords.get",
     "agentRecords.set",
     "agents.pause",
     "agents.paused",
+    "alarm.list",
+    "alarm.seen",
+    "alarm.set",
+    "alarm.snooze",
+    "alarm.stop",
     "approval.decide",
     "approval.history",
     "approval.list",

@@ -131,6 +131,7 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
   const id = p['plan'] as PlanId;
   const connect = (by: 'login' | 'key'): void => {
     Object.assign(plan(id), { on: true, by, plan: by === 'key' ? null : PLAN_NAMES[id], account: by === 'key' ? null : 'dana@northwind.example', since: new Date().toISOString(), used: by === 'key' || id === 'openrouter' ? null : { share: 0, resetsAt: new Date(Date.now() + 5 * 3_600_000).toISOString() } });
+    if (['googlegemini', 'x', 'openrouter', 'huggingface', 'minimax'].includes(id)) plan(id).makes = { kinds: ['image', 'video'], needs: id === 'googlegemini' ? 'Needs billing on with Google' : null };
     if (id === 'openrouter') {
       plan(id).credits = { capUsd: 25, spentUsd: 0, keepPrivate: true };
       if (!state.order.includes('credits')) state.order.splice(state.order.indexOf('plans') + 1, 0, 'credits');
@@ -194,6 +195,7 @@ export function demoModels(method: string, p: Record<string, unknown>, w: Models
       return view();
     case 'plan.logout':
       Object.assign(plan(id), blank(id));
+      delete plan(id).makes;
       if (id === 'openrouter') state.order = state.order.filter((x) => x !== 'credits');
       return view();
     default:

@@ -34,6 +34,20 @@ const NO_BRAND = new Set([
   'zoominfo',
   'climbx',
   'fireflies',
+  // 2026-12-30: no openly licensed mark in any installed set. `fathom` in simple-icons is another company.
+  'granola',
+  'fathom',
+  'read-ai',
+  'superhuman',
+  'jotform',
+  'klaviyo',
+  'close',
+  'pandadoc',
+  'fal',
+  'runway',
+  'descript',
+  'context7',
+  'kiwi',
 ]);
 
 describe('the connector library', () => {
@@ -273,10 +287,13 @@ describe('what a connector is for, and the most it can do', () => {
       'climbx',
       'contentful',
       'facebook-pages',
+      'framer',
       'higgsfield',
       'instagram',
+      'netlify',
       'typefully',
       'webflow',
+      'wix',
       'wordpress',
       'x',
     ]);
@@ -350,7 +367,7 @@ describe('connectors that can move money', () => {
       expect(scopes).not.toContain(forbidden);
     }
     // Nothing else narrows its scopes today; a new one should be a decision.
-    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind).sort()).toEqual(['apollo', 'climbx', 'coinbase', 'gitlab-hosted', 'mercury', 'ramp']);
+    expect(CONNECTOR_CATALOG.filter((e) => e.scopes).map((e) => e.kind).sort()).toEqual(['apollo', 'climbx', 'close', 'coinbase', 'gitlab-hosted', 'mercury', 'ramp']);
   });
 
   it('asks Mercury for read and renewal only, and nothing that requests a transfer', () => {
@@ -621,6 +638,77 @@ describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
     expect(catalogEntry('zendesk')).toMatchObject({ status: 'requested', blocker: 'vendor' });
     expect(catalogEntry('zendesk')?.url).toBeUndefined();
     expect(validateConnectorConfig('zendesk', {}, {})).toMatch(/Waiting on Zendesk/);
+  });
+});
+
+describe('the store batch: thirty apps through their own hosted servers', () => {
+  const LOG_IN = [
+    'trello', 'basecamp', 'ticktick', 'evernote', 'granola', 'fathom', 'read-ai', 'lucid', 'superhuman',
+    'jotform', 'mailchimp', 'klaviyo', 'hootsuite', 'close', 'help-scout', 'pandadoc', 'wix', 'framer', 'fal',
+    'runway', 'descript', 'postman', 'context7', 'neon', 'netlify', 'railway', 'grafana',
+  ];
+
+  it('logs in to twenty-seven of them with a button', () => {
+    expect(LOG_IN).toHaveLength(27);
+    for (const kind of LOG_IN) {
+      const e = catalogEntry(kind)!;
+      expect(e, kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+      expect(e.money, kind).toBeUndefined();
+      expect(e.fields.some((f) => f.required), kind).toBe(false);
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBe(`Not logged in to ${e.label} yet. Press Log in.`);
+    }
+  });
+
+  it('says “Log in” and “agents” in everything a person reads', () => {
+    for (const kind of [...LOG_IN, 'coda', 'huggingface', 'kiwi']) {
+      const e = catalogEntry(kind)!;
+      const words = [e.blurb, ...e.examples, ...e.fields.flatMap((f) => [f.label, f.help ?? '', f.link?.label ?? ''])].join(' ');
+      expect(words, kind).not.toMatch(/\bsign(ed|ing)?[ -]?in\b|\bbots?\b/i);
+    }
+  });
+
+  it('takes a pasted token instead of the log-in for TickTick and Postman', () => {
+    for (const kind of ['ticktick', 'postman']) {
+      expect(connectorSpec(kind, {}, { token: 'tok_x' })?.headers, kind).toEqual({ Authorization: 'Bearer tok_x' });
+    }
+  });
+
+  it('asks Coda and Hugging Face for a token, never to press a Log in button they do not have', () => {
+    for (const kind of ['coda', 'huggingface']) {
+      const e = catalogEntry(kind)!;
+      expect(e, kind).toMatchObject({ auth: 'token', transport: 'http', status: 'available' });
+      expect(validateConnectorConfig(kind, {}, {}), kind).toMatch(/token is required/);
+      expect(connectorSpec(kind, {}, { token: '  ' }), kind).toBeNull();
+      expect(connectorSpec(kind, {}, { token: ' tok_x ' }), kind).toEqual({
+        name: kind,
+        transport: 'http',
+        url: e.url,
+        headers: { Authorization: 'Bearer tok_x' },
+      });
+    }
+    // Without `?login` Hugging Face answers anybody, so a wrong token would look fine.
+    expect(catalogEntry('huggingface')?.url).toBe('https://huggingface.co/mcp?login');
+  });
+
+  it('lets Close read and make safe changes, and nothing that sends or deletes', () => {
+    expect(catalogEntry('close')?.scopes).toEqual(['mcp.read', 'mcp.write_safe', 'offline_access']);
+  });
+
+  it('asks before every change on Wix and Framer, which can publish, and not on Hootsuite, which only drafts', () => {
+    expect(publishesPublicly('wix')).toBe(true);
+    expect(publishesPublicly('framer')).toBe(true);
+    expect(catalogEntry('hootsuite')?.risk).toBe('writes');
+  });
+
+  it('opens Kiwi.com with no credential, and only its flight search', () => {
+    expect(validateConnectorConfig('kiwi', {}, {})).toBeNull();
+    expect(connectorSpec('kiwi', {}, {})).toEqual({
+      name: 'kiwi',
+      transport: 'http',
+      url: 'https://mcp.kiwi.com',
+      headers: {},
+      tools: ['search-flight'],
+    });
   });
 });
 

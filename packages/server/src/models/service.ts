@@ -9,6 +9,7 @@
  */
 
 import {
+  MAKER_IDS,
   type CatalogModel,
   type CatalogOffer,
   type CatalogPage,
@@ -40,6 +41,7 @@ import {
   type PayWay,
   type PlanFacts,
   type PlanId,
+  type PlanMakes,
   type PlanProgress,
   type PlanView,
   type StartSessionSpec,
@@ -49,6 +51,7 @@ import {
 import { idOfOffered, type AcpAgentLaunch, type ByokHost, type PlanProgram, type PlanUse } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import { log } from '../logger.js';
+import { MakeMedia, type MakeMediaOptions, type MakerKey } from '../makeMedia/index.js';
 import type { ByokVendor } from '../providers.js';
 import { redact } from '../vault.js';
 import type { ModelsCatalog } from './catalog.js';
@@ -145,6 +148,8 @@ export interface ModelsServiceOptions {
   emit: { changed: () => void; step: (p: PlanProgress) => void };
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Tests only: where the companies that make pictures and video are. */
+  making?: Partial<Pick<MakeMediaOptions, 'at' | 'hub' | 'download' | 'pause'>>;
 }
 
 interface Flow {
@@ -197,7 +202,23 @@ export class ModelsService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private backends: string[] | null = null;
 
-  constructor(private readonly o: ModelsServiceOptions) {}
+  /** Pictures and short videos, made with what is connected here (makeMedia/). */
+  readonly making: MakeMedia;
+
+  constructor(private readonly o: ModelsServiceOptions) {
+    this.making = new MakeMedia({
+      keys: () => this.makerKeys(),
+      hereOnly: o.hereOnly,
+      credits: {
+        leftUsd: () => this.openRouterHost.budget!('')?.leftUsd ?? 0,
+        hold: (usd) => this.openRouterHost.hold!(usd),
+        spent: (usd) => this.openRouterHost.spent!(usd),
+        keepPrivate: () => this.month()?.keepPrivate ?? false,
+      },
+      now: () => this.now,
+      ...o.making,
+    });
+  }
 
   private get now(): number {
     return (this.o.now ?? Date.now)();
@@ -328,6 +349,35 @@ export class ModelsService {
       this.save();
     },
   };
+
+  /** The keys pictures and video can be made with, each with the address it was saved for. A plan's own program has none to give. */
+  private async makerKeys(): Promise<MakerKey[]> {
+    await this.renew();
+    const all = await Promise.all(
+      MAKER_IDS.map(async (id): Promise<MakerKey | null> => {
+        const seller = PLAN_SELLER[id];
+        if (seller) {
+          const r = this.s.sellers[seller];
+          const kept = r && !r.problem ? await this.o.keys.readSeller(seller).catch(() => null) : null;
+          return kept ? { id, key: kept.key, baseUrl: kept.baseUrl, planName: r!.planName ?? null } : null;
+        }
+        const r = this.record(id);
+        if (this.s.left.includes(id) || (r?.by === 'key' && r.problem) || (id === 'openrouter' && !this.s.credits)) return null;
+        const kept = await this.o.keys.read(id).catch(() => null);
+        return kept ? { id, ...kept, planName: null } : null;
+      }),
+    );
+    return all.filter((k): k is MakerKey => k !== null);
+  }
+
+  /**
+   * What a plan's row says it makes. ChatGPT's own program makes pictures on
+   * every plan but the free one, for the agents that run on it.
+   */
+  private makesOf(id: PlanId): { makes?: PlanMakes } {
+    const makes = this.making.makes(id) ?? (id === 'openai' && this.record(id)?.by === 'login' && !this.record(id)?.problem && /./.test(this.record(id)?.planName ?? '') && !/free/i.test(this.record(id)!.planName!) ? { kinds: ['image' as const], needs: null } : null);
+    return makes ? { makes } : {};
+  }
 
   private renewing: Promise<void> | null = null;
   /**
@@ -728,6 +778,7 @@ export class ModelsService {
 
   private async planViews(snap: PaySnapshot): Promise<PlanView[]> {
     const spent = this.month();
+    await this.making.look();
     return Promise.all(
       PLAN_IDS.map(async (id): Promise<PlanView> => {
         const seller = PLAN_SELLER[id];
@@ -738,6 +789,7 @@ export class ModelsService {
             id, on: Boolean(s && !s.problem), by: s ? (s.login ? 'login' : 'key') : null, plan: s?.planName ?? null, account: s?.account ?? null, since: s?.since ?? null, used: null,
             outUntil: null, credits: null, installMb: null,
             problem: s?.problem ?? (s && rest > this.now ? `${PLAN_NAME[id]} says it has run out, and not for how long. Lobstack tries it again soon` : null),
+            ...this.makesOf(id),
           };
         }
         const r = this.record(id);
@@ -759,6 +811,7 @@ export class ModelsService {
           credits: id === 'openrouter' && on && spent ? { capUsd: spent.capUsd, spentUsd: Math.round(spent.spentUsd * 10_000) / 10_000, keepPrivate: spent.keepPrivate } : null,
           installMb: at && !at.installed ? at.mb : null,
           problem: r?.problem ?? (on && resting ? `${PLAN_NAME[id]} says it has run out, and not for how long. Lobstack tries it again soon` : null),
+          ...(on ? this.makesOf(id) : {}),
         };
       }),
     );

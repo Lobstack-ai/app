@@ -841,5 +841,25 @@ describe('plans that are companies in the catalog', () => {
     await k.service.key('deepseek', 'key_good_12345678');
     expect((await k.service.waysForBot(k.store.bots.get(bot.id)!, { alone: true }))!.ways.map((w) => w.paid.plan)).toEqual(['deepseek']);
   });
-});
 
+  it('says which connected companies make pictures and video, at the addresses their keys are really saved for', async () => {
+    const k = await kit();
+    company(k);
+    const makes = async (plan: PlanId) => (await planIn(k, plan)).makes;
+    expect(await makes('minimax')).toBeUndefined();
+    await k.service.key('minimax', 'sk-cp-good_12345678');
+    await k.service.key('huggingface', 'hf_good_12345678');
+    await k.service.key('deepseek', 'key_good_12345678');
+    /* As it is on disk: a saved key and the address it belongs to (keys.ts). */
+    const keys = new PlanKeys(k.vault, join(k.dir, 'provider.json'));
+    for (const plan of ['openai', 'googlegemini', 'x'] as const) await keys.write(plan, 'key_good_12345678');
+    expect(await makes('minimax')).toEqual({ kinds: ['image', 'video'], needs: 'Video needs Explore or a bigger plan' });
+    expect((await makes('huggingface'))?.kinds).toEqual(['image', 'video']);
+    expect(await makes('openai')).toEqual({ kinds: ['image'], needs: null });
+    expect((await makes('googlegemini'))?.kinds).toEqual(['image', 'video']);
+    expect((await makes('x'))?.kinds).toEqual(['image', 'video']);
+    expect(await makes('deepseek')).toBeUndefined();
+    k.flags.hereOnly = true;
+    expect(await makes('x')).toBeUndefined();
+  });
+});

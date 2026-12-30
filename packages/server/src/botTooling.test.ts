@@ -77,6 +77,7 @@ function everyTool(store: Store, bus: EventBus, bot: Bot, threadId: Id): LocalTo
     triggerHost: { service: {} as never },
     runRoutine: async () => ({ runId: 'r' }),
     desktop: { lastApp: () => 'Notes', act: async () => ({ ok: true }) },
+    making: { service: { can: () => false } as never, own: null, ownTool: false, begin: () => ({}) as never },
   };
   return buildLocalTools(ctx);
 }
@@ -99,6 +100,8 @@ describe('the tool list and the families the prompt describes', () => {
     // Logins, keys and payments are built by the orchestrator from the vaults
     // (loginTools.ts, secretTools.ts, checkoutTools.ts; credentials.test.ts).
     const elsewhere = new Set<string>([
+      // The clock, alarms and this computer, by the orchestrator in every run (alarms.test.ts).
+      ...(TOOL_FAMILIES.find((f) => f.id === 'basics')?.tools ?? []),
       // update_brief only in a channel thread; this world is a DM (harness.test.ts covers it).
       'update_brief',
       'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder', 'save_local_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',

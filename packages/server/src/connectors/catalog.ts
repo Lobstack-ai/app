@@ -2921,6 +2921,719 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'Log two hours on the onboarding task',
     ],
   },
+  /*
+   * THE STORE BATCH, 2026-12-30: thirty apps people ask for, each through its
+   * company's own hosted server (docs/connector-probe.md, store batch).
+   *
+   * Every one with a log-in answered an unauthenticated `initialize` with 401
+   * and advertises open registration. NOTHING HAS BEEN REGISTERED YET: a server
+   * that advertises it can still refuse us (Dropbox and Figma do). Run
+   * `scripts/probe-mcp-servers.mjs --register` on these before a release; any
+   * that refuses goes to `status: 'requested'` with a blocker and a note.
+   *
+   * Tool names are the vendor's own, from its docs; where the docs describe
+   * tools without naming them, none are guessed. Coda and Hugging Face take a
+   * pasted token, because neither registers an app that holds no secret.
+   */
+  // support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp
+  {
+    kind: 'trello',
+    label: 'Trello',
+    blurb: 'Boards, lists, cards, checklists and comments in Trello. Log in with your Trello account.',
+    transport: 'http',
+    url: 'https://mcp.trello.com/v1',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'projects',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'marketing', 'content'],
+    risk: 'writes',
+    tier: 'core',
+    examples: [
+      'What’s due on my Trello boards this week?',
+      'Add a card to Ideas for the spring sale',
+      'Move the logo card to Done and leave a comment',
+    ],
+  },
+  // basecamp.com/mcp. The person picks read-only or full access as they log in.
+  {
+    kind: 'basecamp',
+    label: 'Basecamp',
+    blurb:
+      'Projects, to-dos, messages, schedules and files in Basecamp. You choose read-only or full access when you log in.',
+    transport: 'http',
+    url: 'https://mcp.basecamp.com/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'projects',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'What’s overdue on the Website project?',
+      'Add a to-do for Sam to send the invoice Friday',
+      'Catch me up on the message board since Monday',
+    ],
+  },
+  // help.ticktick.com/articles/7438129581631995904. Takes a bearer token as well as a log-in.
+  {
+    kind: 'ticktick',
+    label: 'TickTick',
+    blurb: 'Your tasks, lists, habits and calendar in TickTick. Log in, or paste an API token.',
+    transport: 'http',
+    url: 'https://mcp.ticktick.com',
+    fields: [
+      {
+        key: 'token',
+        label: 'API token (instead of logging in)',
+        secret: true,
+        required: false,
+        help: 'In TickTick on the web, click your picture, then Settings, Account & Security, API Token.',
+      },
+    ],
+    sampleTools: ['search_task', 'create_task', 'update_task', 'complete_task', 'list_projects'],
+    category: 'projects',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'What do I have to do today?',
+      'Remind me to call the bank tomorrow at 3pm',
+      'Tick off everything on my shopping list',
+    ],
+  },
+  // dev.evernote.com/mcp (in beta), /mcp/tools and /mcp/faq ("Free (Basic) accounts aren’t included").
+  {
+    kind: 'evernote',
+    label: 'Evernote',
+    blurb:
+      'Find, read and write your notes, notebooks and tasks in Evernote. Needs a paid Evernote plan.',
+    transport: 'http',
+    url: 'https://mcp.evernote.com/mcp',
+    fields: [],
+    sampleTools: ['semantic_search', 'search_notes', 'get_note', 'create_note', 'create_task'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'content'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Find my notes from the kitchen remodel',
+      'Save this as a note in my Recipes notebook',
+      'What did I write about the Chicago trip?',
+    ],
+  },
+  // help.coda.io/hc/en-us/articles/44722661982989 (in beta) and coda.io/resources/mcp/tools-and-endpoints.
+  // A pasted token, not a log-in: its registration lists client_secret_post only, and the app registers with "none".
+  {
+    kind: 'coda',
+    label: 'Coda',
+    blurb:
+      'Read and edit your Coda docs, pages and tables. Free plans get a small number of requests each week.',
+    transport: 'http',
+    url: 'https://coda.io/apis/mcp',
+    fields: [
+      {
+        key: 'token',
+        label: 'API token',
+        secret: true,
+        required: true,
+        help: 'Set the restriction type to MCP, then pick read only or read and write. Encrypted on this computer.',
+        link: { url: 'https://coda.io/account?openDialog=CREATE_API_TOKEN&scopeType=mcp#apiSettings', label: 'Create a token in Coda' },
+      },
+    ],
+    sampleTools: ['search', 'page_read', 'page_create', 'table_rows_read', 'table_rows_manage'],
+    category: 'work',
+    auth: 'token',
+    status: 'available',
+    useCases: ['operations', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Summarise our team handbook',
+      'Add this week’s numbers to the Metrics table',
+      'Start a page with notes from today’s planning call',
+    ],
+  },
+  // docs.granola.ai/help-center/sharing/integrations/mcp
+  {
+    kind: 'granola',
+    label: 'Granola',
+    blurb: 'Your meeting notes in Granola. The free plan covers the last 30 days; transcripts need a paid plan.',
+    transport: 'http',
+    url: 'https://mcp.granola.ai/mcp',
+    fields: [],
+    sampleTools: ['search_meetings', 'get_meetings', 'search_transcripts', 'get_meeting_transcript', 'list_meeting_folders'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales', 'operations', 'people'],
+    risk: 'writes',
+    tier: 'core',
+    examples: [
+      'What did I promise in yesterday’s meetings?',
+      'Find every call where Acme talked about price',
+      'Write a follow-up from my 2pm meeting',
+    ],
+  },
+  // developers.fathom.ai/mcp-docs and /mcp-docs/tools. Every documented tool reads.
+  {
+    kind: 'fathom',
+    label: 'Fathom',
+    blurb: 'Your recorded meetings in Fathom: summaries, action items and transcripts. It can only read.',
+    transport: 'http',
+    url: 'https://api.fathom.ai/mcp',
+    fields: [],
+    sampleTools: ['list_meetings', 'get_meeting_summary', 'get_meeting_transcript', 'find_person', 'scan_meeting_summaries'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales', 'operations', 'people'],
+    risk: 'reads',
+    tier: 'standard',
+    examples: [
+      'Summarise my meetings from this week',
+      'What did the customer say about our price?',
+      'Get me ready for my call with Shreya',
+    ],
+  },
+  // support.read.ai/hc/en-us/articles/49381158409491
+  {
+    kind: 'read-ai',
+    label: 'Read AI',
+    blurb: 'Your meeting reports, notes and folders in Read AI.',
+    transport: 'http',
+    url: 'https://api.read.ai/mcp',
+    fields: [],
+    sampleTools: ['list_meetings', 'get_meeting_by_id', 'search_meeting_agent', 'list_folders', 'share_meeting_report'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales', 'operations', 'people'],
+    risk: 'messages',
+    tier: 'standard',
+    examples: [
+      'What were the action items from Tuesday’s call?',
+      'List last week’s meetings with the design team',
+      'Put all the hiring calls in one folder',
+    ],
+  },
+  // help.lucid.co/hc/en-us/articles/42578801807508. "Compatible with any MCP client."
+  {
+    kind: 'lucid',
+    label: 'Lucid',
+    blurb:
+      'Find, read and draw diagrams in Lucidchart and Lucidspark. On a team plan, an admin turns this on first.',
+    transport: 'http',
+    url: 'https://mcp.lucid.app/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'design',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'engineering'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Draw a flowchart of how we handle a refund',
+      'Find our org chart and tell me who runs support',
+      'Explain the network diagram in plain words',
+    ],
+  },
+  // help.superhuman.com/hc/en-us/articles/49810745762067
+  {
+    kind: 'superhuman',
+    label: 'Superhuman Mail',
+    blurb:
+      'Search, draft and send email, and manage your calendar, in Superhuman Mail. Needs a Business plan or higher.',
+    transport: 'http',
+    url: 'https://mcp.mail.superhuman.com/mcp',
+    fields: [],
+    sampleTools: ['query_email_and_calendar', 'list_threads', 'create_or_update_draft', 'send_draft', 'get_availability'],
+    category: 'calendar',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales', 'support', 'operations'],
+    risk: 'messages',
+    tier: 'standard',
+    examples: [
+      'Which emails still need a reply from me?',
+      'Draft an answer to Dana’s last email',
+      'Find a free hour on Thursday and add a call',
+    ],
+  },
+  // www.jotform.com/developers/mcp/for-ai and www.jotform.com/developers/llms.txt
+  {
+    kind: 'jotform',
+    label: 'Jotform',
+    blurb: 'Make forms, read the answers, and send documents to be signed, in Jotform.',
+    transport: 'http',
+    url: 'https://mcp.jotform.com',
+    fields: [],
+    sampleTools: ['create_form', 'edit_form', 'list_submissions', 'analyze_submissions', 'send_for_signature'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['operations', 'marketing', 'people'],
+    risk: 'messages',
+    tier: 'standard',
+    examples: [
+      'Make a sign-up form for our open house',
+      'How many people filled in the contact form today?',
+      'What do people complain about most in the survey?',
+    ],
+  },
+  // mailchimp.com/developer/mcp/guides/connect. Read is on, write and send are off, until the person turns them on at log-in.
+  {
+    kind: 'mailchimp',
+    label: 'Mailchimp',
+    blurb:
+      'Your audiences, campaigns and results in Mailchimp. Changing things and sending stay off unless you allow them as you log in.',
+    transport: 'http',
+    url: 'https://mcp.mailchimp.com/mcp',
+    fields: [],
+    sampleTools: ['mailchimp_get_campaigns', 'mailchimp_get_lists', 'mailchimp_get_search_members', 'mailchimp_post_campaigns'],
+    category: 'marketing',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing', 'content'],
+    risk: 'messages',
+    tier: 'core',
+    examples: [
+      'How did last week’s newsletter do?',
+      'Draft an email about our holiday hours',
+      'Who hasn’t opened anything in six months?',
+    ],
+  },
+  // developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server. Its docs name dynamic registration as supported.
+  // `?read-only=true` on the address removes every tool that changes anything.
+  {
+    kind: 'klaviyo',
+    label: 'Klaviyo',
+    blurb:
+      'Campaigns, flows, customer profiles and results in Klaviyo. The first time, a Klaviyo admin may need to approve it.',
+    transport: 'http',
+    url: 'https://mcp.klaviyo.com/mcp',
+    fields: [],
+    sampleTools: ['get_campaigns', 'get_campaign_report', 'get_flow_report', 'get_profiles', 'create_campaign'],
+    category: 'marketing',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing'],
+    risk: 'messages',
+    tier: 'standard',
+    examples: [
+      'Which emails brought in the most sales this month?',
+      'Is our abandoned cart flow doing better or worse?',
+      'Draft a campaign for customers who bought twice',
+    ],
+  },
+  // developer.hootsuite.com/ai-mcp/perch.md. Perch saves drafts and never publishes, so this is not `publishes`.
+  {
+    kind: 'hootsuite',
+    label: 'Hootsuite',
+    blurb:
+      'Draft posts and check results across your social accounts in Hootsuite. It saves drafts only; you publish them.',
+    transport: 'http',
+    url: 'https://mcp.hootsuite.com/perch',
+    fields: [],
+    sampleTools: ['get_social_profiles', 'list_drafts', 'create_draft', 'update_draft', 'query_analytics'],
+    category: 'social',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing', 'content'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Draft a post about our sale for every account',
+      'What’s planned on the calendar for next week?',
+      'Which posts did best last month?',
+    ],
+  },
+  // developer.close.com/mcp and /mcp/tools. Scopes leave out `mcp.write_destructive`, which holds send_email, send_sms,
+  // update_opportunity and every delete.
+  {
+    kind: 'close',
+    label: 'Close',
+    blurb:
+      'Leads, contacts, calls and deals in Close. It can add leads, tasks and email drafts, but not send or delete.',
+    transport: 'http',
+    url: 'https://mcp.close.com/mcp',
+    fields: [],
+    sampleTools: ['find_leads', 'find_opportunities', 'fetch_meeting_transcript', 'create_lead', 'create_draft_email'],
+    category: 'crm',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales'],
+    risk: 'writes',
+    tier: 'standard',
+    scopes: ['mcp.read', 'mcp.write_safe', 'offline_access'],
+    examples: [
+      'Which leads haven’t heard from us in two weeks?',
+      'Add Acme as a lead with Dana as the contact',
+      'Draft a follow-up email to everyone I called today',
+    ],
+  },
+  // docs.helpscout.com/article/1779. "The connector is read-only."
+  {
+    kind: 'help-scout',
+    label: 'Help Scout',
+    blurb: 'Search and sum up your support conversations and reports in Help Scout. It can only read.',
+    transport: 'http',
+    url: 'https://mcp.helpscout.net/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'crm',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['support'],
+    risk: 'reads',
+    tier: 'standard',
+    examples: [
+      'Show me the open conversations in Support',
+      'What did this customer last contact us about?',
+      'How happy were customers in January?',
+    ],
+  },
+  // developers.pandadoc.com/docs/getting-started-with-mcp, /docs/mcp-tools and /docs/mcp-authentication-and-permissions
+  // ("We support both client ID metadata documents and dynamic client registration").
+  {
+    kind: 'pandadoc',
+    label: 'PandaDoc',
+    blurb:
+      'Write proposals, quotes and contracts, send them to be signed, and see who has signed. Works on every PandaDoc plan.',
+    transport: 'http',
+    url: 'https://mcp.pandadoc.com/v1/mcp',
+    fields: [],
+    sampleTools: ['documents_search', 'documents_create', 'documents_send', 'documents_status_get', 'documents_reminder_send'],
+    category: 'work',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['sales', 'legal', 'operations'],
+    risk: 'messages',
+    tier: 'core',
+    examples: [
+      'Which contracts are still waiting on a signature?',
+      'Make a proposal for Acme from our usual template',
+      'Remind Dana to sign the agreement',
+    ],
+  },
+  // dev.wix.com/docs/sdk/articles/use-the-wix-mcp/about-the-wix-mcp. Can deploy and publish sites, and call any site API.
+  {
+    kind: 'wix',
+    label: 'Wix',
+    blurb: 'Build and run your Wix sites: pages, store, bookings, blog and forms.',
+    transport: 'http',
+    url: 'https://mcp.wix.com/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'design',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing', 'content', 'operations'],
+    risk: 'publishes',
+    tier: 'core',
+    examples: [
+      'List my Wix sites',
+      'What sold best in my store this month?',
+      'Write a blog post about our new menu',
+    ],
+  },
+  // www.framer.com/developers/mcp and /help/articles/framer-mcp. Publishes a site when asked.
+  {
+    kind: 'framer',
+    label: 'Framer',
+    blurb: 'Make pages, change layouts and update content in your Framer sites.',
+    transport: 'http',
+    url: 'https://mcp.framer.com/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'design',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['marketing', 'content'],
+    risk: 'publishes',
+    tier: 'standard',
+    examples: [
+      'Make a pricing page that matches my site',
+      'Change the homepage headline to this',
+      'List the collections in my project',
+    ],
+  },
+  // fal.ai/docs/documentation/setting-up/mcp (the address its docs give today is /mcp-relay)
+  {
+    kind: 'fal',
+    label: 'fal',
+    blurb: 'Make images, video, voices and music with over a thousand models. Uses your fal credits.',
+    transport: 'http',
+    url: 'https://mcp.fal.ai/mcp-relay',
+    fields: [],
+    sampleTools: ['search_models', 'get_pricing', 'run_model', 'submit_job', 'upload_file'],
+    category: 'media',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['content', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Make a picture of a red bike on a beach',
+      'What would a ten-second video cost?',
+      'Turn this product photo into a short clip',
+    ],
+  },
+  // help.runwayml.com/hc/en-us/articles/51931843164691 and runway.com/mcp.md
+  {
+    kind: 'runway',
+    label: 'Runway',
+    blurb: 'Make and edit video, images and sound with Runway. Uses your Runway credits.',
+    transport: 'http',
+    url: 'https://mcp.runwayml.com/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'media',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['content', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Make a five-second clip of waves at sunset',
+      'Bring this photo to life with a slow zoom',
+      'How many credits do I have left?',
+    ],
+  },
+  // help.descript.com/api-and-mcp/mcp-custom and /developers/mcp/overview
+  {
+    kind: 'descript',
+    label: 'Descript',
+    blurb:
+      'Edit video and podcasts by asking: cut clips, add captions, clean up sound. Uses your Descript minutes and credits.',
+    transport: 'http',
+    url: 'https://api.descript.com/v2/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'media',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['content', 'marketing'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Cut three short clips from my last podcast',
+      'Take out the ums and clean up the sound',
+      'Get me the transcript of the May interview',
+    ],
+  },
+  // huggingface.co/docs/hub/agents-mcp and github.com/huggingface/hf-mcp-server.
+  // A pasted token, not a log-in: its registration lists no "none" client, which is how the app registers.
+  // `?login` matters: without it the server answers anybody, token or not.
+  {
+    kind: 'huggingface',
+    label: 'Hugging Face',
+    blurb: 'Find AI models, datasets, papers and demo apps on Hugging Face.',
+    transport: 'http',
+    url: 'https://huggingface.co/mcp?login',
+    fields: [
+      {
+        key: 'token',
+        label: 'Access token',
+        placeholder: 'hf_...',
+        secret: true,
+        required: true,
+        help: 'A read token is enough to search. Encrypted on this computer.',
+        link: { url: 'https://huggingface.co/settings/tokens', label: 'Create a token on Hugging Face' },
+      },
+    ],
+    sampleTools: ['hf_fs', 'hf_jobs'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    useCases: ['engineering', 'content'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Find a small model that can transcribe audio',
+      'What are people saying about this model?',
+      'Find recent papers on robot grasping',
+    ],
+  },
+  // learning.postman.com/docs/reference/postman-api/postman-mcp-server/postman-mcp-remote-server.
+  // /minimal is the default set; /mcp holds 100+ tools.
+  {
+    kind: 'postman',
+    label: 'Postman',
+    blurb: 'Your API collections, workspaces, mocks and monitors in Postman.',
+    transport: 'http',
+    url: 'https://mcp.postman.com/minimal',
+    fields: [
+      {
+        key: 'token',
+        label: 'API key (instead of logging in)',
+        placeholder: 'PMAK-...',
+        secret: true,
+        required: false,
+        help: 'Only if you would rather not log in. When set, it is used instead.',
+        link: { url: 'https://go.postman.co/settings/me/api-keys', label: 'Postman API keys' },
+      },
+    ],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'List the collections in my team workspace',
+      'Add this request to the Payments collection',
+      'Make a mock server for the orders API',
+    ],
+  },
+  // context7.com/docs/howto/oauth (the /oauth address is the one that logs in)
+  {
+    kind: 'context7',
+    label: 'Context7',
+    blurb: 'Up-to-date guides for the code libraries your agents use, so they don’t work from old ones.',
+    transport: 'http',
+    url: 'https://mcp.context7.com/mcp/oauth',
+    fields: [],
+    sampleTools: ['resolve-library-id', 'query-docs'],
+    category: 'code',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering'],
+    risk: 'reads',
+    tier: 'standard',
+    examples: [
+      'How do I add a login page in the latest Next.js?',
+      'Check this code against the current Stripe guide',
+      'What changed in the newest version of React?',
+    ],
+  },
+  // neon.com/docs/ai/neon-mcp-server. The log-in page offers read only, and one project only.
+  {
+    kind: 'neon',
+    label: 'Neon',
+    blurb:
+      'Your Postgres databases on Neon: ask questions, look at tables, make test copies. You can pick read only when you log in.',
+    transport: 'http',
+    url: 'https://mcp.neon.tech/mcp',
+    fields: [],
+    sampleTools: ['list_projects', 'run_sql', 'inspect_database', 'explain_sql_statement'],
+    category: 'data',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering', 'operations'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'How many people signed up this week?',
+      'Which queries are slow right now?',
+      'What’s in the orders table?',
+    ],
+  },
+  // docs.netlify.com/build/build-with-ai/netlify-mcp-server. "Use https://mcp.netlify.com/mcp for new connections."
+  {
+    kind: 'netlify',
+    label: 'Netlify',
+    blurb: 'Put websites online with Netlify, and check on the ones you have.',
+    transport: 'http',
+    url: 'https://mcp.netlify.com/mcp',
+    fields: [],
+    // The vendor lists its tools by description only; the handshake gives the names.
+    sampleTools: [],
+    category: 'cloud',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering', 'marketing'],
+    risk: 'publishes',
+    tier: 'standard',
+    examples: [
+      'Put this folder online as a draft site',
+      'Why did the last deploy fail?',
+      'List my sites and when each last changed',
+    ],
+  },
+  // docs.railway.com/ai/mcp-server
+  {
+    kind: 'railway',
+    label: 'Railway',
+    blurb: 'Your apps and databases on Railway: check them, fix them, and roll out changes.',
+    transport: 'http',
+    url: 'https://mcp.railway.com',
+    fields: [],
+    sampleTools: ['list-projects', 'list-services', 'railway-agent', 'get-observability-dashboard', 'create-service-backup'],
+    category: 'cloud',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Is anything down in my projects?',
+      'Why did my last deploy crash?',
+      'Back up the production database',
+    ],
+  },
+  // grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp and /tools. Grafana Cloud only.
+  {
+    kind: 'grafana',
+    label: 'Grafana Cloud',
+    blurb:
+      'Dashboards, metrics, logs and incidents in Grafana Cloud. Have your Grafana address ready when you log in.',
+    transport: 'http',
+    url: 'https://mcp.grafana.com/mcp',
+    fields: [],
+    sampleTools: ['search_dashboards', 'query_prometheus', 'query_loki_logs', 'update_dashboard', 'create_incident'],
+    category: 'cloud',
+    auth: 'signin',
+    status: 'available',
+    useCases: ['engineering', 'operations'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Is anything on fire right now?',
+      'Show me errors from the shop in the last hour',
+      'Which dashboard covers the checkout page?',
+    ],
+  },
+  // www.kiwi.com/en/pages/mcp. No log-in at all. Results carry a booking link; it takes no payment itself.
+  // Its second tool, feedback-to-devs, writes to Kiwi.com, so the recipe should allow `search-flight` only.
+  {
+    kind: 'kiwi',
+    label: 'Kiwi.com',
+    blurb: 'Search flights by city, date and cabin, with a link to book each one. Nothing to log in to.',
+    transport: 'http',
+    url: 'https://mcp.kiwi.com',
+    fields: [],
+    sampleTools: ['search-flight'],
+    category: 'search',
+    auth: 'none',
+    status: 'available',
+    useCases: ['operations'],
+    risk: 'reads',
+    tier: 'standard',
+    examples: [
+      'Find a cheap flight from Chicago to Rome in May',
+      'What’s the fastest way to fly to Austin on Friday?',
+      'Two adults and a child to London, August 3 to 10',
+    ],
+  },
   {
     /*
      * RETIRED: built into every bot. Web search, page reading and a browser

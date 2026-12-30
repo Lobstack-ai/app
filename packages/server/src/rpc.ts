@@ -17,6 +17,7 @@ import {
   nowIso,
   personBrief,
   starterBrief,
+  playsFor,
   teamTemplate,
   templateAvatar,
   freeChannelName,
@@ -112,7 +113,8 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
-import { planHandlers } from './rpcPlan.js';
+import { alarmHandlers } from './rpcAlarms.js';
+import { cleanPlays, planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -410,6 +412,8 @@ export interface RpcDeps {
   /** "Sign in with Lobstack" for the engine. Injected by tests; otherwise one per daemon. */
   engineSignIn?: DeviceSignIn;
   scheduler: Scheduler;
+  /** The clock that rings (alarms.ts). Absent only in a test harness. */
+  alarms?: import('./alarms.js').Alarms;
   /** Every trigger source, the inbox poller, and the Test button. Absent in some tests. */
   triggers?: TriggerHub;
   vault: SecretVault;
@@ -765,6 +769,7 @@ export const handlers: HandlerMap = {
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
   ...planHandlers,
+  ...alarmHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -972,6 +977,7 @@ export const handlers: HandlerMap = {
     const live = deps.store.bots.list();
     const order = [team.lead, ...team.agents.filter((id) => id !== team.lead)];
     const bots: Bot[] = [];
+    const by = new Map<string, Id>();
     let made = 0;
     for (const id of order) {
       const t = botTemplate(id);
@@ -979,6 +985,7 @@ export const handlers: HandlerMap = {
       const same = live.find((b) => b.name.trim().toLowerCase() === t.name.toLowerCase());
       if (same) {
         bots.push(same);
+        by.set(id, same.id);
         continue;
       }
       let name = t.name;
@@ -1011,6 +1018,7 @@ export const handlers: HandlerMap = {
           ...(avatar ? { avatar } : {}),
         }),
       );
+      by.set(id, bots.at(-1)!.id);
       made += 1;
     }
     if (bots.length === 0) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That team has no agents to start with.');
@@ -1026,7 +1034,7 @@ export const handlers: HandlerMap = {
       proactive: true,
     });
     const brief = starterBrief(team.facts, nowIso(), () => newId('brf'));
-    deps.store.channels.update(channel0.id, { brief });
+    deps.store.channels.update(channel0.id, { brief, plays: playsFor(team, (agent) => by.get(agent)) });
     // The daily summary, on as the channel home's switch turns it on (it emits `channel.updated`).
     const channel = team.digest
       ? setDigest(deps, channel0.id, true)
@@ -1063,11 +1071,12 @@ export const handlers: HandlerMap = {
     let channel = p.memberBotIds ? deps.store.channels.setMembers(p.channelId, p.memberBotIds) : before;
     /* A lead who just left stops leading: the first member does, until someone is chosen. */
     const leadLeft = channel.leadBotId != null && !members.includes(channel.leadBotId) && p.leadBotId === undefined;
-    if (p.purpose !== undefined || p.leadBotId !== undefined || p.proactive !== undefined || leadLeft) {
+    if (p.purpose !== undefined || p.leadBotId !== undefined || p.proactive !== undefined || p.plays !== undefined || leadLeft) {
       channel = deps.store.channels.update(p.channelId, {
         ...(p.purpose !== undefined ? { purpose: p.purpose.trim().slice(0, 500) } : {}),
         ...(p.leadBotId !== undefined ? { leadBotId: p.leadBotId } : leadLeft ? { leadBotId: null } : {}),
         ...(p.proactive !== undefined ? { proactive: Boolean(p.proactive) } : {}),
+        ...(p.plays !== undefined ? { plays: cleanPlays(p.plays, members) } : {}),
       });
     }
 

@@ -1,4 +1,5 @@
 import type { AgentAccess } from './agentAccess.js';
+import type { TeamPlay } from './teams.js';
 import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
@@ -562,15 +563,18 @@ export interface Channel {
   proactive: boolean;
   /** The lead's daily summary routine for this channel, when it is on. */
   digestRoutineId: Id | null;
+  /** The jobs this team knows how to run (teams.ts). Migration 67. */
+  plays: TeamPlay[];
 }
 
 /** The team fields of a channel nobody has set up as a team: how every channel was before migration 52. */
-export const CHANNEL_TEAM_DEFAULTS: Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId'> = {
+export const CHANNEL_TEAM_DEFAULTS: Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId' | 'plays'> = {
   purpose: '',
   brief: null,
   leadBotId: null,
   proactive: false,
   digestRoutineId: null,
+  plays: [],
 };
 
 /** A channel's shared brief: what every member reads before it answers there. */
@@ -812,6 +816,19 @@ export interface RelayStep {
   error?: string | null;
   /** The person wants to say yes before this one starts. */
   ask?: boolean;
+  /** When the person said that yes. */
+  yesAt?: IsoDate | null;
+  /**
+   * This step looks at the work of the one before it, which another agent did.
+   * It passes, or the work goes back with what to fix (dispatch.ts).
+   */
+  check?: boolean;
+  /** How the check ended. Null while it hasn't, or when it never said. */
+  verdict?: 'passed' | 'back' | null;
+  /** How many times this check sent the work back. */
+  sentBack?: number;
+  /** On work that came back: what the check said to fix. */
+  fix?: string | null;
 }
 
 export type RelayState =
@@ -820,6 +837,18 @@ export type RelayState =
   | 'held'
   | 'done'
   | 'stopped';
+
+export type RelayHold =
+  /** The next step waits for the person's yes. */
+  | 'yes'
+  /** They paused it. */
+  | 'paused'
+  /** A check sent the work back as often as it may. A person decides. */
+  | 'back'
+  /** A check ended without saying whether it passed. */
+  | 'unsure'
+  /** The next step would start past what the job may spend. */
+  | 'cap';
 
 export interface Relay {
   steps: RelayStep[];
@@ -834,7 +863,13 @@ export interface Relay {
   /** What the model is told instead of the raw message (a slash command, a create), if anything. */
   ask?: string | null;
   /** Held on purpose: the next step waits for the person's yes, or they paused it. */
-  hold?: 'yes' | 'paused' | null;
+  hold?: RelayHold | null;
+  /** The team's job this is, when it is one. */
+  play?: { id: string; name: string } | null;
+  /** Not one more step once this much is spent, in dollars. */
+  capUsd?: number | null;
+  /** What it has cost so far: every run in its conversation, helpers too. */
+  spentUsd?: number;
   /** When it finished or was stopped. */
   endedAt?: IsoDate | null;
 }

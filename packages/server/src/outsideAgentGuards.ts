@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { botRuntime, type Bot, type PermissionAsk, type StartSessionSpec } from '@harness/core';
+import { botRuntime, type Bot, type MakeKind, type PermissionAsk, type StartSessionSpec } from '@harness/core';
 import { movesMoney } from './connectors/catalog.js';
 import type { Store } from '@harness/store';
 
@@ -44,6 +44,16 @@ export function terminalLine(command: string, args: readonly string[], platform:
 }
 
 /**
+ * Whether a call is our own make_image or make_video, or null for every other:
+ * a connector's tool of that name is its own. Read from the start of the
+ * target, so one that couldn't say which company still counts.
+ */
+export function makingOf(ask: Pick<PermissionAsk, 'server' | 'kind'> & { target?: string }): MakeKind | null {
+  if (ask.kind !== 'custom_tool' || ask.server) return null;
+  return (/^make_(image|video)(?![a-z_])/.exec(ask.target ?? '')?.[1] as MakeKind | undefined) ?? null;
+}
+
+/**
  * Whether a call may move money, for the approval gate.
  *
  * Our own connectors are judged by their catalogue id (`movesMoney`), which we
@@ -52,9 +62,13 @@ export function terminalLine(command: string, args: readonly string[], platform:
  * call an outside agent makes is treated as one that might (safety review,
  * round 2). That makes it asked every time, even on "Never ask", refused with
  * nobody watching, and never earnable.
+ *
+ * A video is the same (makeMedia/): it can cost dollars on the person's own
+ * account, so each one is its own yes.
  */
-export function mayMoveMoney(ask: Pick<PermissionAsk, 'server' | 'kind' | 'origin'>): boolean {
+export function mayMoveMoney(ask: Pick<PermissionAsk, 'server' | 'kind' | 'origin'> & { target?: string }): boolean {
   if (ask.kind === 'payment') return true;
+  if (makingOf(ask) === 'video') return true;
   if (ask.origin === 'outside_agent' && ask.kind === 'mcp') return true;
   return movesMoney(ask.server);
 }

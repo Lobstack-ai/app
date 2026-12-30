@@ -144,6 +144,24 @@ const SIMPLE_ICONS = {
   clickup: 'siClickup',
   zendesk: 'siZendesk',
   '1password': 'si1password',
+  // 2026-12-30, the store batch. NOT `siFathom`: that is Fathom Analytics, another company.
+  trello: 'siTrello',
+  basecamp: 'siBasecamp',
+  ticktick: 'siTicktick',
+  evernote: 'siEvernote',
+  coda: 'siCoda',
+  lucid: 'siLucid',
+  mailchimp: 'siMailchimp',
+  hootsuite: 'siHootsuite',
+  'help-scout': 'siHelpscout',
+  wix: 'siWix',
+  framer: 'siFramer',
+  huggingface: 'siHuggingface',
+  postman: 'siPostman',
+  neon: 'siNeon',
+  netlify: 'siNetlify',
+  railway: 'siRailway',
+  grafana: 'siGrafana',
 };
 
 /*
@@ -156,7 +174,8 @@ const SIMPLE_ICONS = {
  * below, as do the vendor-published marks the README there lists (HeyGen,
  * Higgsfield, Attio and the rest). pen.dev, ZoomInfo, ClimbX and Fireflies
  * keep the generic glyphs ConnectorIcon.tsx draws for what they do, never an
- * imitation of their marks (the README there says why each has no file).
+ * imitation of their marks (the README there says why each has no file). The
+ * thirteen from the store batch with no openly licensed mark are listed there too.
  */
 const ALIASES = {
   'linear-hosted': 'linear',

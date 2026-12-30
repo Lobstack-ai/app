@@ -47,6 +47,7 @@ export interface ToolFamily {
  */
 export const CODE_TOOLS: ReadonlySet<string> = new Set([
   'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder',
+  'clock', 'this_computer', 'notify_person', 'set_alarm', 'list_alarms', 'cancel_alarm',
   'astac_guide', 'describe_app', 'check_astac_program',
   'ask_human', 'remember', 'recall_memory', 'search_history',
   'list_skills', 'read_skill', 'list_library_files', 'read_library_file',
@@ -54,6 +55,16 @@ export const CODE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const TOOL_FAMILIES: readonly ToolFamily[] = [
+  {
+    id: 'basics',
+    title: 'Clock, alarms and this computer',
+    tools: ['clock', 'this_computer', 'notify_person', 'set_alarm', 'list_alarms', 'cancel_alarm', 'follow_up', 'set_sound_and_brightness'],
+    purpose:
+      'You run inside LobstackOS, on this computer, and these are always here. Each message says what time it is; clock ' +
+      'gives the exact time and other time zones, so never look the time up on the web. Asked for an alarm, a timer or a ' +
+      'reminder, set it with set_alarm and say when it rings. follow_up starts you again, once, later. this_computer says ' +
+      'what it is made of and how busy it is. notify_person puts one line on their screen.',
+  },
   {
     id: 'tables',
     title: 'Tables',
@@ -151,7 +162,7 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     tools: ['remember', 'remember_about_person', 'recall_memory', 'forget_memory', 'search_history'],
     purpose:
       'remember what the person corrects or decides; recall_memory and search_history before answering anything that ' +
-      'depends on earlier work. There are no one-off reminders: to follow something up later, offer a routine.',
+      'depends on earlier work. For a reminder use set_alarm, and to come back to something yourself, follow_up.',
   },
   {
     id: 'own_apps',
@@ -182,6 +193,15 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     title: 'Deliverables',
     tools: ['post_file', 'post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram', 'post_app', 'add_part'],
     purpose: 'Files for the person, as "How you deliver" says.',
+  },
+  {
+    id: 'making',
+    title: 'Pictures and video',
+    tools: ['make_image', 'make_video'],
+    purpose:
+      'A real picture or a short video, made by a company the person has connected, on their account. The tool says ' +
+      'which can and which cannot: pass that on as it is. Never say you made one unless the tool gave you a file name, ' +
+      'and never offer a drawing in code as if it were one.',
   },
   {
     id: 'jobs',
@@ -272,6 +292,41 @@ export const LOOKUP_TOOLS: readonly string[] = [
 ];
 
 /**
+ * What no run is ever without, whatever its allowlist says (Brandon,
+ * 2026-12-30: "nothing must lose file tools"). A schedule saved from a
+ * conversation that never opened a file used to be unable to keep a one-line
+ * log, and one with no clock asked a website for the time.
+ *
+ * HAVING A TOOL IS NOT BEING LET USE IT. The allowlist was never what kept a
+ * file safe: the gate is (prompt.ts `files`). It still asks for anything
+ * outside the agent's own folders, and with nobody there the card waits.
+ *
+ * Only a planning run goes without the ones that do something: it is there to
+ * say what it would do.
+ */
+export const ALWAYS_TOOLS: readonly string[] = [
+  'clock',
+  'this_computer',
+  'list_alarms',
+  'set_alarm',
+  'cancel_alarm',
+  'notify_person',
+  'read_local_file',
+  'list_local_folder',
+  'save_local_file',
+  'post_file',
+  'post_document',
+  'post_design',
+  'post_slides',
+  'post_spreadsheet',
+  'post_diagram',
+  'post_app',
+  'add_part',
+];
+/** The ones a planning run keeps: they only look. */
+const PLANNING_TOOLS: readonly string[] = ['clock', 'this_computer', 'list_alarms', 'read_local_file', 'list_local_folder'];
+
+/**
  * The siblings a used tool brings with it into a routine's allowlist.
  *
  * A routine is held to the tools of the run it was learned from, so it never
@@ -312,9 +367,10 @@ export function widenAllowlist(names: readonly string[], withhold: readonly stri
   return out;
 }
 
-/** Whether a local tool is offered under an allowlist: named in it, or a lookup. */
+/** Whether a local tool is offered under an allowlist: named in it, a lookup, or one no run is ever without. */
 export function allowedUnder(allowlist: readonly string[], tool: string): boolean {
-  return LOOKUP_TOOLS.includes(tool) || allowlist.includes(`${LOCAL_SERVER}/${tool}`);
+  const always = allowlist.includes(`${LOCAL_SERVER}/propose_plan`) ? PLANNING_TOOLS : ALWAYS_TOOLS;
+  return LOOKUP_TOOLS.includes(tool) || always.includes(tool) || allowlist.includes(`${LOCAL_SERVER}/${tool}`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -388,12 +444,12 @@ export function restrictionSection(r: Restriction): string {
       'your plan. Put the steps that need them in the plan -- do not ask the person to do those steps themselves.',
     routine:
       `This run is the routine${named}. A routine is held to the tools of the conversation it was learned from, plus ` +
-      'lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was missing ' +
+      'files, the clock, alarms and lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was missing ' +
       'and why. The person can ask you for that part in an ordinary conversation, where you have every tool, or save ' +
       'the routine again from a conversation where you used it (its Allowed tools, in Schedules, then include it).',
     trigger:
       `This run was started by the trigger${named}, which is held to the tools of the conversation it was saved from, ` +
-      'plus lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was ' +
+      'plus files, the clock, alarms and lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was ' +
       'missing. The person can ask you for that part in an ordinary conversation, or save the trigger again from a ' +
       'conversation where you used it.',
     other:

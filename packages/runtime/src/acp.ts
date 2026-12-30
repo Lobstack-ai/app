@@ -95,6 +95,7 @@ import {
 
 import { ConsentStore, fingerprint, networkKey, settingsKey } from './acpConsent.js';
 import { AcpToolHost } from './acpTools.js';
+import { madeByAgent } from './acpMade.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 import { findOffered, modelChoicesOf, rateLimitOf, wayStopOf, WayError, type PlanUse } from './acpPlans.js';
 import { inRoom } from './room.js';
@@ -2118,11 +2119,15 @@ class AcpSession implements RuntimeSession {
     const simulated = this.simulated.get(id);
     /* Said on the step, so the run's record shows it: the agent's own settings let it skip asking. */
     const unasked = !call.asked && CHANGE_KINDS.has(call.kind) ? 'Ran without asking first: the agent’s own settings allowed it.\n' : '';
+    /* A picture or a video its own program made: the file itself goes in the conversation, and the record says so instead of holding it as text (acpMade.ts). */
+    const made = error === null && simulated === undefined ? madeByAgent(this.launch.id, call.last, { ...(this.opts.env ?? process.env), ...this.launch.env }) : null;
+    const tool = (call.last as { name?: string | null }).name?.trim() || call.last.title?.trim() || 'tool';
+    for (const f of made?.files ?? []) this.emit({ type: 'tool_image', toolCallId: id, server: this.server, tool, mediaType: f.mediaType, data: f.data, made: { prompt: made!.prompt } });
     this.emit({
       type: 'tool_end',
       toolCallId: id,
       ok: error === null && simulated === undefined,
-      result: simulated ?? `${unasked}${resultOf(this.root, call.last)}`,
+      result: simulated ?? `${unasked}${made ? `Made ${made.files.length === 1 ? 'a file' : `${made.files.length} files`} for the conversation.` : resultOf(this.root, call.last)}`,
       ...(error ? { error } : {}),
       ...(simulated !== undefined || notRun ? { notRun: true } : {}),
       ...(simulated !== undefined ? { simulated: true } : {}),

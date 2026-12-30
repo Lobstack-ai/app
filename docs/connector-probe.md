@@ -416,3 +416,72 @@ machine. Its tools are from 1Password's developer docs (`append_variables`, `aut
 `list_environments`, `list_variables`, `list_local_env_files`). The docs do not say whether the
 server runs on Windows; Codex, the Kiro plugin and mounted .env files are documented as Mac and
 Linux only. A first Test in the app on each OS is the proof.
+
+## 2026-12-30: the store batch, thirty apps people ask for
+
+**NOT FINISHED: this batch still needs the `--register` run before release.** What is below is
+discovery only, run 2026-12-30 (07:04 UTC). No client was registered with any of these companies and
+nobody has logged in. Advertised registration is not the same as registration that accepts us
+(Dropbox and Figma refuse). Run this once, from the repo root, then put its last three columns in the table:
+
+```sh
+NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register --only="trello,basecamp,ticktick,evernote,granola,fathom,read ai,lucid,superhuman,jotform,mailchimp,klaviyo,hootsuite,close,help scout,pandadoc,wix,framer,fal,runway,descript,postman,context7,neon,netlify,railway,grafana"
+```
+
+Any that refuses goes to `status: 'requested'` in `catalog.ts`, with a `blocker` and a `pendingNote`.
+Coda, Hugging Face and Kiwi.com are left out of the command on purpose: the app registers with none of them.
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Trello | https://mcp.trello.com/v1 | 401 + WWW-Authenticate | https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3 | yes | yes | yes | — | — | DCR + PKCE |
+| Basecamp | https://mcp.basecamp.com/mcp | 401 + WWW-Authenticate | https://app.basecamp.com | yes | yes | yes | — | — | DCR + PKCE |
+| TickTick | https://mcp.ticktick.com | 401 + WWW-Authenticate | https://ticktick.com/ | yes | yes | no | — | — | DCR + PKCE |
+| Evernote | https://mcp.evernote.com/mcp | 401 + WWW-Authenticate | https://accounts.evernote.com | yes | yes | no | — | — | DCR + PKCE |
+| Granola | https://mcp.granola.ai/mcp | 401 + WWW-Authenticate | https://mcp-auth.granola.ai | yes | yes | yes | — | — | DCR + PKCE |
+| Fathom | https://api.fathom.ai/mcp | 401 + WWW-Authenticate | https://api.fathom.ai | yes | yes | no | — | — | DCR + PKCE |
+| Read AI | https://api.read.ai/mcp | 401 + WWW-Authenticate | https://authn.read.ai/ | yes | yes | no | — | — | DCR + PKCE |
+| Lucid | https://mcp.lucid.app/mcp | 401 | https://mcp.lucid.app | yes | yes | yes | — | — | DCR + PKCE |
+| Superhuman Mail | https://mcp.mail.superhuman.com/mcp | 401 + WWW-Authenticate | https://mcp.auth.mail.superhuman.com | yes | yes | yes | — | — | DCR + PKCE |
+| Jotform | https://mcp.jotform.com | 401 | https://oauth2.jotform.com | yes | yes | no | — | — | DCR + PKCE |
+| Mailchimp | https://mcp.mailchimp.com/mcp | 401 + WWW-Authenticate | https://oauth.mailchimp.com | yes | yes | yes | — | — | DCR + PKCE |
+| Klaviyo | https://mcp.klaviyo.com/mcp | 401 + WWW-Authenticate | https://mcp.klaviyo.com | yes | yes | yes | — | — | DCR + PKCE |
+| Hootsuite | https://mcp.hootsuite.com/perch | 401 + WWW-Authenticate | https://platform.hootsuite.com | yes | yes | no | — | — | DCR + PKCE |
+| Close | https://mcp.close.com/mcp | 401 + WWW-Authenticate | https://api.close.com | yes | yes | no | — | — | DCR + PKCE |
+| Help Scout | https://mcp.helpscout.net/mcp | 401 + WWW-Authenticate | https://mcp.helpscout.net | yes | yes | no | — | — | DCR + PKCE |
+| PandaDoc | https://mcp.pandadoc.com/v1/mcp | 401 + WWW-Authenticate | https://app.pandadoc.com/ | yes | yes | yes | — | — | DCR + PKCE |
+| Wix | https://mcp.wix.com/mcp | 401 + WWW-Authenticate | https://mcp.wix.com | yes | yes | no | — | — | DCR + PKCE |
+| Framer | https://mcp.framer.com/mcp | 401 + WWW-Authenticate | https://api.framer.com/auth/oauth | yes | yes | no | — | — | DCR + PKCE |
+| fal | https://mcp.fal.ai/mcp-relay | 401 + WWW-Authenticate | https://authkit.fal.ai | yes | yes | yes | — | — | DCR + PKCE |
+| Runway | https://mcp.runwayml.com/mcp | 401 + WWW-Authenticate | https://mcp.runwayml.com | yes | yes | no | — | — | DCR + PKCE |
+| Descript | https://api.descript.com/v2/mcp | 401 + WWW-Authenticate | https://auth.descript.com | yes | yes | yes | — | — | DCR + PKCE |
+| Postman | https://mcp.postman.com/minimal | 401 + WWW-Authenticate | https://mcp.postman.com | yes | yes | yes | — | — | DCR + PKCE |
+| Context7 | https://mcp.context7.com/mcp/oauth | 401 + WWW-Authenticate | https://clerk.context7.com | yes | yes | yes | — | — | DCR + PKCE |
+| Neon | https://mcp.neon.tech/mcp | 401 + WWW-Authenticate | https://mcp.neon.tech | yes | yes | yes | — | — | DCR + PKCE |
+| Netlify | https://mcp.netlify.com/mcp | 401 + WWW-Authenticate | https://mcp.netlify.com/ | yes | yes | no | — | — | DCR + PKCE |
+| Railway | https://mcp.railway.com | 401 + WWW-Authenticate | https://backboard.railway.com | yes | yes | yes | — | — | DCR + PKCE |
+| Grafana Cloud | https://mcp.grafana.com/mcp | 401 + WWW-Authenticate | https://mcp.grafana.com/mcp | yes | yes | yes | — | — | DCR + PKCE |
+| Coda | https://coda.io/apis/mcp | 401 + WWW-Authenticate | https://coda.io | yes | yes | no | — | — | DCR + PKCE |
+| Hugging Face | https://huggingface.co/mcp?login | 429 | https://huggingface.co | yes | yes | yes | — | — | DCR + PKCE |
+| Kiwi.com | https://mcp.kiwi.com | 200 | — | no | no | no | — | — | HTTP 200 — no protected-resource metadata (Resource server does not implement OAuth 2.0 Protected Resource Metadata.) |
+
+Hugging Face answered **429** (too many requests) in this run. Minutes earlier `?login` answered 401
+with no token and with a made-up one, while plain `/mcp` answered 200 with no token. So the `?login`
+address is the one used, and the check asks `https://huggingface.co/api/whoami-v2`, which also
+answered a made-up token with 401. Coda answered a made-up token with 401.
+
+### What it decided (store batch)
+
+**Standard MCP log-in, if registration accepts us**: the first twenty-seven rows. TickTick and Postman
+also take a pasted token. Close is asked for `mcp.read mcp.write_safe offline_access` only: its docs
+put sending, updating deals and deleting under `mcp.write_destructive`.
+
+**Token**: Coda and Hugging Face. Both advertise registration, but neither lists `none` as a token
+auth method, which is how the app registers.
+
+**Open**: Kiwi.com, with `search-flight` only. Its other tool, `feedback-to-devs`, writes to Kiwi.com.
+
+**Publishing** (`risk: 'publishes'`): Wix and Framer. Hootsuite is `writes`: its Perch server saves
+drafts and does not publish.
+
+**No tool was called.** Tool names in the catalogue are from each vendor's docs, or left empty where
+the docs do not name them.

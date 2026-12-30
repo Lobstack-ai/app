@@ -822,6 +822,16 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     logins,
     credentials,
     printing,
+    /* What Settings › About and Work › Performance show, for the agents that live here. */
+    computer: {
+      about: async () => {
+        const a = (await computer?.more.about()) ?? {};
+        return { ...a, ...(names.name ? { name: names.name } : {}) };
+      },
+      load: () => machineWatch.load(),
+      ...(computer ? { state: () => computer.state(), setSound: (change) => computer.setSound(change), setBrightness: (level) => computer.setBrightness(level) } : {}),
+      battery: () => energy?.battery() ?? Promise.resolve(null),
+    },
     ownApps: {
       mail,
       calendar,
@@ -1056,6 +1066,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get workspaceDir() {
       return workspaces.active().dir;
     },
+    get alarms() {
+      return workspaces.active().alarms;
+    },
     get scheduler() {
       return workspaces.active().scheduler;
     },
@@ -1233,6 +1246,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       next: () => (agentPause.on ? null : nextIn(workspaces.opened(), Date.now(), offset)),
       inboxes: () => (agentPause.on ? [] : inboxesIn(workspaces.opened())),
       woke: () => {
+        for (const w of workspaces.opened()) w.alarms.look();
         for (const w of workspaces.opened()) void w.scheduler.tick().catch((err: unknown) => log().error('cloud', 'schedules could not be checked', { err }));
         triggerHub.lookNow();
       },

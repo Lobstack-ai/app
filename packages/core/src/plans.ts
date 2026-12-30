@@ -8,6 +8,8 @@
  * agent's model never has to change because a plan ran out or was logged out.
  */
 
+import type { PlanMakes } from './making.js';
+
 export type PlanId = 'claude' | 'openai' | 'googlegemini' | 'githubcopilot' | 'x' | 'kimi' | 'mistralai' | 'huggingface' | 'deepseek' | 'openrouter' | 'opencode' | 'minimax' | 'ollama' | 'stepfun' | 'poe';
 export const PLAN_IDS: readonly PlanId[] = ['claude', 'openai', 'googlegemini', 'githubcopilot', 'x', 'kimi', 'mistralai', 'huggingface', 'deepseek', 'openrouter', 'opencode', 'minimax', 'ollama', 'stepfun', 'poe'];
 
@@ -58,6 +60,8 @@ export interface PlanView {
   installMb: number | null;
   /** Why it isn't working, in one plain line. */
   problem: string | null;
+  /** Pictures and video agents can make with it (making.ts). Absent: none, or it isn't connected. */
+  makes?: PlanMakes;
 }
 
 export interface ModelMaker {
