@@ -426,6 +426,17 @@ describe('a cloud computer that let go', () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
+  it('lets go by itself when nobody is there, and stays gone', async () => {
+    const { conn, timers } = door();
+    conn.rest();
+    expect(conn.status()).toBe('connecting');
+    FakeSocket.instances[0]!.open();
+    conn.rest();
+    expect(conn.status()).toBe('asleep');
+    expect(timers).toHaveLength(0);
+    await expect(conn.request('system.bootstrap', {} as never)).rejects.toMatchObject({ code: 'unreachable' });
+  });
+
   it('an ordinary break is still an ordinary break', async () => {
     const { conn } = door();
     FakeSocket.instances[0]!.open();
