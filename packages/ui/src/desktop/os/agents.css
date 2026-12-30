@@ -111,9 +111,6 @@
 .lobos .os-fields input:not([type='radio']) {
   width: 100%;
 }
-.lobos .os-fields.os-in {
-  padding: 4px 16px 16px;
-}
 .lobos .os-words {
   min-height: 260px;
   padding: 12px;

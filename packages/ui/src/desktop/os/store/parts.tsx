@@ -100,10 +100,10 @@ export function ActButton({ act, name, big = false }: { act: Act; name: string; 
   );
 }
 
-export function Card({ l, kind = l.kind, act, onOpen }: { l: Listing; kind?: string; act: Act; onOpen: () => void }): JSX.Element {
+export function Card({ l, kind = l.kind, act, onOpen, photo = true }: { l: Listing; kind?: string; act: Act; onOpen: () => void; photo?: boolean }): JSX.Element {
   return (
     <div
-      className={`${p('st-card')}${l.photo ? ' os-pcard' : ''}`}
+      className={`${p('st-card')}${l.photo && photo ? ' os-pcard' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${l.name}. ${l.line}`}
@@ -114,7 +114,7 @@ export function Card({ l, kind = l.kind, act, onOpen }: { l: Listing; kind?: str
         onOpen();
       }}
     >
-      {l.photo ? <img src={`/store/robots/${l.photo}-s.webp`} alt="" loading="lazy" decoding="async" /> : <Face mark={l.mark} size={48} name={l.name} />}
+      {l.photo && photo ? <img src={`/store/robots/${l.photo}-s.webp`} alt="" loading="lazy" decoding="async" /> : <Face mark={l.mark} size={48} name={l.name} />}
       <span className={p('st-cb')}>
         <b className={p('clip')}>{l.name}</b>
         <small className={p('muted clip')}>{l.line}</small>
@@ -213,8 +213,8 @@ export const Touches = ({ l }: { l: Listing }): JSX.Element => (
           <li key={t[1]} data-k={k}>
             <G i={({ yes: 'check', ask: 'warn', no: 'x' } as const)[k]} s={16} />
             <span>
-              {t[1]}
-              {k === 'yes' ? null : <small>{k === 'ask' ? 'Asks you first, every time' : 'Can’t'}</small>}
+              {k === 'no' ? `Can’t ${t[1].charAt(0).toLowerCase()}${t[1].slice(1)}` : t[1]}
+              {k === 'ask' ? <small>Asks you first, every time</small> : null}
             </span>
           </li>
         )),

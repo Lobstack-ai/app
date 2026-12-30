@@ -203,6 +203,8 @@
 .lobos .p-st-card.os-pcard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: start;
   gap: 0 12px;
   padding: 0 0 16px;
   overflow: hidden;

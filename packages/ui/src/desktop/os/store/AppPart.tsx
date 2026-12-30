@@ -244,7 +244,7 @@ export function Connection({ connector, entry, onAnother, onPick }: { connector:
         </button>
         {open ? (
           <form
-            className="os-fields os-in"
+            className="os-fields"
             autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault();

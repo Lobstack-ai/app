@@ -66,6 +66,7 @@ export function ItemPage({
   ];
 
   const warn = l.cannot ?? (connector?.status === 'error' ? `${l.name} isn’t working. ${connector.statusMessage?.split('\n')[0] ?? 'Its log-in may have run out'}` : l.update ? 'New words are ready for it. They wait for your yes' : room && !room.ok ? `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb}` : room?.tight ? 'Fits on this computer, but leaves little memory for anything else' : null);
+  const about = beyond(l.about, l.line);
   const says = l.template?.systemPrompt ?? (l.skill && !skill ? skillText(l.skill.key) : null);
 
   const by = l.ours && l.shelf !== 'apps' ? 'Lobstack' : (l.maker ?? (l.ours ? 'Lobstack' : 'You'));
@@ -87,9 +88,11 @@ export function ItemPage({
           <div className="os-it-t">
             <h1>{l.name}</h1>
             <p>{l.line}</p>
-            <button type="button" className={p('link')} onClick={onMaker}>
-              {by}
-            </button>
+            {by !== l.name ? (
+              <button type="button" className={p('link')} onClick={onMaker}>
+                {by}
+              </button>
+            ) : null}
           </div>
           <ActButton act={act} name={l.name} big />
         </div>
@@ -125,7 +128,7 @@ export function ItemPage({
       ) : null}
       <div className="os-it-b">
       <div className="os-it-m">
-      <About text={l.about} />
+      {about ? <About text={about} /> : null}
       {l.model ? (
         <Blk title="On This Computer" note={here.detect ? `${Math.round(here.detect.hardware.ramMb / 1024)} GB${here.detect.hardware.gpus[0] ? ` · ${here.detect.hardware.gpus[0].name}` : ''}` : 'Reading…'}>
           {room ? (
@@ -263,6 +266,12 @@ export function ItemPage({
     </div>
   );
 }
+
+/** What it is, without saying the line at the top again. */
+export const beyond = (about: string, line: string): string => {
+  const head = line.trim().replace(/\.$/, '');
+  return about.trim().toLowerCase().startsWith(head.toLowerCase()) ? about.trim().slice(head.length).replace(/^[\s.]+/, '') : about.trim();
+};
 
 /** Where a package or a model lives, on its own site. */
 function pageOf(l: Listing): string | null {

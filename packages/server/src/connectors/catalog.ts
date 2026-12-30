@@ -467,7 +467,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'GitLab',
     blurb:
       'Issues, merge requests, pipelines and repository files on gitlab.com, through GitLab’s own server. ' +
-      'Sign in with GitLab; nothing to paste.',
+      'Log in with GitLab; nothing to paste.',
     transport: 'http',
     url: 'https://gitlab.com/api/v4/mcp',
     fields: [],
@@ -575,7 +575,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'linear-hosted',
     label: 'Linear',
-    blurb: 'Issues, projects and cycles. Sign in with Linear; nothing to paste.',
+    blurb: 'Issues, projects and cycles. Log in with Linear; nothing to paste.',
     transport: 'http',
     url: 'https://mcp.linear.app/mcp',
     fields: [],
@@ -591,7 +591,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'notion-hosted',
     label: 'Notion',
-    blurb: 'Search, read and write pages and databases. Sign in with Notion and pick what it can see.',
+    blurb: 'Search, read and write pages and databases. Log in with Notion and pick what it can see.',
     transport: 'http',
     url: 'https://mcp.notion.com/mcp',
     fields: [],
@@ -607,7 +607,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'atlassian',
     label: 'Jira and Confluence',
-    blurb: 'Atlassian’s own server: Jira issues and Confluence pages, as you, after you sign in.',
+    blurb: 'Atlassian’s own server: Jira issues and Confluence pages, as you, after you log in.',
     transport: 'http',
     url: 'https://mcp.atlassian.com/v1/mcp',
     fields: [],
@@ -708,7 +708,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Figma (desktop app)',
     blurb:
       'The design you have selected in Figma, read by the server Figma’s own desktop app runs on this ' +
-      'computer. Figma must be open, with its MCP server turned on in Preferences. Nothing to sign in to.',
+      'computer. Figma must be open, with its MCP server turned on in Preferences. Nothing to log in to.',
     transport: 'http',
     url: 'http://127.0.0.1:3845/mcp',
     fields: [],
@@ -724,7 +724,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'supabase-hosted',
     label: 'Supabase',
-    blurb: 'Tables, SQL, migrations and logs for one project. Sign in with Supabase; read-only unless you allow changes.',
+    blurb: 'Tables, SQL, migrations and logs for one project. Log in with Supabase; read-only unless you allow changes.',
     transport: 'http',
     url: 'https://mcp.supabase.com/mcp',
     fields: [
@@ -759,19 +759,19 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'airtable-hosted',
     label: 'Airtable',
-    blurb: 'Bases, tables and records, through Airtable’s own server. Sign in, or paste a personal access token.',
+    blurb: 'Bases, tables and records, through Airtable’s own server. Log in, or paste a personal access token.',
     transport: 'http',
     url: 'https://mcp.airtable.com/mcp',
     fields: [
       {
         key: 'token',
-        label: 'Personal access token (instead of signing in)',
+        label: 'Personal access token (instead of logging in)',
         placeholder: 'pat...',
         secret: true,
         required: false,
         help:
-          'Only if you would rather not sign in. Grant it only the bases an agent should reach; when set it ' +
-          'is used instead of the sign-in.',
+          'Only if you would rather not log in. Grant it only the bases an agent should reach; when set it ' +
+          'is used instead of the log-in.',
         link: { url: 'https://airtable.com/create/tokens/new', label: 'Create an Airtable token' },
       },
     ],
@@ -819,18 +819,18 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'stripe-hosted',
     label: 'Stripe',
-    blurb: 'Customers, payments, invoices and subscriptions, through Stripe’s own server. Sign in, or paste an agent key.',
+    blurb: 'Customers, payments, invoices and subscriptions, through Stripe’s own server. Log in, or paste an agent key.',
     transport: 'http',
     url: 'https://mcp.stripe.com',
     fields: [
       {
         key: 'token',
-        label: 'Agent API key (instead of signing in)',
+        label: 'Agent API key (instead of logging in)',
         placeholder: 'rk_live_...',
         secret: true,
         required: false,
         help:
-          'Better than signing in for an agent that runs on its own: Stripe ends a sign-in after 14 days. On Stripe’s API keys page, ' +
+          'Better than logging in for an agent that runs on its own: Stripe ends a log-in after 14 days. On Stripe’s API keys page, ' +
           'choose Create secret key, then “Giving an AI agent access to operate your account”, with read permissions only. ' +
           'From January 11, 2027, Stripe refuses other keys here.',
         link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
@@ -938,20 +938,20 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     kind: 'perplexity',
     label: 'Perplexity',
     blurb:
-      'Web search and cited answers from Perplexity’s API. Sign in and pick your API organisation, or paste an API ' +
+      'Web search and cited answers from Perplexity’s API. Log in and pick your API organisation, or paste an API ' +
       'key. Usage is billed to your Perplexity API account.',
     transport: 'http',
     url: 'https://api.perplexity.ai/mcp',
     fields: [
       {
         key: 'token',
-        label: 'API key (instead of signing in)',
+        label: 'API key (instead of logging in)',
         placeholder: 'pplx-...',
         secret: true,
         required: false,
         help:
-          'Only if you would rather not sign in: a key from your Perplexity API settings. When set it is used ' +
-          'instead of the sign-in, and calls are billed to it.',
+          'Only if you would rather not log in: a key from your Perplexity API settings. When set it is used ' +
+          'instead of the log-in, and calls are billed to it.',
       },
     ],
     sampleTools: ['perplexity_search', 'perplexity_ask', 'perplexity_research', 'perplexity_reason'],
@@ -1056,7 +1056,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Azure',
     blurb:
       'Your Azure subscriptions through Microsoft’s own Azure MCP server, running on this computer with your ' +
-      'az login. Read-only unless you allow changes. Needs the Azure CLI, signed in.',
+      'az login. Read-only unless you allow changes. Needs the Azure CLI, logged in.',
     transport: 'stdio',
     package: '@azure/mcp',
     fields: [
@@ -1443,7 +1443,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'canva',
     label: 'Canva',
-    blurb: 'Search, create, edit and export designs in Canva, with your brand kit. Sign in with Canva.',
+    blurb: 'Search, create, edit and export designs in Canva, with your brand kit. Log in with Canva.',
     transport: 'http',
     url: 'https://api.canva.com/connect/v1/mcp',
     fields: [],
@@ -1509,7 +1509,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     risk: 'writes',
     tier: 'standard',
     blocker: 'vendor',
-    pendingNote: 'Dropbox lets pre-registered partners sign in only. Waiting on Dropbox to register Lobstack.',
+    pendingNote: 'Dropbox lets pre-registered partners log in only. Waiting on Dropbox to register Lobstack.',
     examples: ['Find the signed contract for Acme', 'Summarise the PDFs in the Research folder', 'What changed in Shared this week?'],
   },
   /*
@@ -1555,7 +1555,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     risk: 'writes',
     tier: 'standard',
     blocker: 'lobstack-app',
-    pendingNote: 'Zoom lets only registered apps sign in. Waiting on Lobstack’s app to be published on the Zoom Marketplace.',
+    pendingNote: 'Zoom lets only registered apps log in. Waiting on Lobstack’s app to be published on the Zoom Marketplace.',
     examples: ['What meetings do I have tomorrow?', 'Summarise the recording of today’s standup', 'Schedule a call with Dana on Friday at 2pm'],
   },
   {
@@ -1594,7 +1594,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     tier: 'specialist',
     blocker: 'vendor',
     money: true,
-    pendingNote: 'Meta lets only approved apps sign in to its Ads server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    pendingNote: 'Meta lets only approved apps log in to its Ads server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
     examples: ['How did last week’s campaigns perform?', 'Which ad has the lowest cost per click?', 'Pause the ad set that is over budget'],
   },
   {
@@ -1631,7 +1631,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     risk: 'publishes',
     tier: 'standard',
     blocker: 'vendor',
-    pendingNote: 'Meta lets only approved apps sign in to its Instagram server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    pendingNote: 'Meta lets only approved apps log in to its Instagram server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
     examples: ['Which of my posts did best this month?', 'Draft a caption for this photo', 'How many followers did I gain this week?'],
   },
   {
@@ -1649,7 +1649,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     risk: 'messages',
     tier: 'standard',
     blocker: 'vendor',
-    pendingNote: 'Meta lets only approved apps sign in to its WhatsApp Business server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
+    pendingNote: 'Meta lets only approved apps log in to its WhatsApp Business server, and refuses Lobstack’s today. Waiting on Meta’s approval.',
     examples: ['Which of my message templates were approved?', 'Draft a template for order updates', 'Is our webhook set up correctly?'],
   },
   {
@@ -1684,7 +1684,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     risk: 'writes',
     tier: 'specialist',
     blocker: 'lobstack-app',
-    pendingNote: 'Shopify lets only registered apps sign in to its store server. Waiting on Shopify to approve Lobstack’s app.',
+    pendingNote: 'Shopify lets only registered apps log in to its store server. Waiting on Shopify to approve Lobstack’s app.',
     examples: ['What sold best this week?', 'Which products are low on stock?', 'Find the order for this customer’s email'],
   },
   {
@@ -1796,8 +1796,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     tier: 'specialist',
     blocker: 'unseen',
     pendingNote:
-      'Scrap.io’s server accepts Lobstack’s sign-in, but its tools are not published and have not been seen with ' +
-      'a real account yet. Listed until a sign-in shows what it offers.',
+      'Scrap.io’s server accepts Lobstack’s log-in, but its tools are not published and have not been seen with ' +
+      'a real account yet. Listed until a log-in shows what it offers.',
     examples: ['How many estate agents in Lyon have an email address?', 'Export Bordeaux restaurants rated above 4 with an email', 'Find businesses within 10 km of Nantes with a mobile number'],
   },
   {
@@ -1805,17 +1805,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Hunter',
     blurb:
       'Find and verify professional email addresses, and enrich people and companies, through Hunter’s own server. ' +
-      'Sign in, or paste an API key. Searches and verifications use your Hunter plan’s credits.',
+      'Log in, or paste an API key. Searches and verifications use your Hunter plan’s credits.',
     transport: 'http',
     url: 'https://mcp.hunter.io/mcp',
     fields: [
       {
         key: 'token',
-        label: 'API key (instead of signing in)',
+        label: 'API key (instead of logging in)',
         placeholder: 'Your Hunter API key',
         secret: true,
         required: false,
-        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Encrypted on this computer, never in the workspace database.',
+        help: 'Only if you would rather not log in. When set it is used instead of the log-in. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://hunter.io/api-keys', label: 'Hunter API keys' },
       },
     ],
@@ -1855,17 +1855,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'ClimbX',
     blurb:
       'Grow an X account: drafts in your own voice, outlier posts to learn from, scheduling and analytics, through ' +
-      'ClimbX’s own server. Sign in with ClimbX, or paste an API key.',
+      'ClimbX’s own server. Log in with ClimbX, or paste an API key.',
     transport: 'http',
     url: 'https://climbx.so/mcp',
     fields: [
       {
         key: 'token',
-        label: 'API key (instead of signing in)',
+        label: 'API key (instead of logging in)',
         placeholder: 'climbx_sk_...',
         secret: true,
         required: false,
-        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in. Encrypted on this computer, never in the workspace database.',
+        help: 'Only if you would rather not log in. When set it is used instead of the log-in. Encrypted on this computer, never in the workspace database.',
         link: { url: 'https://climbx.so/account/settings/api', label: 'ClimbX API keys' },
       },
     ],
@@ -1923,17 +1923,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Apify',
     blurb:
       'Run any of Apify’s thousands of ready-made scrapers and read their results, through Apify’s own server. ' +
-      'Sign in, or paste an API token. Runs are billed to your Apify account.',
+      'Log in, or paste an API token. Runs are billed to your Apify account.',
     transport: 'http',
     url: 'https://mcp.apify.com',
     fields: [
       {
         key: 'token',
-        label: 'API token (instead of signing in)',
+        label: 'API token (instead of logging in)',
         placeholder: 'apify_api_...',
         secret: true,
         required: false,
-        help: 'Only if you would rather not sign in. When set it is used instead of the sign-in, and runs are billed to it.',
+        help: 'Only if you would rather not log in. When set it is used instead of the log-in, and runs are billed to it.',
         link: { url: 'https://console.apify.com/account/integrations', label: 'Apify API tokens' },
       },
     ],
@@ -2056,7 +2056,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
      * sign-in that reads a portfolio can call `place_equity_order`.
      */
     pendingNote:
-      'Robinhood’s server has one all-or-nothing permission and no read-only one, so any sign-in would let an agent ' +
+      'Robinhood’s server has one all-or-nothing permission and no read-only one, so any log-in would let an agent ' +
       'place trades. It also works only for US customers, through a separate Robinhood Agentic account opened ' +
       'first. Listed until Robinhood offers read-only access.',
     money: true,
@@ -2232,7 +2232,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     kind: 'x402-bazaar',
     label: 'x402 Bazaar',
     blurb:
-      'Find pay-per-call APIs that accept x402 payments, in Coinbase’s x402 Bazaar. Open, with nothing to sign in ' +
+      'Find pay-per-call APIs that accept x402 payments, in Coinbase’s x402 Bazaar. Open, with nothing to log in ' +
       'to. An agent can search and check endpoints but cannot pay for or call one: that takes a payment it cannot make.',
     transport: 'http',
     url: 'https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp',
@@ -2342,7 +2342,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Alchemy',
     blurb:
       'Prices, balances, NFTs, transfers, traces and simulations on Ethereum, Base, Solana and 100+ chains, through ' +
-      'Alchemy’s own server. Sign in with Alchemy; calls use your Alchemy plan.',
+      'Alchemy’s own server. Log in with Alchemy; calls use your Alchemy plan.',
     transport: 'http',
     url: 'https://mcp.alchemy.com/mcp',
     fields: [],
@@ -2737,7 +2737,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     blocker: 'lobstack-app',
     pendingNote:
       'Gong will not issue a client without a client secret, which a desktop app cannot keep. ' +
-      'Waiting on Lobstack’s Gong app, signed in through lobstack.ai.',
+      'Waiting on Lobstack’s Gong app, logged in through lobstack.ai.',
     examples: [
       'What objections came up on this week’s calls?',
       'Summarise the last call with Acme',
@@ -2760,7 +2760,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     tier: 'specialist',
     blocker: 'vendor',
     pendingNote:
-      'Salesloft accepts sign-in redirects only on domains it has allowed, and lobstack.ai is not one yet. ' +
+      'Salesloft accepts log-in redirects only on domains it has allowed, and lobstack.ai is not one yet. ' +
       'Waiting on Salesloft to allow it.',
     examples: [
       'Which cadences have the best reply rate?',
