@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { nonceOnlyScripts, withPicker } from '@harness/core';
+import { ARRIVAL_CSP } from './connectors/arrival.js';
 import { log } from './logger.js';
 
 /**
@@ -340,7 +341,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
      *
      * The query carries a one-time code, so the page is `no-store` and sends
      * no referrer, and it loads nothing: its CSP allows only its own inline
-     * style. The state in the query is checked by the handler (single use,
+     * style and this address's own pictures and font. The state in the query is checked by the handler (single use,
      * ten minutes, started by this daemon); this route only carries it there.
      */
     if (url.pathname === '/oauth/mcp/callback') {
@@ -361,7 +362,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'no-referrer',
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            'Content-Security-Policy': ARRIVAL_CSP,
           });
           res.end(html);
         });

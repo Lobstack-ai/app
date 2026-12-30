@@ -7,11 +7,9 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+import { ARRIVAL_CSP, arrivalHtml } from '../connectors/arrival.js';
 
 const WAIT_MS = 10 * 60_000;
-
-const page = (title: string, line: string): string =>
-  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;display:grid;place-content:center;height:90vh;text-align:center"><h1 style="font-size:20px">${title}</h1><p>${line}</p>`;
 
 const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -51,9 +49,9 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
       }
       server = createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
-        const send = (status: number, title: string, line: string): void => {
-          res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', connection: 'close' });
-          res.end(page(title, line));
+        const send = (status: number, title: string, line: string, ok = false): void => {
+          res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': ARRIVAL_CSP, connection: 'close' });
+          res.end(arrivalHtml({ title, message: line, ok }));
         };
         if (req.method !== 'GET' || url.pathname !== o.path) return send(404, 'Nothing here', '');
         /* An answer to some other login is not ours to use. */
@@ -65,7 +63,7 @@ export async function askOnPage(o: PageLogin): Promise<{ code: string; verifier:
           send(200, 'Not allowed', 'Nothing was connected. You can close this page.');
           return reject(new Error(`${o.name} wasn’t allowed.`));
         }
-        send(200, 'You’re logged in', 'Go back to Lobstack to finish. You can close this page.');
+        send(200, 'You’re logged in', 'Go back to Lobstack to finish. You can close this page.', true);
         resolve(got);
       });
       server.on('error', reject);

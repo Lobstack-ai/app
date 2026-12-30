@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { arrivalHtml } from './arrival.js';
 import {
   auth,
   discoverOAuthServerInfo,
@@ -409,6 +410,8 @@ export interface CallbackPage {
   status: number;
   title: string;
   message: string;
+  /** Whose page they came from, once that is known. */
+  company?: string;
 }
 
 interface Pending {
@@ -628,8 +631,8 @@ export class McpSignIn {
     if (!entry) {
       return {
         status: 400,
-        title: 'This sign-in link is not active',
-        message: 'It has already been used, it expired, or it was not started from this app. Start again from Lobstack.',
+        title: 'This link has been used',
+        message: 'It was used already, it ran out, or it didn’t start in this Lobstack. Go back to Lobstack and connect it again.',
       };
     }
     this.pending.delete(state);
@@ -637,19 +640,19 @@ export class McpSignIn {
 
     if (this.now() >= entry.expiresAt) {
       await this.finish(entry, { status: 'expired' });
-      return { status: 400, title: 'This sign-in took too long', message: 'Start it again from Lobstack.' };
+      return { status: 400, title: 'That took too long', message: 'It ended to keep you safe. Go back to Lobstack and connect it again.', company: entry.label };
     }
 
     const denied = params.get('error');
     if (denied) {
       const why = (params.get('error_description') ?? denied).replace(/\s+/g, ' ').slice(0, 200);
       await this.finish(entry, { status: 'error', message: `${entry.label} did not grant access (${why}).` });
-      return { status: 400, title: 'Not connected', message: `${entry.label} did not grant access. You can close this tab.` };
+      return { status: 400, title: 'Not connected', message: `${entry.label} didn’t give Lobstack access. Nothing was connected, and you can close this page.`, company: entry.label };
     }
     const code = params.get('code');
     if (!code) {
       await this.finish(entry, { status: 'error', message: `${entry.label} came back without a code.` });
-      return { status: 400, title: 'Not connected', message: 'The sign-in came back incomplete. Start it again from Lobstack.' };
+      return { status: 400, title: 'Not connected', message: 'The answer came back incomplete. Go back to Lobstack and connect it again.', company: entry.label };
     }
 
     try {
@@ -661,12 +664,12 @@ export class McpSignIn {
     } catch (err) {
       const message = `${entry.label} refused the sign-in: ${describe(err)}`;
       await this.finish(entry, { status: 'error', message });
-      return { status: 400, title: 'Not connected', message };
+      return { status: 400, title: 'Not connected', message, company: entry.label };
     }
     const tokens = entry.session.tokens;
     if (!tokens?.access_token) {
       await this.finish(entry, { status: 'error', message: `${entry.label} sent no access token.` });
-      return { status: 400, title: 'Not connected', message: `${entry.label} sent no access token.` };
+      return { status: 400, title: 'Not connected', message: `${entry.label} sent no access token.`, company: entry.label };
     }
     if (entry.scopes) {
       const problem = scopeProblem(tokens.scope, entry.scopes, entry.label);
@@ -674,7 +677,7 @@ export class McpSignIn {
         // The token is dropped here: it lived only in this session's memory.
         delete entry.session.tokens;
         await this.finish(entry, { status: 'error', message: problem });
-        return { status: 400, title: 'Not connected', message: problem };
+        return { status: 400, title: 'Not connected', message: problem, company: entry.label };
       }
     }
     const oauth: StoredOAuth = {
@@ -690,9 +693,9 @@ export class McpSignIn {
     };
     const saved = await this.finish(entry, { status: 'ready', oauth });
     if (saved && saved.ok === false) {
-      return { status: 500, title: 'Not connected', message: saved.message ?? 'The sign-in could not be saved.' };
+      return { status: 500, title: 'Not connected', message: saved.message ?? 'It couldn’t be saved. Go back to Lobstack and connect it again.', company: entry.label };
     }
-    return { status: 200, title: `Connected to ${entry.label}`, message: 'Connected. You can close this tab.' };
+    return { status: 200, title: `${entry.label} is connected`, message: 'Go back to Lobstack. It’s ready there, and you can close this page.', company: entry.label };
   }
 
   cancel(claimId: string): boolean {
@@ -726,20 +729,5 @@ export class McpSignIn {
   }
 }
 
-/** The callback page. Tiny, self-contained, and escaped. */
-export function callbackHtml(page: CallbackPage): string {
-  const esc = (s: string): string =>
-    s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(page.title)} — Lobstack</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #fafafa; color: #111; }
-  @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } }
-  main { max-width: 26rem; padding: 2rem 1.25rem; text-align: center; }
-  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
-  p { margin: 0; opacity: .75; }
-</style></head>
-<body><main><h1>${esc(page.title)}</h1><p>${esc(page.message)}</p></main></body></html>`;
-}
+/** The page the browser ends on (arrival.ts). */
+export const callbackHtml = (page: CallbackPage, uiDir?: string | null): string => arrivalHtml({ title: page.title, message: page.message, ok: page.status < 300, company: page.company ?? null }, uiDir);

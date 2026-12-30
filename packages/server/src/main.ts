@@ -1176,7 +1176,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     readVoiceFile: (path) => readModelFile(path) ?? readRuntimeFile(path),
     mcpCallback: async (params) => {
       const page = await mcpSignIn.callback(params);
-      return { status: page.status, html: callbackHtml(page) };
+      return { status: page.status, html: callbackHtml(page, config.uiDir) };
     },
   });
   listeningPort = () => {

@@ -411,7 +411,7 @@ describe('standard MCP sign-in', () => {
 
     const page = await w.browse(started.url);
     expect(page.status).toBe(200);
-    expect(page.html).toContain('Connected. You can close this tab.');
+    expect(page.html).toContain('is connected</h1>');
 
     const done = await waitFor(() => results(w).find((r) => r.claimId === started.claimId));
     expect(done.status).toBe('done');
@@ -461,7 +461,7 @@ describe('standard MCP sign-in', () => {
 
     const replay = await fetch(first.callbackUrl);
     expect(replay.status).toBe(400);
-    expect(await replay.text()).toContain('not active');
+    expect(await replay.text()).toContain('has been used');
 
     const forged = new URL(first.callbackUrl);
     forged.searchParams.set('state', 'not-a-state-this-daemon-made');
@@ -788,7 +788,7 @@ describe('a sign-in through the https hand-back', () => {
     expect(page.handBackUrl?.startsWith(`${HAND_BACK}?`)).toBe(true);
     expect(page.callbackUrl.startsWith(`${w.callbackBase}${MCP_CALLBACK_PATH}?`)).toBe(true);
     expect(page.status).toBe(200);
-    expect(page.html).toContain('Connected. You can close this tab.');
+    expect(page.html).toContain('is connected</h1>');
 
     const done = await waitFor(() => results(w).find((r) => r.claimId === started.claimId));
     expect(done.status).toBe('done');
@@ -808,7 +808,7 @@ describe('a sign-in through the https hand-back', () => {
     for (const s of forged) {
       const res = await fetch(`${w.callbackBase}${MCP_CALLBACK_PATH}?code=stolen&state=${encodeURIComponent(s)}`);
       expect(res.status, s).toBe(400);
-      expect(await res.text()).toContain('not active');
+      expect(await res.text()).toContain('has been used');
     }
     expect(w.mcp.inFlight).toBe(1);
     expect((await w.browse(started.url)).status).toBe(200);
@@ -872,5 +872,18 @@ describe('the https hand-back, misconfigured', () => {
       mcp.start({ serverUrl: 'https://mcp.calendly.com', label: 'Calendly', httpsRedirect: true }, () => undefined),
     ).rejects.toThrow(/port 1024 or above/);
     expect(mcp.inFlight).toBe(0);
+  });
+});
+
+describe('the page the browser ends on', () => {
+  it('shows whose page it was, says nothing it was handed as anything but words, and loads only this address’s files', () => {
+    const ui = join(import.meta.dirname, '../../../ui/public');
+    const html = callbackHtml({ status: 200, title: '<b>Linear</b> is connected', message: 'ok', company: 'Linear' }, ui);
+    expect(html).toContain('src="/marks/linear.svg"');
+    expect(html).toContain('&lt;b&gt;Linear');
+    expect(html).not.toMatch(/<script|https?:\/\/(?!www\.w3\.org)/);
+    /* No window here, or a company with no mark: its letter. */
+    expect(callbackHtml({ status: 400, title: 'x', message: 'y', company: 'Linear' })).toContain('<div class="tile">L</div>');
+    expect(callbackHtml({ status: 400, title: 'x', message: 'y', company: '../../etc' }, ui)).toContain('<div class="tile">.</div>');
   });
 });
