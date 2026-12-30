@@ -1,26 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Id } from '@harness/core';
+import type { CloudView, Id } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { copyText } from '../../lib/clipboard.js';
+import { openUrl } from '../../lib/openUrl.js';
 import type { Glyph } from '../glyphs.js';
 import { G, p } from '../p.js';
+import { LogIn } from '../os/settings/LogIn.js';
 import { Btn, Link, stage } from '../parts.js';
+import { cloudSays, useCloud } from './cloud.js';
 import { Opening } from './Workspaces.js';
 
-/** Another place for agents to work: a company of its own on this computer, or a server of the person's. */
+/** Another place for agents to work: a company of its own on this computer, a computer in Lobstack Cloud, or a server of the person's. */
 
 type Where = 'here' | 'server' | 'cloud' | 'box';
 /** `soon`: not built yet, and it says so instead of being offered. */
 const PLACES: Record<Where, { i: Glyph; name: string; note: string; soon?: true }> = {
   here: { i: 'desk', name: 'This Computer', note: 'Ready in a few seconds. Agents work while it’s on' },
   server: { i: 'term', name: 'Your Own Server', note: 'Linux with Docker. Agents work day and night' },
-  cloud: { i: 'cloud', name: 'Lobstack Cloud', note: 'Hosted for you, open from any screen', soon: true },
+  cloud: { i: 'cloud', name: 'Lobstack Cloud', note: 'Hosted for you. Agents work while this one is off' },
   box: { i: 'box', name: 'Lobstack Computer', note: 'A small computer on your desk', soon: true },
 };
 const COMMAND = `git clone https://github.com/Lobstack-ai/app\ncd app\ncp .env.example .env    # set HARNESS_TOKEN\ndocker compose up -d`;
 const STEPS = ['Making a private place for it', 'Copying agents', 'Opening it for you'] as const;
+const usd = (n: number): string => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
+/** Why the cloud can't be picked now. Null: it can. */
+const cloudWhy = (c: CloudView | null): string | null => (c === null ? 'Checking' : c.status === 'offline' ? 'You’re offline' : c.status === 'unavailable' ? 'Not open to you yet' : null);
 
 export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const actions = useActions();
@@ -30,14 +36,24 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const [name, setName] = useState('');
   const [where, setWhere] = useState<Where>('here');
   const [bring, setBring] = useState<readonly Id[]>([]);
-  const [step, setStep] = useState<'form' | 'progress' | 'done'>('form');
+  const [step, setStep] = useState<'form' | 'progress' | 'done' | 'cloud'>('form');
   const [at, setAt] = useState(0);
   const [stood, setStood] = useState(from);
   const [copying, setCopying] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const cloud = useCloud();
+  const mine = cloud.view?.computer ?? null;
+  const offer = cloud.view?.offer ?? null;
+  const loggedOut = cloud.view?.status === 'signed-out' || cloud.view?.status === 'again';
+  const [sending, setSending] = useState(false);
+  /* It went offline while it was picked: nothing below would work. */
+  const cloudGone = where === 'cloud' && step === 'form' && !sending && cloud.view !== null && cloudWhy(cloud.view) !== null;
+  useEffect(() => {
+    if (cloudGone) setWhere('here');
+  }, [cloudGone]);
   const called = name.trim();
-  const taken = state.workspaces.some((w) => w.name.trim().toLowerCase() === called.toLowerCase()) && step === 'form';
+  const taken = where === 'here' && state.workspaces.some((w) => w.name.trim().toLowerCase() === called.toLowerCase()) && step === 'form';
   const all = bots.length > 0 && bots.every((b) => bring.includes(b.id));
 
   const make = async (): Promise<void> => {
@@ -60,6 +76,23 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
       setWrong((err instanceof Error ? err.message : String(err)).replace(/\.$/, ''));
       setStep(made ? 'done' : 'form');
     }
+  };
+  const makeCloud = async (): Promise<void> => {
+    if (!called || sending || !offer) return;
+    setSending(true);
+    setWrong(null);
+    try {
+      cloud.set(await actions.transport.request('cloud.create', { name: called, botIds: [...bring] }));
+      setStep('cloud');
+    } catch (err) {
+      setWrong((err instanceof Error ? err.message : String(err)).replace(/\.$/, ''));
+    }
+    setSending(false);
+  };
+  const openCloud = (): void => {
+    const to = cloud.view?.openUrl;
+    if (!to) return;
+    void openUrl(to).then(onClose, () => actions.store.toast('error', `Your browser didn’t open. Go to ${to.replace(/^https:\/\/(www\.)?/, '')} yourself`));
   };
   const back = async (): Promise<void> => {
     setOpening(stood.name);
@@ -87,6 +120,7 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             if (where === 'here') void make();
+            else if (where === 'cloud') void makeCloud();
           }}
         >
           <div className="dep-top">
@@ -105,24 +139,46 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
           <div className="dep-places" role="radiogroup" aria-labelledby="dep-where">
             {(Object.keys(PLACES) as Where[]).map((k) => {
               const it = PLACES[k];
+              const why = k === 'cloud' ? cloudWhy(cloud.view) : it.soon ? 'Not ready yet' : null;
               return (
-                <button key={k} type="button" role="radio" aria-checked={where === k} disabled={it.soon} onClick={() => setWhere(k)}>
+                <button key={k} type="button" role="radio" aria-checked={where === k} disabled={why !== null || sending} onClick={() => setWhere(k)}>
                   <G i={it.i} s={20} />
                   <span className={p('two grow')}>
                     <span>{it.name}</span>
                     <small className={p('muted')}>{it.note}</small>
                   </span>
-                  {it.soon ? <small className={p('muted')}>Not ready yet</small> : <i aria-hidden="true" />}
+                  {why !== null ? <small className={p('muted')}>{why}</small> : <i aria-hidden="true" />}
                 </button>
               );
             })}
           </div>
 
-          {where === 'here' ? (
+          {where === 'cloud' && loggedOut ? (
+            <div className="dep-cloud">
+              <div className="dep-lr">
+                <span className={p('two grow')}>
+                  <span>Log in to Lobstack first</span>
+                  <small className={p('muted')}>Your cloud computer belongs to your Lobstack account</small>
+                </span>
+                <LogIn />
+              </div>
+              <LogIn panel again />
+            </div>
+          ) : where === 'cloud' && mine ? (
+            <div className="dep-cloud">
+              <div className="dep-lr">
+                <span className={p('two grow')}>
+                  <span>{mine.name}</span>
+                  <small className={p('muted')}>{cloudSays(mine)}</small>
+                </span>
+              </div>
+              <small className={`${p('muted')} dep-n`}>You can have one cloud computer for now. To delete it or change its spending cap, open the Console</small>
+            </div>
+          ) : where !== 'server' ? (
             <>
               <label className="dep-l">
                 Name
-                <input id="dp-name" autoFocus value={name} maxLength={60} placeholder="A company, a client, home" autoComplete="off" aria-invalid={taken || undefined} onChange={(e) => setName(e.target.value)} />
+                <input id="dp-name" autoFocus value={name} maxLength={60} placeholder="A company, a client, home" autoComplete="off" disabled={sending} aria-invalid={taken || undefined} onChange={(e) => setName(e.target.value)} />
               </label>
               {taken ? (
                 <small className={p('errt')} role="alert">
@@ -139,7 +195,7 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                     {bots.map((b) => {
                       const on = bring.includes(b.id);
                       return (
-                        <button key={b.id} type="button" className={p('ws-ag', on && 'on')} aria-pressed={on} onClick={() => setBring(on ? bring.filter((x) => x !== b.id) : [...bring, b.id])}>
+                        <button key={b.id} type="button" className={p('ws-ag', on && 'on')} aria-pressed={on} disabled={sending} onClick={() => setBring(on ? bring.filter((x) => x !== b.id) : [...bring, b.id])}>
                           <BotSigil id={b.id} name={b.name} size={22} />
                           <span>{b.name}</span>
                           {on ? <G i="check" s={14} /> : null}
@@ -147,7 +203,7 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                       );
                     })}
                   </div>
-                  <small className={`${p('muted')} dep-n`}>Their rules and settings come along. Their files and memory stay in {from.name}</small>
+                  <small className={`${p('muted')} dep-n`}>Their rules and settings come along. Their files and memory stay in {from.name}{where === 'cloud' ? ', and so do their connections, like email' : ''}</small>
                 </>
               ) : null}
             </>
@@ -167,23 +223,46 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
             </p>
           ) : null}
           <div className="dep-ft">
-            <small className={p('muted grow')}>{where === 'here' ? 'Free. Only you can use it until you share it' : 'Lobstack doesn’t charge for your server'}</small>
-            {where === 'here' ? (
+            <small className={p('muted grow')}>{where === 'here'
+                ? 'Free. Only you can use it until you share it'
+                : where === 'server'
+                  ? 'Lobstack doesn’t charge for your server'
+                  : offer
+                    ? `${usd(offer.pricePerHour)} for each hour it’s awake. It sleeps when nobody needs it, and stops at ${usd(offer.capUsd)} a month. You aren’t charged while we test it`
+                    : ''}
+            </small>
+            {where === 'cloud' && mine ? (
+              mine.paused || mine.state === 'broken' ? (
+                <Btn kind="white" onClick={() => void openUrl(consoleOf(cloud.view)).then(onClose, () => undefined)}>
+                  Open the Console
+                </Btn>
+              ) : mine.state === 'new' ? (
+                <Btn kind="white" onClick={() => setStep('cloud')}>
+                  See Its Progress
+                </Btn>
+              ) : (
+                <Btn kind="white" onClick={openCloud}>
+                  Open
+                </Btn>
+              )
+            ) : where === 'here' || (where === 'cloud' && !loggedOut) ? (
               <>
                 <Btn kind="ghost" onClick={onClose}>
                   Cancel
                 </Btn>
-                <button type="submit" className={p('btn white')} disabled={!called || taken}>
-                  Deploy
+                <button type="submit" className={p('btn white')} disabled={!called || taken || sending}>
+                  {sending ? 'Sending…' : 'Deploy'}
                 </button>
               </>
             ) : (
-              <Btn kind="white" onClick={onClose}>
-                Done
+              <Btn kind={where === 'cloud' ? 'ghost' : 'white'} onClick={onClose}>
+                {where === 'cloud' ? 'Cancel' : 'Done'}
               </Btn>
             )}
           </div>
         </form>
+      ) : step === 'cloud' ? (
+        <CloudStep view={cloud.view} onOpen={openCloud} onClose={onClose} />
       ) : (
         <div className={`${p('dpbox enter')} dep`} role="dialog" aria-modal="true" aria-label={called}>
           <div className="dep-top">
@@ -229,5 +308,55 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
       )}
     </div>,
     stage(),
+  );
+}
+
+const consoleOf = (v: CloudView | null): string => (v?.openUrl ?? 'https://www.lobstack.ai/cloud').replace(/\/cloud$/, '/dashboard/computers');
+
+/** It is made on lobstack.ai, so this can be shut and nothing stops. */
+function CloudStep({ view, onOpen, onClose }: { view: CloudView | null; onOpen: () => void; onClose: () => void }): JSX.Element {
+  const c = view?.computer ?? null;
+  const wrong = c?.state === 'broken' ? 'It didn’t start. Lobstack keeps it, so you can look at it in the Console' : null;
+  const ready = c !== null && c.state !== 'new' && !wrong;
+  const steps = ['Lobstack has everything it needs', 'Starting your computer'];
+  return (
+    <div className={`${p('dpbox enter')} dep`} role="dialog" aria-modal="true" aria-label={c?.name ?? 'Your cloud computer'}>
+      <div className="dep-top" role="status">
+        <span className={p('two grow')}>
+          <b>{c?.name ?? 'Your cloud computer'}</b>
+          <span className={p('muted')}>{ready ? 'Ready' : wrong ? 'Not started' : 'Getting it ready. This takes about a minute'}</span>
+        </span>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        {steps.map((s, i) => (
+          <div key={s} className={p('dpstep', ready || i === 0 ? 'ok' : 'now')}>
+            <i>{ready || i === 0 ? <G i="check" s={12} /> : null}</i>
+            <span>{s}</span>
+          </div>
+        ))}
+      </div>
+      {wrong ? (
+        <p className={p('errt')} role="alert">
+          {wrong}
+        </p>
+      ) : (
+        <small className={`${p('muted')} dep-n`}>{ready ? 'It opens in your browser, already logged in. From any other screen, go to lobstack.ai/cloud' : 'You can close this. It carries on, and you’ll find it in the top bar'}</small>
+      )}
+      <div className="dep-ft">
+        <span className={p('grow')} />
+        <Btn kind="ghost" onClick={onClose}>
+          Close
+        </Btn>
+        {wrong ? (
+          <Btn kind="white" onClick={() => void openUrl(consoleOf(view)).then(onClose, () => undefined)}>
+            Open the Console
+          </Btn>
+        ) : (
+          <Btn kind="white" disabled={!ready} onClick={onOpen}>
+            Open
+          </Btn>
+        )}
+      </div>
+    </div>
   );
 }

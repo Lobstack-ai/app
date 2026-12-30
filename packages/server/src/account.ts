@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import {
   parseDevice,
   parseDevices,
+  parseCloud,
   parseMe,
   type AccountView,
+  type CloudView,
   type DeviceView,
   type DevicesList,
 } from '@harness/core';
 import { lobstackDeviceHeaders } from './device.js';
 import { log } from './logger.js';
+import { DEFAULT_LOBSTACK_BASE_URL } from './providers.js';
 import type { MaybePromise } from './serial.js';
 
 /*
@@ -46,6 +49,8 @@ export const ACCOUNT_REFRESH_MS = 60 * 60_000;
 /** An offline answer older than this is asked again when a window asks. */
 const RETRY_AFTER_MS = 60_000;
 const TIMEOUT_MS = 15_000;
+/** Making a cloud computer sends its agents. */
+const SEND_TIMEOUT_MS = 60_000;
 
 export interface AccountSite {
   /** `https://www.lobstack.ai`, or a staging host. */
@@ -192,6 +197,43 @@ export class AccountService {
     }
   }
 
+  /** This person's cloud computer, asked now. Never throws. */
+  async cloud(): Promise<CloudView> {
+    const site = await this.opts.site();
+    const none = (status: CloudView['status']): CloudView => ({ status, computer: null, offer: null, openUrl: openUrl(site) });
+    if (!site) return none('signed-out');
+    const answer = await this.call(site, 'GET', CLOUD_PATH);
+    switch (answer.kind) {
+      case 'ok': {
+        const view = parseCloud(answer.body);
+        return view ? { ...view, openUrl: openUrl(site) } : none('unavailable');
+      }
+      case 'offline':
+        return none('offline');
+      case 'revoked':
+        return none('signed-out');
+      case 'refused':
+        return none(answer.status === 401 || answer.status === 403 ? 'again' : 'unavailable');
+      default:
+        return none('unavailable');
+    }
+  }
+
+  /** Make it. `agents` is an agents file: rules and settings, never a key. */
+  async createCloud(name: string, agents: string | null): Promise<CloudView> {
+    const site = await this.opts.site();
+    if (!site) throw new AccountError('signed-out', 'Log In with Lobstack first.');
+    const answer = await this.call(site, 'POST', CLOUD_PATH, { name, ...(agents ? { agents } : {}) }, SEND_TIMEOUT_MS);
+    if (answer.kind === 'missing') throw new AccountError('unavailable', 'Lobstack Cloud isn’t open to you yet.');
+    if (answer.kind === 'revoked') throw new AccountError('signed-out', 'This computer was logged out. Log In again.');
+    /* They have one, made in another window or by a try whose answer was lost: that one is shown. */
+    if (answer.kind === 'refused' && answer.code !== 'cloud_has_one') throw new AccountError('refused', answer.message);
+    const view = await this.cloud();
+    /* No answer, but it may have been made. */
+    if (answer.kind === 'offline' && !view.computer) throw new AccountError('offline', OFFLINE_SENTENCE);
+    return view;
+  }
+
   private async mutate(method: 'PATCH' | 'DELETE', id: string, body?: unknown): Promise<Answer & { kind: 'ok' }> {
     const site = await this.opts.site();
     if (!site) throw new AccountError('signed-out', 'Log In with Lobstack first.');
@@ -242,7 +284,7 @@ export class AccountService {
     }
   }
 
-  private async call(site: AccountSite, method: string, path: string, body?: unknown): Promise<Answer> {
+  private async call(site: AccountSite, method: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<Answer> {
     const base = site.baseUrl.replace(/\/+$/, '');
     let res: Response;
     try {
@@ -256,7 +298,7 @@ export class AccountService {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       return { kind: 'offline' };
@@ -280,6 +322,7 @@ export class AccountService {
       this.revoked();
       return { kind: 'revoked' };
     }
+    if (errorCode(json) === 'cloud_not_ready') return { kind: 'missing' };
     if (res.status >= 500 || res.status === 429) return { kind: 'offline' };
     return { kind: 'refused', status: res.status, code: errorCode(json), message: errorMessage(json) || `Lobstack refused that (HTTP ${res.status}).` };
   }
@@ -305,6 +348,9 @@ export class AccountService {
     return next;
   }
 }
+
+const CLOUD_PATH = '/api/v1/cloud/computers';
+const openUrl = (site: AccountSite | null): string => `${(site?.baseUrl ?? DEFAULT_LOBSTACK_BASE_URL).replace(/\/+$/, '')}/cloud`;
 
 function keyId(apiKey: string): string {
   return apiKey ? createHash('sha256').update(apiKey).digest('hex').slice(0, 16) : '';

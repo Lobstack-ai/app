@@ -18,6 +18,8 @@
  * is saved, and opening the computer to answer wakes it.
  */
 import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { log } from './logger.js';
 import { takeEnv } from './launchSecrets.js';
@@ -37,6 +39,68 @@ export function cloudSettings(env: NodeJS.ProcessEnv = process.env): CloudSettin
   if (!alarmUrl || !alarmKey) throw new Error('LOBSTACK_CLOUD_ALARM_URL and LOBSTACK_CLOUD_ALARM_KEY go together.');
   if (!alarmUrl.startsWith('https://') && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(alarmUrl)) throw new Error('LOBSTACK_CLOUD_ALARM_URL must be https.');
   return { alarmUrl, alarmKey };
+}
+
+/** What a new computer is told on its first start. */
+export interface CloudWelcome {
+  name: string;
+  login: { apiKey: string; orgName: string } | null;
+  /** An agents file. */
+  agents: string | null;
+}
+
+/** Asks for it, does it, and says so, after which the site gives this computer nothing more. False when there was nothing. */
+async function firstStart(s: CloudSettings, moveIn: (it: CloudWelcome) => Promise<void>, http: typeof fetch): Promise<boolean> {
+  const ask = (body: unknown): Promise<Response> =>
+    http(s.alarmUrl.replace(/\/alarm$/, '/welcome'), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${s.alarmKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+  const res = await ask({});
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error(`lobstack.ai answered ${res.status}`);
+  const b = (await res.json()) as { name?: unknown; login?: { apiKey?: unknown; orgName?: unknown } | null; agents?: unknown };
+  const apiKey = b.login?.apiKey;
+  await moveIn({
+    name: typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 60) : 'My cloud computer',
+    login: typeof apiKey === 'string' && /^\S{1,512}$/.test(apiKey) ? { apiKey, orgName: typeof b.login?.orgName === 'string' ? b.login.orgName.slice(0, 200) : '' } : null,
+    agents: typeof b.agents === 'string' && b.agents ? b.agents : null,
+  });
+  const told = await ask({ done: true });
+  await told.body?.cancel();
+  if (!told.ok) throw new Error(`lobstack.ai answered ${told.status}`);
+  return true;
+}
+
+export interface CloudMoveIn {
+  /** Still at it: the computer is held awake. */
+  busy(): boolean;
+  /** Done, or given up on for this run. */
+  over: Promise<void>;
+}
+
+/** Until it is done, on every start. `marker` is the file that says it was. */
+export function moveInOnce(s: CloudSettings, marker: string, moveIn: (it: CloudWelcome) => Promise<void>, http: typeof fetch = fetch, waitMs = 2_000): CloudMoveIn {
+  let busy = !existsSync(marker);
+  const work = async (): Promise<void> => {
+    for (let tries = 0; busy && tries < 12; tries += 1) {
+      try {
+        if (await firstStart(s, moveIn, http)) {
+          mkdirSync(dirname(marker), { recursive: true });
+          writeFileSync(marker, `${new Date().toISOString()}\n`);
+        }
+        break;
+      } catch (err) {
+        log().warn('cloud', 'the first start is not finished; trying again', { err, tries: tries + 1 });
+        await new Promise((r) => setTimeout(r, Math.min(60_000, waitMs * 2 ** tries)));
+      }
+    }
+    busy = false;
+  };
+  return { busy: () => busy, over: work() };
 }
 
 export const LOOK_MS = 5_000;
