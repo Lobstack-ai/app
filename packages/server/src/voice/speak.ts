@@ -6,7 +6,7 @@ import { Worker } from 'node:worker_threads';
 import { gunzipSync } from 'node:zlib';
 import { ErrorCodes, LOBSTACK_VOICES, lobstackVoice, ProtocolError, SPEECH_MAX, type SpeechPace } from '@harness/core';
 import { engineDir } from '../config.js';
-import { VoiceInstallFailed } from './model.js';
+import { download, VoiceInstallFailed, type FetchOpts } from './download.js';
 import { findInTar } from './tar.js';
 
 /**
@@ -69,44 +69,6 @@ const here = (dir: string, f: SpeechFile): boolean => {
 export const speechReady = (dir = speechDir()): boolean => SPEECH_FILES.every((f) => here(dir, f));
 /** What the download costs: the runtime's package is bigger than the two files kept from it. */
 export const speechBytes = (): number => RUNTIME.bytes + SPEECH_FILES.filter((f) => f.url).reduce((n, f) => n + f.bytes, 0);
-
-export interface FetchOpts {
-  dir?: string;
-  get?: (url: string) => Promise<Response>;
-  onProgress?: (received: number, total: number) => void;
-  /** Between tries when the host says it is busy. */
-  wait?: (ms: number) => Promise<void>;
-}
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-
-/** One file's bytes, reported as they come. A host that says "too many at once" is asked again, more slowly. */
-async function download(url: string, opts: FetchOpts, onBytes: (n: number) => void): Promise<Buffer> {
-  for (let tried = 0; ; tried += 1) {
-    let res: Response;
-    try {
-      res = await (opts.get ?? fetch)(url);
-    } catch {
-      throw new VoiceInstallFailed('The voice couldn’t be downloaded. Check the internet connection, then try again');
-    }
-    if ((res.status === 429 || res.status === 503) && tried < 5) {
-      await res.body?.cancel().catch(() => undefined);
-      const said = Number(res.headers.get('retry-after'));
-      await (opts.wait ?? pause)(Math.min(60_000, said > 0 ? said * 1000 : 4000 * 2 ** tried));
-      continue;
-    }
-    if (!res.ok || !res.body) throw new VoiceInstallFailed(`The voice couldn’t be downloaded. The site answered ${res.status}. Try again in a few minutes`);
-    const parts: Uint8Array[] = [];
-    try {
-      for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-        parts.push(part);
-        onBytes(part.byteLength);
-      }
-    } catch {
-      throw new VoiceInstallFailed('The download stopped part of the way. Try again, and it carries on from the last whole file');
-    }
-    return Buffer.concat(parts);
-  }
-}
 
 /** Everything that isn't here yet. What is already right is kept, so trying again is cheap. */
 export async function installSpeech(opts: FetchOpts = {}): Promise<void> {

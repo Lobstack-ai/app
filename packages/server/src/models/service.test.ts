@@ -102,7 +102,7 @@ interface Kit {
   deps: (kind?: 'owner' | 'person') => RpcDeps;
 }
 
-async function kit(opts: { base?: 'lobstack' | 'mock' } = {}): Promise<Kit> {
+async function kit(opts: { base?: 'lobstack' | 'mock' | 'byok' } = {}): Promise<Kit> {
   const dir = mkdtempSync(join(tmpdir(), 'plans-'));
   dirs.push(dir);
   const store = openStore({ file: ':memory:', workspaceName: 'Acme' });
@@ -218,10 +218,10 @@ describe('a new computer, before anybody opened Models and Plans', () => {
     await k.say('hello');
     expect(k.seen.at(-1)).toMatchObject({ engine: 'local' });
   });
-  it('logged in to Lobstack, or with nothing here, leaves it to Lobstack as before', async () => {
+  it('logged in to Lobstack, that does the work first; with nothing here, it is left to Lobstack as before', async () => {
     const k = await kit();
     k.local.push('qwen3:8b');
-    expect(await k.service.waysForBot(k.bot)).toBeNull();
+    expect((await k.service.waysForBot(k.bot))!.ways[0]!.paid.way).toBe('gateway');
     const empty = await kit();
     empty.flags.gateway = false;
     expect(await empty.service.waysForBot(empty.bot)).toBeNull();
@@ -280,8 +280,32 @@ describe('somebody with no plan and no account', () => {
 });
 
 describe('an install that never opened Models and Plans', () => {
-  it('runs exactly as before, and nothing is written down', async () => {
+  it('runs on Astacor for somebody logged in to Lobstack, and says so', async () => {
     const k = await kit();
+    const r = await k.say('hello');
+    expect(r.text).toBe('gateway answered.');
+    expect(k.seen[0]!.spec.model).toBe('auto');
+    expect(r.run.route?.paid).toMatchObject({ way: 'gateway' });
+    const v = await k.service.view(k.store);
+    expect(v.default).toBe('auto');
+    expect(v.models.find((m) => m.id === 'auto')!.pays!.label).toBe('Your plans first, then Lobstack');
+    expect(existsSync(join(k.dir, 'plans.json'))).toBe(false);
+  });
+
+  it('keeps Lobstack ahead of a small model on this computer, unless their order was saved the other way', async () => {
+    const k = await kit();
+    k.local.push('Nemotron 3 Nano');
+    expect((await k.service.waysForBot(k.bot))!.ways.map((w) => w.paid.way)).toEqual(['gateway', 'local']);
+    k.service.order(['plans', 'local', 'gateway']);
+    expect((await k.service.view(k.store)).default).toBe('pick:anthropic/claude-sonnet-5');
+    expect((await k.service.waysForBot(k.bot))!.ways[0]!.paid.way).toBe('gateway');
+    /* Chosen, it goes the way they put it. */
+    k.service.set(k.store, 'auto');
+    expect((await k.service.waysForBot(k.store.bots.get(k.bot.id)!))!.ways[0]!.paid.way).toBe('local');
+  });
+
+  it('runs exactly as before on another engine, and nothing is written down', async () => {
+    const k = await kit({ base: 'byok' });
     const r = await k.say('hello');
     expect(r.text).toBe('base answered.');
     expect(k.seen[0]!.spec.model).toBe('claude-sonnet-5');
@@ -299,7 +323,7 @@ describe('an install that never opened Models and Plans', () => {
     expect(v.agents).toEqual({ [k.bot.id]: 'pick:openai/gpt-5.6-luna', [coder.id]: 'pick:anthropic/default' });
     for (const id of [v.default, ...Object.values(v.agents)]) expect(v.models.map((m) => m.id)).toContain(id);
     expect(k.store.bots.get(k.bot.id)!.modelPolicy.primary).toBe('gpt-5.6-luna');
-    expect(v.order).toEqual(['plans', 'local', 'gateway']);
+    expect(v.order).toEqual(['plans', 'gateway', 'local']);
   });
 });
 
@@ -437,14 +461,17 @@ describe('a run', () => {
     expect((await k.say('hello')).text).toBe('gateway answered.');
   });
 
-  it('an agent nobody touched keeps its own model when another agent gets a plan', async () => {
+  it('an agent nobody touched runs on the default, and one that picked doesn’t', async () => {
     const k = await kit();
     const other = k.store.bots.create({ name: 'Ledger', role: '', systemPrompt: '', approvalPolicy: 'auto' });
     await connectClaude(k);
     const v = await k.service.view(k.store);
     expect(v.agents[other.id]).toBeUndefined();
-    expect(v.default).toBe('pick:anthropic/claude-sonnet-5');
-    expect((await k.service.waysForBot(other))!.ways[0]!.model).toBe('claude-sonnet-5');
+    expect(v.default).toBe('auto');
+    expect((await k.service.waysForBot(other))!.ways[0]!.paid).toMatchObject({ way: 'plans', plan: 'claude' });
+    k.flags.gateway = false;
+    expect((await k.service.view(k.store)).default).toBe('pick:anthropic/claude-sonnet-5');
+    k.flags.gateway = true;
     k.service.set(k.store, 'pick:openai/gpt-6.2-sol');
     expect((await k.service.view(k.store)).default).toBe('pick:openai/gpt-6.2-sol');
     expect((await k.service.waysForBot(k.store.bots.get(other.id)!))!.ways[0]!.model).toBe('gpt-6.2-sol');
@@ -505,7 +532,7 @@ describe('OpenRouter', () => {
     await k.service.finish(k.store, { plan: 'openrouter', agents: [k.bot.id], capUsd: 10, keepPrivate: true });
     const v = await k.service.view(k.store);
     expect(v.plans.find((p) => p.id === 'openrouter')).toMatchObject({ on: true, by: 'key', credits: { capUsd: 10, spentUsd: 1.25, keepPrivate: true } });
-    expect(v.order).toEqual(['plans', 'credits', 'local', 'gateway']);
+    expect(v.order).toEqual(['plans', 'credits', 'gateway', 'local']);
     expect(v.agents[k.bot.id]).toBe('or:anthropic/claude-haiku-5.5');
     expect((await k.service.search('')).models.map((m) => m.id)).toEqual(['or:qwen/qwen4-tiny:free']);
     expect((await k.service.search('haiku')).found).toBe(1);
