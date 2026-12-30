@@ -899,8 +899,9 @@ class ByokSession implements RuntimeSession {
    * is finished (`finishResumedTurn`), so the model can still use tools there.
    */
   private async toolLoop(): Promise<void> {
+    const rounds = this.spec.rounds ?? this.maxToolRounds;
     try {
-      for (let round = 0; round < this.maxToolRounds; round += 1) {
+      for (let round = 0; round < rounds; round += 1) {
         await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
@@ -937,12 +938,12 @@ class ByokSession implements RuntimeSession {
         if (this.watch.stop) return await this.wrapUp(this.watch.stop);
         /* Notes for the next round: a tool that keeps failing, and rounds running out. */
         const notes = this.watch.takeNotes();
-        const left = this.maxToolRounds - (round + 1);
+        const left = rounds - (round + 1);
         if (left > 0 && left <= WRAP_UP_ROUNDS) notes.push(roundsLeftNote(left));
         if (appendToLastToolResult(this.state.messages, notes)) this.save();
       }
 
-      return await this.wrapUp(`This turn has used all ${this.maxToolRounds} of its tool rounds.`);
+      return await this.wrapUp(`This turn has used all ${rounds} of its tool rounds.`);
     } catch (err) {
       if (this.cancelled) return this.finishEarly();
       this.emit({ type: 'error', message: describeError(err), ...(err instanceof WayError ? { stop: err.stop } : {}) });

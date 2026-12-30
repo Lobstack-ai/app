@@ -202,8 +202,63 @@ function resolvePath(raw: unknown): { rel: string; segments: string[] } {
   return r;
 }
 
+interface Edit {
+  old_text?: unknown;
+  new_text?: unknown;
+}
+const MAX_EDITS = 60;
+
+/** The line in the file most like the first one asked for, so a near miss can be put right without reading it all again. */
+function nearest(text: string, wanted: string): string {
+  const words = (l: string): Set<string> => new Set(l.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []);
+  const first = wanted.split('\n').find((l) => l.trim().length > 2) ?? '';
+  const want = words(first);
+  if (want.size < 2) return '';
+  const lines = text.split('\n');
+  let best = -1;
+  let most = 0.5;
+  lines.forEach((l, i) => {
+    const has = words(l);
+    const share = [...want].filter((w) => has.has(w)).length / Math.max(want.size, has.size, 1);
+    if (share > most) [best, most] = [i, share];
+  });
+  if (best < 0) return '';
+  const from = Math.max(0, best - 1);
+  return ` The closest place is line ${best + 1}:\n${lines.slice(from, best + 1 + Math.min(12, wanted.split('\n').length)).join('\n')}`;
+}
+
+/** One replacement. `where` names it when there are several. */
+function replaceOnce(text: string, e: Edit, crlf: boolean, rel: string, where: string): string {
+  const oldRaw = asString(e.old_text);
+  const newRaw = typeof e.new_text === 'string' ? e.new_text : null;
+  if (!oldRaw) {
+    throw new FileToolRefused(`${where}old_text was empty. Give the exact text to replace, copied from the file.`);
+  }
+  if (newRaw === null) throw new FileToolRefused(`${where}new_text is required. Use "" to delete old_text.`);
+  // The model writes LF; in a CRLF file it is compared as the file is read.
+  const oldText = crlf ? oldRaw.replace(/\r\n/g, '\n') : oldRaw;
+  const newText = crlf ? newRaw.replace(/\r\n/g, '\n') : newRaw;
+
+  const at = text.indexOf(oldText);
+  if (at === -1) {
+    throw new FileToolRefused(
+      `${where}old_text was not found in ${rel}. Nothing was changed. Copy the text exactly, including spaces and indentation.${isEnvFileName(rel.split('/').at(-1) ?? rel) ? '' : nearest(text, oldText)}`,
+    );
+  }
+  // Overlapping matches count: "aa" in "aaa" is two places, and either is a guess.
+  let count = 0;
+  for (let i = at; i !== -1; i = text.indexOf(oldText, i + 1)) count += 1;
+  if (count > 1) {
+    throw new FileToolRefused(
+      `${where}old_text appears ${count} times in ${rel}. Nothing was changed. Include more of the surrounding lines ` +
+        'so it matches exactly one place.',
+    );
+  }
+  return text.slice(0, at) + newText + text.slice(at + oldText.length);
+}
+
 function planEdit(root: string, args: unknown): Plan {
-  const a = (args ?? {}) as { path?: unknown; old_text?: unknown; new_text?: unknown };
+  const a = (args ?? {}) as { path?: unknown; old_text?: unknown; new_text?: unknown; edits?: unknown };
   const { rel, segments } = resolvePath(a.path);
   const { abs, exists } = locate(root, segments);
   if (!exists) {
@@ -211,34 +266,13 @@ function planEdit(root: string, args: unknown): Plan {
   }
   const stored = readText(abs, rel);
 
-  const oldRaw = asString(a.old_text);
-  const newRaw = typeof a.new_text === 'string' ? a.new_text : null;
-  if (!oldRaw) {
-    throw new FileToolRefused('old_text was empty. Give the exact text to replace, copied from the file.');
-  }
-  if (newRaw === null) throw new FileToolRefused('new_text is required. Use "" to delete old_text.');
-  // The model writes LF; in a CRLF file it is compared as the file is read.
-  const oldText = stored.crlf ? oldRaw.replace(/\r\n/g, '\n') : oldRaw;
-  const newText = stored.crlf ? newRaw.replace(/\r\n/g, '\n') : newRaw;
-
-  const at = stored.text.indexOf(oldText);
-  if (at === -1) {
-    throw new FileToolRefused(
-      `old_text was not found in ${rel}. Read the file again and copy the text exactly, ` +
-        'including spaces and indentation.',
-    );
-  }
-  // Overlapping matches count: "aa" in "aaa" is two places, and either is a guess.
-  let count = 0;
-  for (let i = at; i !== -1; i = stored.text.indexOf(oldText, i + 1)) count += 1;
-  if (count > 1) {
-    throw new FileToolRefused(
-      `old_text appears ${count} times in ${rel}. Include more of the surrounding lines ` +
-        'so it matches exactly one place.',
-    );
-  }
-
-  const after = stored.text.slice(0, at) + newText + stored.text.slice(at + oldText.length);
+  const list = Array.isArray(a.edits) && a.edits.length ? a.edits : [{ old_text: a.old_text, new_text: a.new_text }];
+  if (list.length > MAX_EDITS) throw new FileToolRefused(`That is ${list.length} edits in one call. Make at most ${MAX_EDITS}, or replace the file with write_file.`);
+  /* All of them or none: a file is never left with half of a change. Each sees what the ones before it did. */
+  let after = stored.text;
+  list.forEach((e, i) => {
+    after = replaceOnce(after, (e ?? {}) as Edit, stored.crlf, rel, list.length > 1 ? `Edit ${i + 1} of ${list.length}: ` : '');
+  });
   refuseHidden(rel, stored.text, after);
   if (after === stored.text) throw new FileToolRefused(`That change leaves ${rel} exactly as it is.`);
   return {
@@ -316,6 +350,16 @@ function apply(plan: Plan, shown: { detail: string } | undefined): Record<string
   return { ok: true, path: plan.rel, created: plan.created, bytes: plan.bytes.length };
 }
 
+/** A text file in the project, for a tool that works on one it is given the path of. */
+export function readProjectText(root: string, path: unknown): { rel: string; text: string } {
+  const { rel, segments } = resolvePath(path);
+  const { abs, exists } = locate(root, segments);
+  if (!exists) throw new FileToolRefused(`There is no file at ${rel}.`);
+  /* What a tool says about a file can hold pieces of it. */
+  if (isEnvFileName(rel.split('/').at(-1) ?? rel)) throw new FileToolRefused(`${rel} holds passwords and keys, so it isn’t opened here.`);
+  return { rel, text: readText(abs, rel).text };
+}
+
 /** The card's heading: the model's reason, when it gave one. */
 function headingFor(args: unknown, fallback: (rel: string) => string): string {
   const a = (args ?? {}) as { why?: unknown; path?: unknown };
@@ -347,19 +391,32 @@ export function buildFileTools(ctx: FileToolContext): LocalToolSpec[] {
       kind: 'write',
       readOnly: false,
       description:
-        `Change part of a file ${where}: replace one exact piece of text with another. ` +
-        '`old_text` must appear exactly once in the file -- copy it from the file, with its ' +
+        `Change part of a file ${where}: replace exact pieces of text with others. ` +
+        'Make every change to one file in ONE call, as a list in `edits`: they are made in order, all of them or none. ' +
+        'Each `old_text` must appear exactly once in the file -- copy it from the file, with its ' +
         'indentation, and include enough surrounding lines to make it unique. ' +
         `${seen} Use write_file to create a file or replace all of it.`,
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string', description: 'Relative to the repository root, e.g. "src/app.ts".' },
-          old_text: { type: 'string', description: 'The exact text to replace. Must occur once.' },
-          new_text: { type: 'string', description: 'What replaces it. "" deletes it.' },
+          edits: {
+            type: 'array',
+            description: 'Every change to this file, in order.',
+            items: {
+              type: 'object',
+              properties: {
+                old_text: { type: 'string', description: 'The exact text to replace. Must occur once.' },
+                new_text: { type: 'string', description: 'What replaces it. "" deletes it.' },
+              },
+              required: ['old_text', 'new_text'],
+            },
+          },
+          old_text: { type: 'string', description: 'For a single change, instead of `edits`: the exact text to replace.' },
+          new_text: { type: 'string', description: 'With old_text: what replaces it.' },
           why: WHY,
         },
-        required: ['path', 'old_text', 'new_text'],
+        required: ['path'],
       },
       targetFor,
       intentionFor: (args) => headingFor(args, (rel) => `Change ${rel}`),
