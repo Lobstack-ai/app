@@ -23,7 +23,7 @@ export interface Act {
 /** One thing that happened: what a program is told, and what it is started over from. */
 export type Entry =
   | (Act & { ok: true; value: unknown })
-  | (Act & { ok: false; error: string; rule?: string })
+  | (Act & { ok: false; error: string; rule?: string; /** False when the app closed in the middle, so nobody knows whether it happened. */ known?: false })
   | (Act & { denied: true })
   /** `rule`: the workspace's rule that answered, instead of a person. */
   | { ask: string; yes: boolean; rule?: string };

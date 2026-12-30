@@ -99,7 +99,7 @@ export class RunFile {
       }
     }
     if (!start || start.v !== 1) return null;
-    if (open) journal.push({ ...open, ok: false, error: NOT_KNOWN });
+    if (open) journal.push({ ...open, ok: false, known: false, error: NOT_KNOWN });
     return { start, journal };
   }
 
