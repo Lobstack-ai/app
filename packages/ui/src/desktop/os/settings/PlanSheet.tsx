@@ -24,8 +24,15 @@ type Step = 'intro' | 'login' | 'key' | 'allow' | 'agents';
 const NAMES = ['Before You Start', 'Log In', 'Allow', 'Choose Agents'] as const;
 const AT: Record<Step, number> = { intro: 0, login: 1, key: 1, allow: 2, agents: 3 };
 const CAPS = [10, 25, 50, 100] as const;
-/** No page, no word and no download by now: something is wrong, and the person is told. */
-const SLOW_MS = 45_000;
+/** Long enough to say that it is still coming. */
+const LATE_MS = 15_000;
+/**
+ * No page, no word and no download by now: something is wrong, and the person
+ * is told. A company's program can take two minutes to start the first time on
+ * a slower computer, and Try Again would only start it over, so it isn't
+ * offered before the service itself has given up (runtime START_MS).
+ */
+const SLOW_MS = 170_000;
 
 /** The later of two steps. One comes as news and one as the answer to pressing Continue, in either order. */
 export const later = (was: PlanProgress | null, now: PlanProgress): PlanProgress => (was && was.plan === now.plan && was.n > now.n ? was : now);
@@ -64,6 +71,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   /** It has given a page at least once, so "checking" now means the answer, not the start. */
   const [paged, setPaged] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [late, setLate] = useState(false);
   const started = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const bots = state.bots.filter((b) => !b.archived);
@@ -144,9 +152,14 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
   const idle = step === 'login' && !url && (got === null || got.state === 'checking' || got.state === 'waiting') && !got?.needsKey;
   useEffect(() => {
     setSlow(false);
+    setLate(false);
     if (!idle) return undefined;
+    const l = setTimeout(() => setLate(true), LATE_MS);
     const t = setTimeout(() => setSlow(true), SLOW_MS);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(l);
+      clearTimeout(t);
+    };
   }, [idle, got?.n]);
   /* Its program isn't here and can't be fetched: a key does the same job. */
   useEffect(() => {
@@ -177,7 +190,7 @@ export function PlanSheet({ id, v, onConnected }: { id: PlanId; v: ModelsView; o
       </>
     );
   } else if (step === 'login') {
-    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} onAgain={() => void login()} />;
+    body = here && got ? <Here key={url} w={w} url={url} code={got.code} onCant={() => setOutside(true)} /> : <LogIn w={w} got={got} credits={credits} paged={paged} slow={slow} late={late} onAgain={() => void login()} />;
     foot = (
       <>
         {here ? (
@@ -359,7 +372,7 @@ function Intro({ w, v }: { w: PlanWords; v: ModelsView }): JSX.Element {
   );
 }
 
-function LogIn({ w, got, credits, paged, slow, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; onAgain: () => void }): JSX.Element {
+function LogIn({ w, got, credits, paged, slow, late, onAgain }: { w: PlanWords; got: PlanProgress | null; credits: boolean; paged: boolean; slow: boolean; late: boolean; onAgain: () => void }): JSX.Element {
   const bad = got?.state === 'error' || got?.state === 'cancelled';
   const waiting = got?.state === 'installing' ? `Getting ${w.by}’s program${got.progress === null ? '' : ` · ${Math.round(got.progress * 100)}%`}` : got?.url ? `Waiting for you on ${w.host}` : paged && got?.state === 'checking' ? (credits ? 'Checking your credits' : 'Checking your plan') : `Getting ${w.by}’s page`;
   return (
@@ -378,7 +391,7 @@ function LogIn({ w, got, credits, paged, slow, onAgain }: { w: PlanWords; got: P
       <div className={p('lf-page')}>
         <CompanyLogo id={w.brand} name={w.name} size={48} />
         <b>{w.by}’s log-in page</b>
-        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : 'This takes a few seconds, and longer the first time'}</small>
+        <small className={p('muted')}>{bad ? (got.message ?? 'That didn’t finish') : slow ? (got?.state === 'waiting' ? `If ${w.host} opened in your browser, log in there and this goes on by itself. If nothing opened, try again` : `${w.by}’s page hasn’t come. Try again${w.keysAt ? ', or go back and use a key' : ''}`) : got?.url ? `${w.host} opened in your browser. Log in there and come back. Lobstack can’t read or type on that page` : paged ? 'You’re logged in there. One more moment' : late ? `Still getting it. The first time can take a minute or two${got?.state === 'waiting' ? `. If ${w.host} opened in your browser, log in there` : ''}` : 'This takes a few seconds, and longer the first time'}</small>
         {got?.code && !bad ? (
           <Code code={got.code} />
         ) : null}
