@@ -133,6 +133,10 @@ describe('our tools for an outside agent', () => {
     const host = (await AcpToolHost.open({ spec: spec({ localTools: tools([]) }), emit: () => undefined, ask: async () => null }))!;
     expect(host.isOursCall(`mcp__${host.name}__remember`, null, { note: 'x' })).toBe(true);
     expect(host.isOursCall(`mcp__${host.name}__remember`, null, { command: 'rm -rf /' })).toBe(false);
+    /* The words claude-agent-acp 0.109.1 titles it with. Not knowing them asked the person twice for everything (Brandon's Track Record, 2026-12-30). */
+    expect(host.isOursCall(`${host.name}: remember`, `mcp__${host.name}__remember`, { note: 'x' })).toBe(true);
+    expect(host.isOursCall(`${host.name}: remember`, `mcp__${host.name}__remember`, { command: 'rm -rf /' })).toBe(false);
+    expect(host.isOursCall(`${host.name}: rm -rf /`, null, {})).toBe(false);
     await host.close();
   });
 

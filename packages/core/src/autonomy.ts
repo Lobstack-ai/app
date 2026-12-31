@@ -181,6 +181,7 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
   { id: 'deletes', why: 'deleting anything', applies: (_s, c) => c === 'delete' },
   /* Brandon, 2026-12-15: sending as the person and anything that can't be undone always ask (hardAsks.ts). */
   { id: 'sends', why: 'sending email or messages as you', applies: (s) => hardAskOf({ ...s, readOnly: false }) === 'send' },
+  { id: 'shares', why: 'giving other people access', applies: (s) => hardAskOf({ ...s, readOnly: false }) === 'share' },
   { id: 'irreversible', why: 'anything that can’t be undone', applies: (s) => hardAskOf({ ...s, readOnly: false }, { publishes: s.publishes === true }) === 'irreversible' },
   { id: 'settings', why: 'changing settings, permissions, keys or connectors', applies: (_s, c) => c === 'settings' },
   { id: 'desktop', why: 'controlling your computer', applies: (_s, c) => c === 'desktop' },

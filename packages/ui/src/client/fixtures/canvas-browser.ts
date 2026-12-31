@@ -676,7 +676,7 @@ function askForHelp(ctx: CanvasFixtureContext): BrowserHelpRequest {
     runId: LIVE_RUN,
     threadId: BROWSING_THREAD,
     reason: check
-      ? 'portal.harborbank.example wants a human check — complete it in the browser here, then Continue.'
+      ? 'portal.harborbank.example wants to see a person. Do the check in the browser, and it carries on by itself.'
       : 'Harbor sent a 6-digit code to your phone. Type it in and press Verify, then hand the browser back.',
     at: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 10 * MIN).toISOString(),

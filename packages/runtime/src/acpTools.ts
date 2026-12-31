@@ -397,16 +397,7 @@ export class AcpToolHost {
    * call this misses is merely asked about twice -- the safe direction.
    */
   isOurs(title: string | null | undefined, name: string | null | undefined): boolean {
-    const names = new Set(this.toolNames());
-    for (const raw of [title, name]) {
-      const v = (raw ?? '').trim();
-      if (!v) continue;
-      for (const sep of ['__', '/', '.', ':']) {
-        const prefixes = [`mcp__${this.name}${sep}`, `${this.name}${sep}`];
-        for (const p of prefixes) if (v.startsWith(p) && names.has(v.slice(p.length))) return true;
-      }
-    }
-    return false;
+    return this.toolFrom(title) !== null || this.toolFrom(name) !== null;
   }
 
   /**
@@ -415,19 +406,18 @@ export class AcpToolHost {
    * say yes to the agent on our behalf (safety review).
    */
   isOursCall(title: string | null | undefined, name: string | null | undefined, rawInput: unknown): boolean {
-    if (!this.isOurs(title, name)) return false;
     const tool = this.toolFrom(title) ?? this.toolFrom(name);
     if (!tool) return false;
     const schema = this.gate.schemaOf(tool);
     return schema !== undefined && argProblems(schema, rawInput ?? {}).length === 0;
   }
 
+  /** Which of our tools this names, whole: Claude titles one `lobstack-a1b2c3: remember`, with a space. */
   private toolFrom(v: string | null | undefined): string | null {
-    const t = (v ?? '').trim();
-    for (const sep of ['__', '/', '.', ':']) {
-      for (const p of [`mcp__${this.name}${sep}`, `${this.name}${sep}`]) if (t.startsWith(p)) return t.slice(p.length);
-    }
-    return null;
+    const t = (v ?? '').trim().replace(/^mcp__/, '');
+    if (!t.startsWith(this.name)) return null;
+    const tool = /^(?:__|\/|\.|: ?)(.+)$/.exec(t.slice(this.name.length))?.[1];
+    return tool !== undefined && this.toolNames().includes(tool) ? tool : null;
   }
 
   async close(): Promise<void> {

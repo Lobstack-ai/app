@@ -937,9 +937,9 @@ export class Actions {
     return this.transport.on('provider.signInResult', handler);
   }
 
-  /** The registry of connectors that can be added. Static; fetched once. */
-  async refreshCatalog(): Promise<void> {
-    if (this.store.getSnapshot().catalog.length > 0) return;
+  /** The registry of connectors that can be added. Fetched once, or `again`: a service's own log-in may have opened since. */
+  async refreshCatalog(again = false): Promise<void> {
+    if (!again && this.store.getSnapshot().catalog.length > 0) return;
     try {
       this.store.setCatalog(await this.transport.request('connector.catalog', {}));
     } catch (err) {

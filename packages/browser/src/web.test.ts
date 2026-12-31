@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { htmlToText, isBotCheck, needsBrowser, isPrivateAddress, looksRelevant, parseBingPage, parseSearchPage, webFetch, webSearch } from './web.js';
+import { turnAt, htmlToText, isBotCheck, needsBrowser, isPrivateAddress, looksRelevant, parseBingPage, parseSearchPage, webFetch, webSearch } from './web.js';
 
 /*
  * web_fetch and web_search, against a real local HTTP server. Nothing here
@@ -307,5 +307,11 @@ describe('web_search', () => {
 
   it('caps the count at 10', () => {
     expect(parseSearchPage(DDG_PAGE, 'https://html.duckduckgo.com/html/', 1)).toHaveLength(1);
+  });
+});
+
+describe('asking one site again and again', () => {
+  it('spaces it out, and never holds up another site', () => {
+    expect([turnAt('a.example', 1_000), turnAt('a.example', 1_000), turnAt('a.example', 1_100), turnAt('b.example', 1_100), turnAt('a.example', 9_000)]).toEqual([1_000, 1_500, 2_000, 1_100, 9_000]);
   });
 });

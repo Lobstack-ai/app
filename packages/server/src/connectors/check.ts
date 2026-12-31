@@ -2,6 +2,7 @@ import { joinCheckMessage, type ConnectorCheckOutcome, type McpServerSpec } from
 import { McpPool, formatStartLog, type StartLog } from '@harness/runtime';
 import { redact } from '../vault.js';
 import { connectorSpec, validateConnectorConfig } from './manager.js';
+import { readStoredOAuth } from './mcpAuth.js';
 import { linearAuthorization } from './signIn.js';
 
 /**
@@ -140,6 +141,9 @@ const bearer = (token: string | undefined): Record<string, string> => ({
   Authorization: `Bearer ${token ?? ''}`,
 });
 
+/** The access token of a log-in, for a service whose MCP server answers a handshake from anybody. */
+const loggedIn = (s: Record<string, string>): Record<string, string> => bearer(readStoredOAuth(s)?.tokens.access_token);
+
 function withScheme(host: string, fallback: string): string {
   const h = host || fallback;
   return (/^https?:\/\//i.test(h) ? h : `https://${h}`).replace(/\/+$/, '');
@@ -154,6 +158,14 @@ const SERVICE_REQUESTS: Record<
   string,
   (config: Record<string, unknown>, secrets: Record<string, string>) => ServiceRequest
 > = {
+  /* Google's MCP servers list their tools to anybody (2026-12-31), so a handshake proves nothing about the log-in. */
+  gmail: (_c, s) => ({ service: 'Gmail', url: 'https://gmail.googleapis.com/gmail/v1/users/me/profile', init: { headers: loggedIn(s) } }),
+  'google-calendar': (_c, s) => ({
+    service: 'Google Calendar',
+    url: 'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1',
+    init: { headers: loggedIn(s) },
+  }),
+  'google-drive': (_c, s) => ({ service: 'Google Drive', url: 'https://www.googleapis.com/drive/v3/about?fields=user', init: { headers: loggedIn(s) } }),
   github: (_c, s) => ({
     service: 'GitHub',
     url: 'https://api.github.com/user',
@@ -344,9 +356,6 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'cloudflare',
   'stripe-hosted',
   'intercom',
-  'gmail',
-  'google-calendar',
-  'google-drive',
   'canva',
   'figma',
   'vercel',
@@ -364,7 +373,9 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'meta-ads',
   'instagram',
   'whatsapp',
-  'shopify',
+  'shopify', // lists its tools to anybody since 2026-12; an ended log-in shows when it can't be renewed
+  'zendesk',
+  'salesforce',
   // The third batch: each answered an unauthenticated `initialize` with 401 (Hunter: and a made-up key too).
   'apollo',
   'clay',
@@ -435,6 +446,34 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'netlify',
   'railway',
   'grafana',
+  // 2026-12-30, the second store batch: the same answer.
+  'monid',
+  'treg',
+  'tally',
+  'amplitude',
+  'shortcut',
+  'whimsical',
+  'brevo',
+  'mailerlite',
+  'bitly',
+  'metricool',
+  'readwise',
+  'raindrop',
+  'openrouter',
+  'brightdata',
+  'betterstack',
+  'honeycomb',
+  'sanity',
+  'ifttt',
+  'consensus',
+  'productboard',
+  'lemlist',
+  'lovable',
+  'circleback',
+  'upstash',
+  'motherduck',
+  'cloudinary',
+  'agentmail',
 ];
 
 async function checkService(
@@ -531,8 +570,10 @@ const SERVER_READS: Record<
    * check, and there is no credential to prove.
    */
   'x402-bazaar': async () => ({ note: 'It is open: there is nothing to sign in to.' }),
-  // Kiwi.com's flight search is open too.
+  // Kiwi.com's flight search is open too, and so are CoinGecko and trivago.
   kiwi: async () => ({ note: 'It is open: there is nothing to log in to.' }),
+  coingecko: async () => ({ note: 'It is open: there is nothing to log in to.' }),
+  trivago: async () => ({ note: 'It is open: there is nothing to log in to.' }),
   postgres: (pool, server) => pool.listResources(server),
   mongodb: async (pool, server) => {
     const tool = pool.tools().find((t) => t.tool === 'list-databases');

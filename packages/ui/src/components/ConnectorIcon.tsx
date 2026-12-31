@@ -97,117 +97,6 @@ const Terminal = (p: Props): JSX.Element => (
   </Svg>
 );
 
-/** A video tool: a film frame. */
-const Film = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="1.8" y="3" width="12.4" height="10" rx="1.6" />
-    <path d="m6.6 5.9 3.4 2.1-3.4 2.1z" />
-  </Svg>
-);
-
-/** A design app on this computer: a pen nib. */
-const Pen = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M10.6 2.4 13.6 5.4 6 13H3v-3z" />
-    <path d="m9 4 3 3" />
-  </Svg>
-);
-
-/** A bank: Mercury. */
-const Bank = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M2.2 6.2 8 2.6l5.8 3.6z" />
-    <path d="M4.3 8v3.8M8 8v3.8M11.7 8v3.8" />
-    <path d="M2.4 13.6h11.2" />
-  </Svg>
-);
-
-/** A company card: Ramp. */
-const Card = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="1.8" y="3.6" width="12.4" height="8.8" rx="1.6" />
-    <path d="M1.8 6.6h12.4" />
-    <path d="M4.4 10h2.6" />
-  </Svg>
-);
-
-/** Onchain data: a block. Moralis, Helius, the x402 Bazaar. */
-const Cube = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M8 1.9 13.4 5v6L8 14.1 2.6 11V5z" />
-    <path d="M2.6 5 8 8.1 13.4 5" />
-    <path d="M8 8.1v6" />
-  </Svg>
-);
-
-/** Finding people and their details: Clay, Hunter, Lusha, ZoomInfo. */
-const PersonSearch = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <circle cx="6.4" cy="5" r="2.4" />
-    <path d="M1.9 13.4c.4-2.6 2.2-4 4.5-4 1.3 0 2.4.4 3.2 1.2" />
-    <circle cx="11.7" cy="11" r="1.9" />
-    <path d="m13.1 12.4 1.2 1.2" />
-  </Svg>
-);
-
-/** A CRM's record of a person: Attio. */
-const ContactCard = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="1.8" y="3" width="12.4" height="10" rx="1.6" />
-    <circle cx="6" cy="7.1" r="1.5" />
-    <path d="M3.9 11c.4-1.1 1.2-1.6 2.1-1.6s1.7.5 2.1 1.6" />
-    <path d="M9.8 6.8h2.6M9.8 9.2h2.6" />
-  </Svg>
-);
-
-/** Businesses on a map: Scrap.io. */
-const MapPin = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M8 14.2s4.6-4.3 4.6-7.8a4.6 4.6 0 1 0-9.2 0c0 3.5 4.6 7.8 4.6 7.8z" />
-    <circle cx="8" cy="6.4" r="1.6" />
-  </Svg>
-);
-
-/** An account climbing: a rising line and its arrow. ClimbX. */
-const Climb = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M2 12.6 6.2 8.4l2.6 2.4 5-5.2" />
-    <path d="M10.4 5.6h3.4V9" />
-  </Svg>
-);
-
-/** An envelope: a newsletter or a mailing tool. beehiiv, Customer.io. */
-const Envelope = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <rect x="1.8" y="3.4" width="12.4" height="9.2" rx="1.6" />
-    <path d="m2.2 4.2 5.8 4.4 5.8-4.4" />
-  </Svg>
-);
-
-/** A speech bubble with sound: recorded calls. Fireflies, Gong, Salesloft. */
-const Call = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M2 3.6h12v7.2H7.4L4.4 13.4v-2.6H2z" />
-    <path d="M5.4 6.4v1.8M8 5.6v3.4M10.6 6.4v1.8" />
-  </Svg>
-);
-
-/** A link between pages: backlinks. Ahrefs. */
-const Backlink = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7" />
-    <path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7" />
-  </Svg>
-);
-
-/** Scraping the web: a web. Apify. */
-const Web = (p: Props): JSX.Element => (
-  <Svg {...p}>
-    <path d="M8 1.8v12.4M2.6 4.9l10.8 6.2M2.6 11.1l10.8-6.2" />
-    <path d="M8 4.6 10.9 6.3v3.4L8 11.4 5.1 9.7V6.3z" />
-  </Svg>
-);
-
 /**
  * Kind to glyph, for the four kinds that are not a service.
  *
@@ -224,34 +113,6 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   browser: Globe,
   'http-mcp': Link,
   'stdio-mcp': Terminal,
-  /*
-   * A glyph for what the connector does, not a freehand copy of a trademark
-   * (see above). Kinds with a mark in brandMarks.ts draw that instead; these
-   * stay as the fallback, and are all that pen.dev, ZoomInfo, ClimbX and Fireflies have.
-   */
-  heygen: Film,
-  higgsfield: Film,
-  'pen-dev': Pen,
-  mercury: Bank,
-  ramp: Card,
-  moralis: Cube,
-  helius: Cube,
-  'x402-bazaar': Cube,
-  clay: PersonSearch,
-  hunter: PersonSearch,
-  lusha: PersonSearch,
-  zoominfo: PersonSearch,
-  attio: ContactCard,
-  scrapio: MapPin,
-  apify: Web,
-  climbx: Climb,
-  typefully: Pen,
-  beehiiv: Envelope,
-  'customer-io': Envelope,
-  ahrefs: Backlink,
-  fireflies: Call,
-  gong: Call,
-  salesloft: Call,
 };
 
 export function ConnectorIcon({
@@ -282,6 +143,7 @@ export function ConnectorIcon({
         focusable="false"
         {...rest}
       >
+        {mark.image ? <image href={mark.image} width="100%" height="100%" /> : null}
         {mark.paths.map((p, i) => (
           <path
             key={i}
@@ -348,29 +210,6 @@ const TINT: Record<string, number> = {
   browser: 8,
   'http-mcp': 4,
   'stdio-mcp': 1,
-  heygen: 2,
-  higgsfield: 5,
-  'pen-dev': 7,
-  mercury: 4,
-  ramp: 9,
-  moralis: 6,
-  helius: 10,
-  'x402-bazaar': 3,
-  clay: 1,
-  hunter: 8,
-  lusha: 2,
-  zoominfo: 5,
-  attio: 7,
-  scrapio: 9,
-  apify: 6,
-  climbx: 4,
-  typefully: 2,
-  beehiiv: 8,
-  'customer-io': 6,
-  ahrefs: 10,
-  fireflies: 5,
-  gong: 7,
-  salesloft: 3,
 };
 
 function tintFor(kind: string): number {

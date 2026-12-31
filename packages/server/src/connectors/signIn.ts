@@ -215,8 +215,8 @@ export async function fieldsForToken(
      * renew it, so renewal goes through lobstack.ai's refresh route
      * (mcpAuth.ts `refreshThroughRelay`), named by `relayProvider`.
      */
-    case 'google':
-    case 'canva':
+    default:
+      // Everyone else has a hosted MCP server that takes the token as it is.
       return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token, kind) } };
   }
 }

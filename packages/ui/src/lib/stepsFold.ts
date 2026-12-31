@@ -1,6 +1,7 @@
 import type { Artifact, Step, ToolCall } from '@harness/core';
 import { fileKind, type FileKind } from '../views/libraryKinds.js';
 import { plainStepTitle } from './receiptPage.js';
+import { isEchoOfOurTool } from './outsideSteps.js';
 import { receiptSteps } from './receipt.js';
 
 /*
@@ -107,10 +108,10 @@ export function foldLine(
   toolCalls: readonly ToolCall[],
   artifacts: ReadonlyArray<Pick<Artifact, 'kind' | 'mediaType' | 'name'>> = [],
 ): string | null {
-  const shown = doneSteps(steps);
+  const byStep = new Map(toolCalls.map((c) => [c.stepId, c] as const));
+  const shown = doneSteps(steps).filter((s) => !(byStep.has(s.id) && isEchoOfOurTool(byStep.get(s.id)!)));
   if (shown.length === 0) return null;
   const count = `${shown.length} ${shown.length === 1 ? 'step' : 'steps'}`;
-  const byStep = new Map(toolCalls.map((c) => [c.stepId, c] as const));
 
   type Act = { write: boolean; phrase: string; tool: string };
   const acts: Act[] = [];
@@ -167,7 +168,9 @@ export interface LiveStep {
  */
 export function liveSteps(steps: readonly Step[], toolCalls: readonly ToolCall[]): LiveStep[] {
   const byStep = new Map(toolCalls.map((c) => [c.stepId, c] as const));
-  const out: LiveStep[] = doneSteps(steps).map((s) => {
+  /* An outside agent's own note of a call to one of our tools: the call itself is on the list already. */
+  const once = doneSteps(steps).filter((s) => !(byStep.has(s.id) && isEchoOfOurTool(byStep.get(s.id)!)));
+  const out: LiveStep[] = once.map((s) => {
     const call = byStep.get(s.id);
     const failed = s.kind === 'error' || call?.ok === false;
     const waiting = s.kind === 'tool' && (!call || call.ok === null);

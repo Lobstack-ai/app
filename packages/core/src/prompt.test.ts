@@ -418,6 +418,18 @@ describe('applyApprovalPolicy — connectors that move money', () => {
   });
 });
 
+describe('applyApprovalPolicy — letting other people in', () => {
+  const of = (tool: string, readOnly = false) =>
+    applyApprovalPolicy('auto', { kind: 'mcp', server: 'google-drive', target: `google-drive/${tool}`, readOnly, args: {} } as PermissionAsk, new Set(), { unattended: false });
+  it('always asks, whatever the agent is set to', () => {
+    for (const t of ['share_file', 'create_shared_link', 'share_meeting_report', 'add_collaborator', 'create_permission']) expect(of(t), t).toEqual({ action: 'ask', hard: 'share' });
+  });
+  it('leaves reading who has access, shared drives and a shared screen alone', () => {
+    for (const t of ['get_file_permissions', 'list_shared_drives', 'get_shared_drive_metadata']) expect(of(t, true).action, t).toBe('auto_approve');
+    for (const t of ['screen_share_status', 'create_file']) expect(of(t).action, t).toBe('auto_approve');
+  });
+});
+
 describe('applyApprovalPolicy — connectors that publish in public', () => {
   const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
     requestId: 'apr_post',

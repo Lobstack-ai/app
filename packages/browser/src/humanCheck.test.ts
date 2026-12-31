@@ -29,6 +29,18 @@ describe('resolveHumanCheck', () => {
     expect(recheck).toHaveBeenCalledOnce();
   });
 
+  it('the page moves on by itself: passed with nothing pressed, and the card comes down', async () => {
+    const pages = [false, true, false, true, true];
+    const t: HumanCheckTicket = { opened: Promise.resolve('waiting'), answered: new Promise(() => undefined), cancel: vi.fn() };
+    const recheck = vi.fn(async () => true);
+    const through = vi.fn(async () => pages.shift() ?? true);
+    expect(await resolveHumanCheck({ ticket: t, show: async () => undefined, recheck, through, lookMs: 1 })).toEqual({ passed: true });
+    /* Clear once and a check again is a page between two loads. */
+    expect(through).toHaveBeenCalledTimes(5);
+    expect(recheck).not.toHaveBeenCalled();
+    expect(t.cancel).toHaveBeenCalledOnce();
+  });
+
   it('skip and timeout end it without looking at the page again', async () => {
     const recheck = vi.fn(async () => true);
     expect(await resolveHumanCheck({ ticket: ticket('waiting', 'skip'), show: async () => undefined, recheck })).toEqual({ passed: false, why: 'skipped' });

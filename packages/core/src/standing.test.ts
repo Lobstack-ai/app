@@ -56,6 +56,10 @@ const PROBES: ReadonlyArray<{ line: string; decide: (unattended: boolean) => Ret
     decide: (u) => mostPermissive(ask({ server: 'gmail', target: 'gmail.send_message' }), {}, u),
   },
   {
+    line: 'giving other people access',
+    decide: (u) => mostPermissive(ask({ server: 'google-drive', target: 'google-drive.share_file' }), {}, u),
+  },
+  {
     line: 'anything that can’t be undone',
     decide: (u) => mostPermissive(ask({ server: 'github', target: 'github.update_ref', irreversible: true }), {}, u),
   },
@@ -90,8 +94,8 @@ describe('Always asks, whatever you allow', () => {
     });
   }
 
-  it('the three hard asks are held for a person with nobody watching, not let through', () => {
-    for (const p of PROBES.slice(2, 5)) expect(p.decide(true).action, p.line).toBe('ask');
+  it('the four hard asks are held for a person with nobody watching, not let through', () => {
+    for (const p of PROBES.slice(2, 6)) expect(p.decide(true).action, p.line).toBe('ask');
   });
 
   it('a shell rm and an outside agent’s file delete ask too', () => {
@@ -110,7 +114,7 @@ describe('Always asks, whatever you allow', () => {
   it('reads as one line, the way the design shows it', () => {
     expect(ALWAYS_ASKS_LINE).toBe(ALWAYS_ASKS.join(' · '));
     expect(ALWAYS_ASKS_LINE.startsWith('Paying with a saved card')).toBe(true);
-    expect(ALWAYS_ASKS_LINE).toContain('deleting anything · sending email or messages as you · anything that can’t be undone');
+    expect(ALWAYS_ASKS_LINE).toContain('deleting anything · sending email or messages as you · giving other people access · anything that can’t be undone');
   });
 
   it('a checkout target is what the payment gate reads', () => {
@@ -119,8 +123,10 @@ describe('Always asks, whatever you allow', () => {
 });
 
 describe('the line on a card the always-ask rule raised', () => {
-  it('names which of the three, in plain words', () => {
+  it('names which of the four, in plain words', () => {
     expect(hardAskLine('send')).toBe('Always asks: sending email or messages as you');
+    expect(hardAskLine('share')).toBe('Always asks: giving other people access');
+    expect(asHardAsk('share')).toBe('share');
     expect(hardAskLine('delete')).toBe('Always asks: deleting anything');
     expect(hardAskLine('irreversible')).toBe('Always asks: anything that can’t be undone');
     expect(asHardAsk('send')).toBe('send');

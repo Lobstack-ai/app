@@ -22,6 +22,7 @@ import {
   MCP_OAUTH_KEY,
   McpSignIn,
   callbackHtml,
+  clientDocument,
   readStoredOAuth,
   refreshStoredOAuth,
   scopeProblem,
@@ -65,6 +66,8 @@ interface Fake {
   grantScope?: string | null;
   /** What a renewal says it granted. Unset: nothing. */
   refreshScope?: string;
+  /** Reads a client's description at an address (a client ID metadata document). */
+  readsDocuments?: boolean;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -132,6 +135,7 @@ async function startFake(publicBase = PUBLIC): Promise<Fake> {
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
+        ...(fake.readsDocuments ? { client_id_metadata_document_supported: true } : {}),
       });
     }
     if (path === '/register' && req.method === 'POST') {
@@ -574,8 +578,8 @@ describe('standard MCP sign-in', () => {
   });
 
   it('refuses a kind that is waiting on its vendor, to add or to sign in', async () => {
-    await expect(w.call('connector.add', { kind: 'vercel', config: {} })).rejects.toThrow(/Waiting on Vercel/);
-    await expect(w.call('connector.signIn', { kind: 'vercel' })).rejects.toThrow(/Waiting on Vercel/);
+    await expect(w.call('connector.add', { kind: 'quickbooks', config: {} })).rejects.toThrow(/isn’t switched on yet/);
+    await expect(w.call('connector.signIn', { kind: 'quickbooks' })).rejects.toThrow(/isn’t switched on yet/);
     await expect(w.call('connector.signIn', { kind: 'postgres' })).rejects.toThrow(/isn’t available/);
     expect(w.fake.registrations).toHaveLength(0);
   });
@@ -843,6 +847,81 @@ describe('a sign-in through the https hand-back', () => {
     expect(url.searchParams.get('redirect_uri')).toBe(`${w.callbackBase}${MCP_CALLBACK_PATH}`);
     expect(url.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(w.fake.registrations.at(-1)?.redirect_uris).toEqual([`${w.callbackBase}${MCP_CALLBACK_PATH}`]);
+  });
+});
+
+describe('a service lobstack.ai has an app for', () => {
+  it('is an ordinary log-in in the app the moment its key is in, with no update', async () => {
+    const w = await makeWorld();
+    let on: string[] = [];
+    w.deps.signIn = { providers: async () => on } as unknown as RpcDeps['signIn'];
+    const asked = async (kind: string) => (await w.call<Array<{ kind: string; status: string}>>('connector.catalog')).find((e) => e.kind === kind)!;
+    try {
+      expect(await asked('gmail')).toMatchObject({ status: 'requested' });
+      on = ['gmail', 'gong'];
+      expect((await asked('gmail')).status).toBe('available');
+      expect((await asked('gong')).status).toBe('available');
+      expect(await asked('google-drive')).toMatchObject({ status: 'requested' });
+    } finally {
+      await closeWorld(w);
+    }
+  });
+});
+
+describe('a service that reads who this app is at an address', () => {
+  it('is given lobstack.ai’s, or a cloud computer’s own, and nothing is registered', async () => {
+    const VERCEL = 'https://mcp.vercel.com';
+    const fake = await startFake(VERCEL);
+    fake.readsDocuments = true;
+    const cloud = 'https://quiet-otter-1.lobstack.cloud';
+    try {
+      for (const [redirectUri, from] of [['http://127.0.0.1:8787/oauth/mcp/callback', 'https://www.lobstack.ai'], [`${cloud}${MCP_CALLBACK_PATH}`, cloud]] as const) {
+        const mcp = new McpSignIn({ redirectUri, httpsRedirectUri: HAND_BACK, fetch: rewriting(fake, VERCEL) });
+        const { url } = await mcp.start({ serverUrl: VERCEL, label: 'Vercel', httpsRedirect: true, clientDoc: true }, () => undefined);
+        mcp.stopAll();
+        const doc = clientDocument(from);
+        expect(new URL(url).searchParams.get('client_id')).toBe(doc.client_id);
+        expect(doc.redirect_uris).toEqual([new URL(url).searchParams.get('redirect_uri')]);
+      }
+      expect(fake.registrations).toHaveLength(0);
+    } finally {
+      fake.server.close();
+    }
+  });
+
+  it('logs a person in to their own company’s address, end to end, and renews', async () => {
+    const ZENDESK = 'https://acme.zendesk.com';
+    const w = await makeWorld({ publicBase: ZENDESK, httpsRedirectUri: HAND_BACK });
+    w.fake.readsDocuments = true;
+    try {
+      await expect(w.call('connector.signIn', { kind: 'zendesk', config: { subdomain: 'no good' } })).rejects.toThrow(/isn’t right/);
+      const started = await w.call<{ claimId: string; url: string }>('connector.signIn', { kind: 'zendesk', config: { subdomain: 'https://acme.zendesk.com/agent' } });
+      await w.browse(started.url);
+      const done = await waitFor(() => results(w).find((r) => r.claimId === started.claimId));
+      expect(done, done.message).toMatchObject({ status: 'done' });
+      const c = w.store.connectors.require(done.connectorId!);
+      const stored = readStoredOAuth(await w.vault.get(c.credentialRef!))!;
+      expect(stored).toMatchObject({ serverUrl: `${ZENDESK}/mcp`, client: { client_id: 'https://www.lobstack.ai/oauth/client-metadata.json' } });
+      expect(w.fake.registrations).toHaveLength(0);
+      expect((await refreshStoredOAuth(stored, { fetch: rewriting(w.fake, ZENDESK) })).ok).toBe(true);
+      // Again, at the address it was saved with.
+      await w.browse((await w.call<{ url: string }>('connector.signIn', { kind: 'zendesk', connectorId: c.id })).url);
+      expect(w.fake.registrations).toHaveLength(0);
+      expect(w.fake.authorizeParams.at(-1)?.get('resource')).toBe(`${ZENDESK}/mcp`);
+    } finally {
+      await closeWorld(w);
+    }
+  });
+
+  it('is answered only by a daemon with an address of its own', async () => {
+    for (const [clientDoc, status] of [[() => clientDocument('https://a.lobstack.cloud'), 200], [() => null, 404]] as const) {
+      const http = createHttpServer({ version: 'test', isReady: () => true, clientDocument: clientDoc });
+      await new Promise<void>((r) => http.listen(0, '127.0.0.1', () => r()));
+      const res = await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/oauth/client-metadata.json`);
+      expect(res.status).toBe(status);
+      if (status === 200) expect(((await res.json()) as { client_id: string }).client_id).toBe('https://a.lobstack.cloud/oauth/client-metadata.json');
+      http.close();
+    }
   });
 });
 

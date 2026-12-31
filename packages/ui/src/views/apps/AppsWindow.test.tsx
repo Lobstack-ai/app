@@ -311,11 +311,12 @@ describe('the window', () => {
     expect(html).toContain('aria-label="Close Store"');
   });
 
-  it('rows are a logo, a name and one pill: Add, Added, or Soon', async () => {
+  it('rows are a logo, a name and one pill: Add or Added, and nothing nobody can connect', async () => {
     const b = await booted();
     const html = render(b, { filter: 'group:communication' });
     expect(html).toContain('aria-label="Gmail: added, open it"');
-    expect(html).toContain('aria-label="Google Calendar: coming soon"');
+    expect(html).not.toContain('Google Calendar');
+    expect(html).not.toContain('coming soon');
     expect(html).toContain('aria-label="Add Calendly"');
     // No blurbs on the rows.
     expect(html).not.toContain('Your calendars and events');

@@ -98,6 +98,7 @@ describe('never earnable', () => {
     ['deletes', shell('rm -rf build')],
     ['sends', mcp('gmail', 'send_message', { to: 'dana@acme.com' })],
     ['sends', mcp('slack', 'chat_postMessage', { channel: 'C1' })],
+    ['shares', mcp('google-drive', 'share_file', { email: 'dana@acme.com' })],
     ['irreversible', mcp('github', 'merge_pull_request', { number: 1 })],
     ['deletes', shell('git branch -D old')],
     ['deletes', mcp('github', 'delete_branch', { name: 'x' })],

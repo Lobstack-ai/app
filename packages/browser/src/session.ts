@@ -933,6 +933,11 @@ export class BrowserSession {
           await current.reload({ waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
           return clear();
         },
+        through: async () => {
+          const at = waiting.page;
+          if (at.isClosed() || !(await at.evaluate(() => document.readyState !== 'loading' && document.body.innerText.trim().length > 0))) return false;
+          return detectChallenge({ html: await at.content(), url: at.url() }) === null;
+        },
         onWaiting: check.onWaiting,
       });
       /* Passed in a window the person opened for it: the site's pass belongs to a windowed browser, so this profile keeps one (launch.ts). */

@@ -74,7 +74,7 @@ export function ItemPage({
   const info: Array<[string, string] | null> = [
     ['Made by', l.app ? `Lobstack, for ${l.name}` : by],
     ['Category', l.sub],
-    ['Runs on', l.model || l.program || l.shelf === 'agents' ? 'This computer' : entry?.transport === 'http' && entry.url && URL.canParse(entry.url) ? new URL(entry.url).host : l.service ? l.service.host : 'This computer'],
+    ['Runs on', l.model || l.program || l.shelf === 'agents' ? 'This computer' : entry?.transport === 'http' && entry.url && URL.canParse(entry.url) ? new URL(entry.url).host : l.service ? l.service.host : entry?.transport === 'http' && entry.url ? 'Online' : 'This computer'],
     ['Price', l.service ? l.service.prices.join(' or ') || 'By the call' : l.id.startsWith('coder:') ? 'Your own plan' : l.shelf === 'agents' ? 'Free. It uses the model you pick' : l.app ? 'Free here. The app itself may charge you' : 'Free'],
     l.app ? ['Agents that have it', String(state.bots.filter((b) => !b.archived && connector && b.connectorIds.includes(connector.id)).length)] : null,
     l.program ? ['Written in', `Astac · ${l.program.version}`] : skill ? ['Version', String(skill.currentVersion ?? 1)] : l.pack ? ['Version', `${l.pack.version}, pinned`] : null,

@@ -49,12 +49,21 @@ describe('mail accounts', () => {
   });
 
   it('are not kept when the password is wrong, and say Outlook takes none', async () => {
-    await expect(mail.add({ ...input, password: 'wrong-password' })).rejects.toThrow('The mail server didn’t take that password');
+    await expect(mail.add({ ...input, password: 'wrong-password' })).rejects.toThrow('didn’t take that password. Many providers want an app password');
     expect(mail.accounts()).toEqual([]);
     expect(existsSync(join(dir, 'mail.json'))).toBe(false);
     server.logins = 0;
     await expect(mail.add({ ...input, address: 'dana@hotmail.com' })).rejects.toThrow(/Microsoft/);
     expect(server.logins).toBe(0);
+  });
+
+  it('know Private Email by its servers, and say which of its two passwords to use', async () => {
+    const servers = { imap: tls('mail.privateemail.com', 993), smtp: tls('mail.privateemail.com', 465) };
+    await expect(mail.add({ ...input, ...servers, password: 'wrong-password' })).rejects.toThrow(/an App Password for every other app/);
+    expect(await mail.add({ ...input, ...servers })).toMatchObject({ kind: 'privateemail', address: 'dana@example.com' });
+    mail.stop();
+    await mail.remove(mail.accounts()[0]!.id);
+    expect((await mail.add({ ...input, kind: 'privateemail' })).kind).toBe('privateemail');
   });
 
   it('never send a password in the clear to another computer', () => {

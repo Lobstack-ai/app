@@ -86,6 +86,23 @@ describe('a human check in the agent’s browser', () => {
     }
   }, 60_000);
 
+  it('sees the person get through, and carries on with nothing pressed', async () => {
+    passed = false;
+    let down = false;
+    const s = session(() => {
+      /* They tick the box, and the site loads the real page. */
+      setTimeout(() => ((passed = true), void s.activePage()?.reload()), 300);
+      return { opened: Promise.resolve('waiting'), answered: new Promise(() => undefined), cancel: () => (down = true) };
+    });
+    try {
+      const page = await s.searchPageHtml(`${base}/check?q=thoughtbot`);
+      expect('html' in page && page.html).toContain('thoughtbot services');
+      expect(down).toBe(true);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
   it('Continue on a page that is still a check: an error, not a loop', async () => {
     passed = false;
     const asked: HumanCheckRequest[] = [];
