@@ -70,6 +70,19 @@ const health = async () => {
   const res = await fetch(`${HEALTH}/healthz`, { signal: AbortSignal.timeout(2_000) });
   return res.ok ? res.json() : null;
 };
+/**
+ * The release before this one, fetched. Not "the latest": GitHub gives that
+ * name to a release the moment it is published, and 0.14.0's own build then
+ * looked in 0.14.0 for the installer it was still making.
+ */
+function lastRelease(ending) {
+  const all = JSON.parse(run('gh', ['api', 'repos/Lobstack-ai/app/releases?per_page=20']));
+  const last = all.find((r) => !r.draft && !r.prerelease && r.tag_name !== `v${VERSION}` && r.assets.some((a) => a.name.endsWith(ending)));
+  if (!last) throw new Error(`No earlier release has a file ending in ${ending}`);
+  const dir = mkdtempSync(join(tmpdir(), 'last-'));
+  run('gh', ['release', 'download', last.tag_name, '--repo', 'Lobstack-ai/app', '--pattern', `*${ending}`, '--dir', dir]);
+  return join(dir, readdirSync(dir)[0]);
+}
 const down = () => until('Lobstack to stop', 30_000, async () => !(await health().catch(() => null)));
 
 const DATA = win ? process.env.APPDATA : linux ? (process.env.XDG_DATA_HOME ?? join(homedir(), '.local/share')) : join(homedir(), 'Library', 'Application Support');
@@ -374,11 +387,9 @@ async function windows() {
   clear();
 
   console.log('\nA computer with the last version on it');
-  const dir = mkdtempSync(join(tmpdir(), 'last-'));
-  run('gh', ['release', 'download', '--repo', 'Lobstack-ai/app', '--pattern', '*_x64-setup.exe', '--dir', dir]);
-  const before = readdirSync(dir)[0];
-  say(`that is ${before}`);
-  install(join(dir, before));
+  const before = lastRelease('_x64-setup.exe');
+  say(`that is ${basename(before)}`);
+  install(before);
   at = where();
   seen = usable();
   open(at.exe);
@@ -502,11 +513,9 @@ async function linuxApp() {
   clear();
 
   console.log('\nA computer with the last version on it');
-  const dir = mkdtempSync(join(tmpdir(), 'last-'));
-  run('gh', ['release', 'download', '--repo', 'Lobstack-ai/app', '--pattern', '*_amd64.deb', '--dir', dir]);
-  const before = readdirSync(dir)[0];
-  say(`that is ${before}`);
-  asRoot('dpkg', ['-i', join(dir, before)]);
+  const before = lastRelease('_amd64.deb');
+  say(`that is ${basename(before)}`);
+  asRoot('dpkg', ['-i', before]);
   seen = usable();
   await openLinux();
   await started(null);
