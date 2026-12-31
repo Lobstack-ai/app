@@ -584,13 +584,18 @@ logs in at the company, and that's all. Read from each server's own metadata (no
 
 | Way in | Apps | What it needs |
 |---|---|---|
-| Our description at an address (a client ID metadata document) | Vercel, Dropbox, Shopify, Zendesk | `https://www.lobstack.ai/oauth/client-metadata.json` live. Each server lists `client_id_metadata_document_supported: true`. Zendesk's is at `https://<company>.zendesk.com/mcp`, and its admin turns it on (early access). |
-| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads, Salesforce, Salesloft, Hootsuite, X | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
+| Our description at an address (a client ID metadata document) | Vercel, Zendesk | `https://www.lobstack.ai/oauth/client-metadata.json`, live since 2026-12-31. Vercel's page then says "Lobstack". Zendesk asks a person to log in before it reads the page, so it is not proven. Zendesk's is at `https://<company>.zendesk.com/mcp`, and its admin turns it on (early access). |
+| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads, Salesforce, Salesloft, Hootsuite, X, Dropbox | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
 | Lobstack's own app, and our side still to build | QuickBooks, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. |
 | Already open | Scrap.io, Robinhood | Robinhood has one permission that includes trading, so it is a money connector: every trade asks. |
-| Not shown | Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | They pick who gets in, or their log-in doesn't open. |
+| Not shown | Shopify, Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | They pick who gets in, or their log-in doesn't open. |
 
 X charges the app's owner for every post read or written. Google's three servers left preview
 (developers.google.com/workspace/guides/configure-mcp-servers). They list their tools to anybody, so a check asks
 Google's own API instead. Shopify's lists its tools to anybody too. `https://gmailmcp.googleapis.com/mcp/v1self` is
 the address for a client that can't show Google's own confirmation; sending asks in Lobstack.
+
+**Saying it is not doing it.** Dropbox and Shopify list `client_id_metadata_document_supported: true` as well, and both
+refused the live page: Dropbox with `unknown_client_id`, Shopify with `unauthorized_client`, the same as they answer an
+address with nothing at it. They take only companies on their own list. Dropbox also takes an ordinary app from its App
+Console, so it goes through the relay. Try the real log-in address before calling one of these ready.

@@ -574,8 +574,6 @@ export class McpSignIn {
       httpsRedirect?: boolean;
       /** Say who this app is by address instead of registering it (catalogue `clientDoc`). */
       clientDoc?: boolean;
-      /** Added to the log-in page's address (catalogue `authorize`). */
-      authorize?: Readonly<Record<string, string>>;
     },
     onResult: Pending['onResult'],
   ): Promise<{ claimId: string; url: string; expiresAt: string }> {
@@ -602,7 +600,6 @@ export class McpSignIn {
 
     let authorizationUrl: URL | null = null;
     const provider = new SessionProvider(session, redirect, state, (url) => {
-      for (const [k, v] of Object.entries(input.authorize ?? {})) url.searchParams.set(k, v);
       authorizationUrl = url;
     }, input.clientDoc ? new URL(MCP_CLIENT_DOC_PATH, redirect).href : undefined);
     /*

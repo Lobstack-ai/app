@@ -1800,7 +1800,6 @@ export const handlers: HandlerMap = {
           previous,
           ...(entry.scopes ? { scopes: entry.scopes } : {}),
           ...(entry.clientDoc ? { clientDoc: true } : {}),
-          ...(entry.authorize ? { authorize: entry.authorize } : {}),
           // A described app can only name an address that never changes.
           ...(entry.redirect === 'https' || entry.clientDoc ? { httpsRedirect: true } : {}),
         },
