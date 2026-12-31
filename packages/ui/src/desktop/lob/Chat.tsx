@@ -11,7 +11,8 @@ import { copyText } from '../../lib/clipboard.js';
 import { fillComposer } from '../../lib/composerFill.js';
 import { dragged, endDrag, holdsDrag } from '../fileDrag.js';
 import { dropPaths } from './dropPaths.js';
-import { BottomFollow } from '../../lib/followBottom.js';
+import { BottomFollow, distanceFromBottom } from '../../lib/followBottom.js';
+import { leave, leftOffAt } from '../../lib/leftOff.js';
 import { doing } from '../agentsNow.js';
 import { G, p } from '../p.js';
 import { Btn, Grow, Pop, type MenuRow } from '../parts.js';
@@ -20,6 +21,7 @@ import { Conversations } from './Conversations.js';
 import { useEarlier } from '../../lib/earlier.js';
 import { Hello, HelloTeam, Intro } from './Intro.js';
 import { rowsFor, Turn } from './Message.js';
+import { FOLDED } from './Fold.js';
 import { FormSheet } from './Over.js';
 import { review } from './review.js';
 
@@ -42,6 +44,8 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; id: Id | null; text: string } | null>(null);
   const [unseen, setUnseen] = useState(false);
+  const [far, setFar] = useState(false);
+  const [back, setBack] = useState<Id | null>(null);
   const chat = useRef<HTMLDivElement>(null);
   const box = useRef<ComposeHandle>(null);
   const follow = useRef<BottomFollow | null>(null);
@@ -57,8 +61,29 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
     follow.current = f;
     setUnseen(false);
     f.pin();
-    const onScroll = (): void => f.scrolled();
+    setFar(false);
+    setBack(threadId ? leftOffAt(threadId) : null);
+    /* The first message whose end is still below the top of the window, or none at the end. */
+    const at = (): Id | null => {
+      if (distanceFromBottom(el) < el.clientHeight * 0.75) return null;
+      const top = el.getBoundingClientRect().top + 24;
+      return [...el.querySelectorAll('[data-message-id]')].find((x) => x.getBoundingClientRect().bottom > top)?.getAttribute('data-message-id') ?? null;
+    };
+    let place: Id | null = null;
+    let moved = false;
+    const onScroll = (): void => {
+      f.scrolled();
+      setFar(distanceFromBottom(el) > el.clientHeight * 0.75);
+      place = at();
+      if (place) moved = true;
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
+    const onFold = (): void => {
+      f.release();
+      /* Once it has opened: still at the end, it goes on following. */
+      setTimeout(() => f.scrolled(), 320);
+    };
+    el.addEventListener(FOLDED, onFold);
     const held = (): boolean => {
       const s = getSelection();
       return s !== null && !s.isCollapsed && el.contains(s.anchorNode);
@@ -83,6 +108,8 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
       ro?.disconnect();
       mo.disconnect();
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener(FOLDED, onFold);
+      if (threadId && (moved || !leftOffAt(threadId))) leave(threadId, place);
       off();
       if (follow.current === f) follow.current = null;
     };
@@ -95,6 +122,13 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
     if (actions.store.getMessage(ids.at(-1)!)?.authorKind === 'human' || actions.store.getMessage(ids.at(-2) ?? '')?.authorKind === 'human') follow.current?.pin();
     else follow.current?.arrived();
   }, [state.messageIds, threadId, state.focusMessageId, actions]);
+  /* In plain sight already, or they have gone on talking: there is nowhere to go back to. */
+  useEffect(() => {
+    const el = back ? chat.current?.querySelector(`[data-message-id="${CSS.escape(back)}"]`) : null;
+    if (!el) return;
+    const mine = actions.store.getMessage(state.messageIds.at(-1)!);
+    if (el.getBoundingClientRect().bottom > chat.current!.getBoundingClientRect().top + 24 || (mine?.authorKind === 'human' && Date.now() - Date.parse(mine.createdAt) < 10_000)) setBack(null);
+  }, [back, state.messageIds, actions]);
   /* A message asked for by a search or a link: brought into view, and marked for a moment. */
   useEffect(() => {
     const id = state.focusMessageId;
@@ -249,7 +283,7 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
           return (
             <Fragment key={id}>
               {day ? <div className="lob-day">{day}</div> : null}
-              <Turn id={id} run={run} detail={run ? state.runDetails[run.id] : undefined} approvals={(run && asks.get(run.id)) || NONE} goesOn={!day && goesOn(before, m)} />
+              <Turn id={id} run={run} detail={run ? state.runDetails[run.id] : undefined} approvals={(run && asks.get(run.id)) || NONE} goesOn={!day && goesOn(before, m)} newest={i === ids.length - 1} />
             </Fragment>
           );
         })}
@@ -278,12 +312,27 @@ export function Chat({ job, onManageTeam }: { job?: string | undefined; onManage
           <span className={p('muted')}>{name} can read them. It can’t share or delete them</span>
         </div>
       </div>
-      {unseen ? (
+      {unseen || far || (back && ids.includes(back)) ? (
         <div className="lob-new">
-          <Btn onClick={() => follow.current?.pin()}>
-            New reply
-            <G d="M12 5v14M6 13l6 6 6-6" s={14} />
-          </Btn>
+          {back && !far && ids.includes(back) ? (
+            <Btn
+              onClick={() => {
+                const el = chat.current?.querySelector(`[data-message-id="${CSS.escape(back)}"]`);
+                setBack(null);
+                follow.current?.release();
+                el?.scrollIntoView({ block: 'start' });
+              }}
+            >
+              Where You Left Off
+              <G d="M12 19V5M6 11l6-6 6 6" s={14} />
+            </Btn>
+          ) : null}
+          {unseen || far ? (
+            <Btn aria-label={unseen ? undefined : 'Go to the end'} title={unseen ? undefined : 'Go to the end'} onClick={() => follow.current?.pin()}>
+              {unseen ? 'New reply' : 'Latest'}
+              <G d="M12 5v14M6 13l6 6 6-6" s={14} />
+            </Btn>
+          ) : null}
         </div>
       ) : null}
       <Compose ref={box} onPicking={setPicking} />

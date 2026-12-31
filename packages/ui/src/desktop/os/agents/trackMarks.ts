@@ -1,5 +1,6 @@
 import { actionClass, type Approval, type FeedbackEvent, type Id } from '@harness/core';
 import { commandWords } from '../../../lib/commandWords.js';
+import { humanTool, splitToolId } from '../../../lib/toolNames.js';
 
 /** An agent's track record: one mark for each thing the person decided. */
 
@@ -25,14 +26,23 @@ export function kindOf(a: Pick<Approval, 'kind' | 'target' | 'detail'>): MarkKin
   return a.kind === 'mcp' && actionClass({ kind: a.kind, server, target: a.target, args: null, money: false }) === 'message_send' ? 'mail' : 'work';
 }
 
+/** Until 0.14.2 an outside agent's own question about one of our tools was asked too, so one yes was kept as two (`lobstack-a1b2c3: notion__update-page`). */
+const TWICE = /^lobstack-[0-9a-f]{6}: /;
+/** "Run notion-update-page on notion-hosted" is a tool's name, not what was done. */
+function wordsOf(a: Approval): string {
+  if (a.kind === 'shell') return commandWords(a.intention);
+  const id = a.kind === 'mcp' && /^Run \S+ on \S+$/.test(a.intention) ? splitToolId(a.target) : null;
+  return id ? humanTool(id.server, id.tool, a.state === 'granted' ? 'past' : 'ask') : a.intention;
+}
+
 const DAYS_90 = 90 * 86_400_000;
 export function marksOf(botId: Id, approvals: readonly Approval[], edits: readonly FeedbackEvent[], now = Date.now()): Mark[] {
   const fresh = (at: string): boolean => now - Date.parse(at) < DAYS_90;
   const out: Mark[] = [];
   for (const a of approvals) {
-    if (a.botId !== botId || a.decidedBy !== 'person' || (a.state !== 'granted' && a.state !== 'denied')) continue;
+    if (a.botId !== botId || a.decidedBy !== 'person' || (a.state !== 'granted' && a.state !== 'denied') || TWICE.test(a.intention)) continue;
     const at = a.decidedAt ?? a.createdAt;
-    if (fresh(at)) out.push({ id: a.id, at, kind: kindOf(a), words: a.kind === 'shell' ? commandWords(a.intention) : a.intention, how: a.state === 'granted' ? 'same' : 'no', runId: a.runId });
+    if (fresh(at)) out.push({ id: a.id, at, kind: kindOf(a), words: wordsOf(a), how: a.state === 'granted' ? 'same' : 'no', runId: a.runId });
   }
   for (const e of edits) {
     if (e.kind !== 'edit' || (e.botId !== null && e.botId !== botId) || !e.before || !e.after || !fresh(e.createdAt)) continue;
@@ -52,30 +62,39 @@ export function summary(marks: readonly Mark[]): { title: string; rest: string }
     rest: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : few ? 'It takes a few more before this says anything' : 'You haven’t changed or refused anything',
   };
 }
-/** One week of them, oldest first. `month`: said under the first week that starts in it. */
-export interface Week {
+/** One bar: an hour, a day or a week of them. */
+export interface Span {
   from: number;
   label: string;
-  month: string | null;
+  /** Under it, where there is room to say so. */
+  tick: string | null;
   marks: Mark[];
 }
-const WEEK = 7 * 86_400_000;
-/** The last 13 weeks, today's last, however few of them have anything. */
-export function weeks(marks: readonly Mark[], now = Date.now(), locale?: string): Week[] {
-  const end = new Date(now).setHours(24, 0, 0, 0);
-  const short = (t: number): string => new Date(t).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-  let said = '';
-  return Array.from({ length: 13 }, (_, i) => {
-    const from = end - (13 - i) * WEEK;
-    const month = new Date(from + WEEK - 1).toLocaleDateString(locale, { month: 'short' });
-    const fresh = month !== said;
-    said = month;
-    const mine = marks.filter((m) => {
-      const t = Date.parse(m.at);
-      return t >= from && t < from + WEEK;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** Oldest first, up to now, and no wider than what there is: hours in a first day, then days, then 13 weeks. */
+export function spans(marks: readonly Mark[], now = Date.now(), locale?: string): Span[] {
+  const oldest = Math.min(now, ...marks.map((m) => Date.parse(m.at)));
+  const midnight = new Date(now).setHours(24, 0, 0, 0);
+  const say = (t: number, o: Intl.DateTimeFormatOptions): string => new Date(t).toLocaleString(locale, o);
+  const date = (t: number): string => say(t, { month: 'short', day: 'numeric' });
+  const cut = (n: number, size: number, end: number, label: (from: number, last: boolean) => string, tick: (from: number, i: number) => string | null): Span[] =>
+    Array.from({ length: n }, (_, i) => {
+      const from = end - (n - i) * size;
+      return { from, label: label(from, i === n - 1), tick: tick(from, i), marks: marks.filter((m) => Date.parse(m.at) >= from && Date.parse(m.at) < from + size) };
     });
-    return { from, label: i === 12 ? 'This week' : `${short(from)} to ${short(from + WEEK - 1)}`, month: fresh ? month : null, marks: mine };
-  });
+  const wide = (size: number, end: number, least: number): number => Math.max(least, Math.ceil((end - oldest) / size));
+  const nextHour = new Date(now).setMinutes(60, 0, 0);
+  const every = (n: number, i: number): boolean => (n - 1 - i) % Math.ceil(n / 5) === 0;
+  if (now - oldest < 23 * HOUR) {
+    const n = wide(HOUR, nextHour, 8);
+    return cut(n, HOUR, nextHour, (t) => say(t, { hour: 'numeric' }), (t, i) => (every(n, i) ? say(t, { hour: 'numeric' }) : null));
+  }
+  if (oldest >= midnight - 14 * DAY) {
+    const n = wide(DAY, midnight, 7);
+    return cut(n, DAY, midnight, (t, last) => (last ? 'Today' : date(t + HOUR)), (t, i) => (i === n - 1 ? 'Today' : every(n, i) ? date(t + HOUR) : null));
+  }
+  return cut(13, 7 * DAY, midnight, (t, last) => (last ? 'This week' : `${date(t + HOUR)} to ${date(t + 7 * DAY - HOUR)}`), (t, i) => (i === 12 ? 'This week' : i % 3 === 0 ? date(t + HOUR) : null));
 }
 
 export type Piece = { words: string; changed: boolean };

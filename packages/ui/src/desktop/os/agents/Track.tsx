@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Bot } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { G, p } from '../../p.js';
-import { compare, HOW, summary, weeks, type Mark, type MarkKind, type Piece } from './trackMarks.js';
+import { compare, HOW, spans, summary, type Mark, type MarkKind, type Piece } from './trackMarks.js';
 
 const CALENDAR = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const KINDS: ReadonlyArray<readonly [MarkKind, string, JSX.Element]> = [
@@ -20,8 +20,8 @@ const HOWS = ['same', 'edit', 'no'] as const;
 
 /**
  * What you did with what it asked: when, how it went, and each one to open.
- * A mark sits in the week it happened. Pressing a count, a kind or a week
- * leaves only those in the list under it.
+ * A bar is as wide a stretch of time as there is to show. Pressing a count, a
+ * kind or a bar leaves only those in the list under it.
  */
 export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null }): JSX.Element {
   const actions = useActions();
@@ -41,10 +41,18 @@ export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null 
       </section>
     );
   const s = summary(list);
-  const cols = weeks(list);
+  const cols = spans(list);
+  const most = Math.max(1, ...cols.map((c) => c.marks.length));
+  const lit = (m: Mark): boolean => (how === null || m.how === how) && (kind === null || m.kind === kind);
   const kinds = KINDS.map(([k, name, icon]) => ({ k, name, icon, n: list.filter((m) => m.kind === k).length })).filter((x) => x.n > 0);
   const fits = (m: Mark): boolean => (how === null || m.how === how) && (kind === null || m.kind === kind) && (week === null || cols[week]!.marks.includes(m));
-  const found = list.filter(fits).reverse();
+  /* The same thing said yes to again and again is one line. */
+  const found: Array<Mark & { times: number }> = [];
+  for (const m of list.filter(fits).reverse()) {
+    const last = found.at(-1);
+    if (last && m.was === undefined && last.was === undefined && last.words === m.words && last.how === m.how && day(last.at) === day(m.at)) last.times += 1;
+    else found.push({ ...m, times: 1 });
+  }
   const only = how !== null || kind !== null || week !== null;
   const from = (f: () => void): void => {
     f();
@@ -76,7 +84,7 @@ export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null 
               );
             })}
           </div>
-          <div className="trk2-weeks" role="group" aria-label="Week by week">
+          <div className="trk2-bars" role="group" aria-label="When" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(0, 1fr))` }}>
             {cols.map((c, i) => (
               <button
                 key={c.from}
@@ -88,12 +96,19 @@ export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null 
                 data-off={(week !== null && week !== i) || undefined}
                 onClick={() => from(() => setWeek(week === i ? null : i))}
               >
-                <span className="trk2-dots">
-                  {c.marks.slice(-24).map((m) => (
-                    <i key={m.id} data-how={m.how} data-off={!((how === null || m.how === how) && (kind === null || m.kind === kind)) || undefined} />
-                  ))}
+                <span className="trk2-bar">
+                  {c.marks.length ? <small className={p('num')}>{c.marks.length}</small> : null}
+                  {c.marks.length ? (
+                    <span style={{ height: `${Math.max(6, (c.marks.length / most) * 100)}%` }}>
+                      {[...HOWS].reverse().map((h) => {
+                        const n = c.marks.filter((m) => m.how === h).length;
+                        const on = c.marks.filter((m) => m.how === h && lit(m)).length;
+                        return n ? <i key={h} data-how={h} style={{ flexGrow: n, opacity: 0.25 + 0.75 * (on / n) }} /> : null;
+                      })}
+                    </span>
+                  ) : null}
                 </span>
-                <small className={p('muted')}>{c.month ?? ''}</small>
+                <small className={p('muted')}>{c.tick ?? ''}</small>
               </button>
             ))}
           </div>
@@ -124,6 +139,7 @@ export function Track({ bot, marks }: { bot: Bot; marks: readonly Mark[] | null 
                     <small className={p('muted')}>
                       <i data-how={m.how} />
                       {HOW[m.how]} · {day(m.at)}
+                      {m.times > 1 ? ` · ${m.times} times` : ''}
                     </small>
                   </span>
                   {go ? <G d={m.was !== undefined ? (d ? 'M8 14l4-4 4 4' : 'M8 10l4 4 4-4') : 'M10 7l5 5-5 5'} s={14} /> : null}

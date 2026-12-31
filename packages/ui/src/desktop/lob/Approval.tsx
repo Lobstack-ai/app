@@ -14,6 +14,7 @@ import { G, p } from '../p.js';
 import { Btn, Link, Pick } from '../parts.js';
 import { AstacAsk } from './AstacAsk.js';
 import { readAsk, type Asked } from './asks.js';
+import { Fold } from './Fold.js';
 import { pinPad } from './PinPad.js';
 import { PrintAsked, PrintOff } from './PrintAsked.js';
 import { askedPages, printSheet, type AskedPages } from '../printing.js';
@@ -350,17 +351,21 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
           <Editable className="apr-t" label="Subject" text={words?.subject ?? it.title} on={editing && it.edit?.subject !== undefined} onText={(t) => setWords((w) => ({ ...w, subject: t }))} />
           {isAstacInstall(a) ? (
             <AstacAsk detail={a.detail} />
-          ) : it.code === 'change' && it.words ? (
+          ) : (
+            <Fold max={220} off={editing}>
+          {it.code === 'change' && it.words ? (
             <Diff text={it.words} />
           ) : it.code === 'command' && it.words ? (
             <pre className="lob-cmd">{it.words}</pre>
-          ) : it.document && it.words ? (
+          ) : it.document && it.words && !editing ? (
             <div className={`${p('apr-x')} lob-doc`}>
               <Words text={it.words} />
             </div>
           ) : it.words !== null ? (
             <Editable className="apr-x" label="What it says" text={words?.body ?? it.words} on={editing && canEdit} onText={(t) => setWords((w) => ({ ...w, body: t }))} />
           ) : null}
+            </Fold>
+          )}
           {it.why.length > 0 ? (
             <div className={p('sm muted')} style={{ marginTop: it.words ? 10 : 2 }}>
               {it.why.map((w) => w.replace(/\.$/, '')).join('. ')}
@@ -371,7 +376,8 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
       {(all ? it.rows : it.rows.slice(0, pays ? 8 : 5)).map(([k, v], i) => (
         <div key={i} className={p('frow')}>
           <span className={p('muted')}>{k}</span>
-          <span>{v}</span>
+          {/* Where money goes is never cut short. */}
+          <span className={all || pays ? undefined : 'lob-3'} title={v}>{v}</span>
         </div>
       ))}
       <Spend approval={a} />

@@ -594,9 +594,10 @@ button.p-prv-row {
 /* ── Track Record: how it went, week by week, and each one to open ── */
 .lobos .trk2-top { display: flex; flex-direction: column; gap: 2px; padding: 16px; }
 .lobos .trk2-top > b { font-size: var(--t-body); line-height: 21px; font-weight: 600; }
-.lobos [data-how] { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--t3); }
+/* Gold is a person's yes. */
+.lobos [data-how] { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: var(--r-xs); background: var(--yes); }
 .lobos [data-how='edit'] { background: var(--blue); }
-.lobos [data-how='no'] { background: var(--amber); }
+.lobos [data-how='no'] { background: var(--t3); }
 .lobos .trk2-hows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 12px -10px 0; }
 .lobos .trk2-hows button { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; text-align: left; border-radius: var(--r-md); }
 .lobos .trk2-hows button b { font-size: var(--t-xl); line-height: 26px; font-weight: 600; }
@@ -604,13 +605,19 @@ button.p-prv-row {
 .lobos .trk2-hows button:disabled { cursor: default; }
 .lobos .trk2-hows button:disabled b { color: var(--t3); font-weight: 500; }
 .lobos .trk2-hows button[aria-pressed='true'] { background: var(--sel); }
-.lobos .trk2-weeks { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; margin-top: 16px; }
-.lobos .trk2-weeks button { display: flex; flex-direction: column; gap: 6px; padding: 0; min-width: 0; text-align: left; }
-.lobos .trk2-weeks button[data-off] { opacity: .4; }
-.lobos .trk2-weeks button:disabled { cursor: default; }
-.lobos .trk2-dots { display: flex; flex-wrap: wrap-reverse; align-content: flex-start; gap: 3px; width: 100%; height: 44px; padding: 5px 4px; overflow: hidden; border-bottom: 1px solid var(--line2); border-radius: var(--r-xs) var(--r-xs) 0 0; }
-.lobos .trk2-dots i[data-off] { opacity: .25; }
-.lobos .trk2-weeks small { height: 14px; font-size: var(--t-xs); line-height: 14px; white-space: nowrap; }
+.lobos .trk2-bars { display: grid; gap: 6px; margin-top: 20px; }
+.lobos .trk2-bars button { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0; text-align: left; }
+.lobos .trk2-bars button[data-off] { opacity: .4; }
+.lobos .trk2-bars button:disabled { cursor: default; }
+.lobos .trk2-bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 128px; border-radius: var(--r-xs); }
+.lobos .trk2-bar::after { content: ''; flex: none; align-self: flex-start; width: calc(100% + 6px); height: 1px; margin-top: -4px; background: var(--line2); }
+.lobos .trk2-bars button:last-child .trk2-bar::after { width: 100%; }
+.lobos .trk2-bar > small { color: var(--t2); font-size: var(--t-xs); line-height: 14px; }
+.lobos .trk2-bar > span { display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; width: 100%; max-width: 56px; }
+.lobos .trk2-bar i[data-how] { width: 100%; height: auto; min-height: 3px; flex: 1 1 0; border-radius: 0; }
+.lobos .trk2-bar i[data-how]:first-child { border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.lobos .trk2-bars button > small { height: 14px; font-size: var(--t-xs); line-height: 14px; white-space: nowrap; }
+.lobos .trk2-bars button:last-child > small { align-self: flex-end; }
 .lobos .trk2-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .lobos .trk2-kinds button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--t-sm); color: var(--t2); }
 .lobos .trk2-kinds button[aria-pressed='true'] { background: var(--sel); color: var(--t1); }
@@ -624,7 +631,7 @@ button.p-prv-row {
 .lobos .trk2-list .p-trk-df { margin: 0 16px 12px 46px; }
 @media (hover: hover) {
   .lobos .trk2-hows button:not(:disabled):hover, .lobos .trk2-row:not(:disabled):hover, .lobos .trk2-kinds button:hover { background: var(--chip); }
-  .lobos .trk2-weeks button:not(:disabled):hover .trk2-dots { background: var(--chip); }
+  .lobos .trk2-bars button:not(:disabled):hover .trk2-bar { background: var(--chip); }
 }
 .lobos .trk2-list[data-line] { border-top: 1px solid var(--line); }
 

@@ -57,6 +57,9 @@ const PLAN = /^Plan pay_\S+: pay \S+ USDC to (0x[0-9a-fA-F]+)(?: \(([^)]+)\))? o
 
 const FACT = /^([A-Z][A-Za-z ]{1,24}): (.+)$/;
 
+/** Headings, a table or bold words: a page for an app, not a message. It is shown as it will read, and Details has it letter for letter. */
+const MARKED = /^#{1,4} \S|^\|.*\|\s*$|\*\*\S[^*\n]*\*\*/m;
+
 /** Lines like "When: every weekday" are rows; the rest is text. */
 export function factsIn(text: string): { rows: Array<[string, string]>; rest: string } {
   const rows: Array<[string, string]> = [];
@@ -189,14 +192,19 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     }
     const amountKey = Object.entries(args).find(([k, v]) => moneyValue(k, v, args, server ?? undefined) !== null);
     const amount = amountKey ? moneyValue(amountKey[0], amountKey[1], args, server ?? undefined) : null;
+    const words = fields.find((f) => f.long)?.value ?? null;
     const said = humanTool(server ?? '', tool, 'ask');
+    const named = fields.find((f) => !f.long && /^(title|name)$/i.test(f.label)) ?? null;
     return {
       ...base,
       icon: amount ? 'receipt' : 'share',
       head: server ? `${bot} · ${said}` : `${bot} wants to ${lower(said)}`,
+      /* "Run notion-create-pages on notion-hosted" is only the tool's name: what it is about says more. */
+      title: /^Run \S+ on \S+$/.test(a.intention) ? (named?.value ?? said) : a.intention,
       amount: amount ? amount.replace(/ USD$/, '') : null,
-      rows: fields.filter((f) => !f.long && f.value !== amount).map((f) => [f.label, plain(f.value)]),
-      words: fields.find((f) => f.long)?.value ?? null,
+      rows: fields.filter((f) => !f.long && f.value !== amount && f !== named).map((f) => [f.label, plain(f.value)]),
+      words,
+      document: words !== null && MARKED.test(words),
       raw,
     };
   }
