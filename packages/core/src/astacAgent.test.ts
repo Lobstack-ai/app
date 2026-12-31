@@ -49,6 +49,29 @@ describe('an install card, read back', () => {
     expect(c.about).toEqual(['Change A from version 2? Coach wrote it.', 'Coach says why: "- not one"', 'It can: send money.']);
     expect(readAstacCard(card('')).less).toEqual([]);
   });
+  it('takes out what came of trying to fool it, in each of its ways, and leaves every other line', () => {
+    const of = (more: string) => {
+      const c = readAstacCard(card(`\nIt has 2 tests.\n${more}\nIts tests rely on parts that changed too: x.`));
+      expect(c.about).toEqual(['Change A from version 2? Coach wrote it.', 'It has 2 tests.', 'Its tests rely on parts that changed too: x.', 'It can: send money.']);
+      return c.fooled;
+    };
+    const slow = 'It takes so long to run that not everything could be tried';
+    expect(of(`It's easier to fool than version 2. Astac tried 22 changes to what it reads, and only this version did this:\n- If the same thing came twice, it would ask you to pay ana@oak.example $40.00\n- And 3 more\n${slow}.`)).toEqual({
+      worse: true,
+      lines: ['If the same thing came twice, it would ask you to pay ana@oak.example $40.00', 'And 3 more'],
+      notes: ['Astac tried 22 made-up changes to what it reads. Version 2 did none of this', slow],
+    });
+    expect(of('Astac tried to fool it 22 times, and got no further than with version 2.')).toEqual({ worse: false, lines: ['22 made-up changes got no further than with version 2'], notes: [] });
+    expect(of("Astac tried to fool it 22 times and it never broke off.\nSomebody you don't know could get it to ask you to: send money, send email.")).toEqual({
+      worse: false,
+      lines: ['Somebody you don’t know could get it to ask you to send money or send email'],
+      notes: ['Astac tried 22 made-up changes to what it reads'],
+    });
+    expect(of('Astac tried to fool it 1 time and it never broke off.')).toEqual({ worse: false, lines: ['1 made-up change never made it break off'], notes: [] });
+    expect(of('Astac tried to fool it 9 times, and found this:\n- If one of the things it reads was empty, it would stop there and leave the rest undone: No')?.lines).toHaveLength(1);
+    expect(of(`Astac couldn't try to fool it. ${slow}.`)).toEqual({ worse: false, lines: [slow], notes: [] });
+    expect(readAstacCard(card('')).fooled).toBeNull();
+  });
   it('is the same card with one more rule of the person’s over it, and not with one fewer or anything else', () => {
     const rules = (...n: string[]): string => astacCardText(['Change A?', ...(n.length ? [`Your rules over what it does: ${n.map((x) => `“${x}”`).join(', ')}.`] : []), 'More.'], null, 'agent A { }');
     expect(sameOrTighter(rules(), rules('B'))).toBe(true);

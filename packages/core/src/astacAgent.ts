@@ -170,10 +170,21 @@ const TRIED = /^(Tried on its last |It couldn’t be tried on past runs)/;
 const UNSEEN = ' never saw the newest ';
 
 /** What an install card says, in its parts. The text itself is what the person's yes is held to. */
+/** Astac changes what a program reads, the way a stranger would, and says how far that got (language fool.rs). */
+export interface AstacFooled {
+  /** It's easier to fool than the version before. */
+  worse: boolean;
+  lines: string[];
+  /** How much was tried, or why not all of it. */
+  notes: string[];
+}
+
 export interface AstacCard {
   about: string[];
   /** What the version before checked first and this one doesn't. */
   less: string[];
+  /** What came of Astac trying to fool it. Null when there was nothing to change. */
+  fooled: AstacFooled | null;
   /** A team, one by one, in the order it is told: the one people talk to is first. */
   team: Array<{ name: string; can: string; asks: string }>;
   /** How a team was tested. */
@@ -189,6 +200,36 @@ export function astacCardText(about: readonly string[], past: string | null, pro
 }
 
 const LESS = 'It checks less than before:';
+/* The language's own sentences (fool.rs `words`). */
+const EASIER = /^It's easier to fool than (version \d+)\. Astac tried (\d+) changes? to what it reads, and only this version did this:$/;
+const HELD = /^Astac tried to fool it (\d+) times?(?:, and got no further than with (version \d+)\.| and it never broke off\.|, and found this:)$/;
+const NOT_TRIED = /^Astac couldn't try to fool it\. (.*)\.$/;
+const SLOW = 'It takes so long to run that not everything could be tried.';
+const REACH = /^Somebody you don't know could get it to ask you to: (.*)\.$/;
+
+/** Takes the part about fooling it out of the lines, and leaves every other one. */
+function takeFooled(about: string[]): AstacFooled | null {
+  const at = about.findIndex((l) => EASIER.test(l) || HELD.test(l) || NOT_TRIED.test(l));
+  if (at < 0) return null;
+  const head = about[at]!;
+  let end = at + 1;
+  const found: string[] = [];
+  while (about[end]?.startsWith('- ')) found.push(about[end++]!.slice(2));
+  const notes: string[] = [];
+  if (about[end] === SLOW) notes.push(about[end++]!.slice(0, -1));
+  const reach = REACH.exec(about[end] ?? '')?.[1];
+  if (reach) end += 1;
+  about.splice(at, end - at);
+  const changes = (n: string): string => `${n} made-up change${n === '1' ? '' : 's'}`;
+  const easier = EASIER.exec(head);
+  if (easier) return { worse: true, lines: found, notes: [`Astac tried ${changes(easier[2]!)} to what it reads. V${easier[1]!.slice(1)} did none of this`, ...notes] };
+  const why = NOT_TRIED.exec(head)?.[1];
+  if (why) return { worse: false, lines: [why], notes };
+  const [, n, before] = HELD.exec(head)!;
+  if (before) return { worse: false, lines: [`${changes(n!)} got no further than with ${before}`], notes };
+  const lines = [...(reach ? [`Somebody you don’t know could get it to ask you to ${reach.replace(/, ([^,]*)$/, ' or $1')}`] : []), ...found];
+  return { worse: false, lines: lines.length ? lines : [`${changes(n!)} never made it break off`], notes: lines.length ? [`Astac tried ${changes(n!)} to what it reads`, ...notes] : notes };
+}
 const EACH = 'What each one can do alone:';
 const ONE = /^- ([A-Z]\w*): /;
 const ASKS = 'Asks first: ';
@@ -209,7 +250,7 @@ const WHY = /^\w+ says why: "(.*)"$/;
 const READ = /^Before writing this, \w+ read (\d+ requests?) you said no to\.$/;
 
 /** The language's lines, with a team and what was learned taken out of them. Every line ends up in one place or another. */
-function sorted(lines: string[]): Pick<AstacCard, 'about' | 'less' | 'team' | 'tested' | 'learned'> {
+function sorted(lines: string[]): Pick<AstacCard, 'about' | 'less' | 'fooled' | 'team' | 'tested' | 'learned'> {
   let about = [...lines];
   let team: AstacCard['team'] = [];
   let tested: string | null = null;
@@ -241,7 +282,8 @@ function sorted(lines: string[]): Pick<AstacCard, 'about' | 'less' | 'team' | 't
     less = about.slice(from + 1, end).map((l) => l.slice(2));
     about.splice(from, end - from);
   }
-  return { about, less, team, tested, learned };
+  const fooled = takeFooled(about);
+  return { about, less, fooled, team, tested, learned };
 }
 
 const OVER = /^Your rules over what it does: “(.*)”\.$/;
