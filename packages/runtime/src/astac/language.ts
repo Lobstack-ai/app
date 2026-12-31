@@ -30,7 +30,11 @@ export type Entry =
   | (Act & { ok: false; error: string; rule?: string; /** False when the app closed in the middle, so nobody knows whether it happened. */ known?: false })
   | (Act & { denied: true; /** What the person said with it. Not for the program: only its question's own no is. */ why?: string })
   /** `rule`: the workspace's rule that answered, instead of a person. */
-  | { ask: string; yes: boolean; rule?: string; /** What a yes would have done, when the answer was no. */ about?: string[]; /** What the person said with a no. The program gets it as text. */ why?: string };
+  | { ask: string; yes: boolean; rule?: string; /** What a yes would have done, when the answer was no. */ about?: string[]; /** What the person said with a no. The program gets it as text. */ why?: string }
+  /** A list, answered on one card: all of it, in order. */
+  | { asks: Array<Extract<Entry, { ask: string }>> }
+  /** A list the app can't put on one card: they come one by one. */
+  | { each: true };
 
 export type StateFile = [path: string, text: string];
 
@@ -67,6 +71,11 @@ export type Step =
       /** The limit that would stop it even after a yes. */
       stops: string | null;
     })
+  | (Ran & {
+      state: 'asks';
+      agent: string | null;
+      asks: Array<{ ask: string; allows: string[]; acts: Array<{ act: Act; words: string; from: CameFrom[] }>; all: boolean; stops: string | null }>;
+    })
   | (Ran & { state: 'done'; gave: string | null })
   | (Ran & { state: 'stopped'; problem: Problem })
   | { ok: false; problems: Problem[] };
@@ -102,7 +111,7 @@ export interface AgentPowers {
 }
 
 export type Install =
-  | { ok: true; agent: AgentPowers; more: string[]; /** What the version before checked first and this one doesn't. */ dropped: string[]; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
+  | { ok: true; agent: AgentPowers; more: string[]; /** What the version before checked first and this one doesn't. */ dropped: string[]; /** Those of them a workspace rule could keep. */ keep: Array<{ check: string; name: string; code: string }>; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
   | { ok: false; problems: Problem[] };
 
 interface Exports {

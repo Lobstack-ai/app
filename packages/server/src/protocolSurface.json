@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 30,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -26,6 +26,7 @@
     "astac.check",
     "astac.declined",
     "astacRules.get",
+    "astacRules.keepable",
     "astacRules.look",
     "astacRules.remove",
     "astacRules.set",
@@ -400,6 +401,10 @@
     "relay.pause",
     "relay.start",
     "relay.stop",
+    "repeats.install",
+    "repeats.no",
+    "repeats.offer",
+    "repeats.try",
     "replay.budget",
     "replay.get",
     "replay.list",

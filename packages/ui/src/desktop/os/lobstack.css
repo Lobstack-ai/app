@@ -790,3 +790,122 @@
 .os-cloud + span::before {
   content: '· ';
 }
+
+/* ---- a program's request (2026-12-31) ----
+ * What a yes does, large; each part with where it came from under it; what the
+ * program says about it last. */
+.lob-does {
+  margin-bottom: 12px;
+  font-size: var(--o-h3);
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.lob-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.lob-parts > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 12px;
+}
+.lob-parts > div > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lob-parts small,
+.lob-list small {
+  font-size: var(--o-small);
+  line-height: 18px;
+  white-space: normal;
+}
+.lob-itsown {
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.lob-itsown b {
+  font-weight: 600;
+}
+.lob-no {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.lob-no input {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--o-r-sm);
+  background: var(--win);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+}
+.lob-no .p-row {
+  margin-top: 4px;
+}
+.lob-list {
+  margin: 0 -16px 14px;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+.lob-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.lob-list > li > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 16px;
+}
+.lob-list input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--t1);
+}
+.lob-list button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 16px 8px 0;
+  text-align: left;
+}
+.lob-list button > span:first-child > span {
+  overflow-wrap: anywhere;
+}
+.lob-end {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--t2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lob-one {
+  padding: 4px 16px 14px 46px;
+}
+.lob-less {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.lob-list + .p-frow {
+  border-top: 0;
+}
+.lobos .lob-first {
+  margin-top: 0;
+}
+.p-apr .lob-after {
+  margin-top: 16px !important;
+}

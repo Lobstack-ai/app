@@ -218,6 +218,10 @@ async function one(runId: Id, program: astac.Program, did: readonly Did[]): Prom
         at = await program.answer({ ask: at.ask, yes: true });
         continue;
       }
+      if (at.state === 'asks') {
+        at = await program.answer({ asks: at.asks.map((q) => ({ ask: q.ask, yes: true })) });
+        continue;
+      }
       const want = at.want;
       // Reading the same thing again gives what it gave before.
       const hit = left.find((d) => !d.used && key(d.act) === key(want)) ?? left.find((d) => !d.changes && key(d.act) === key(want));

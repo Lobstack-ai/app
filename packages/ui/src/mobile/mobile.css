@@ -471,3 +471,41 @@
 [data-theme='light'] .mob .mob-lock {
   background-image: url('/desktop/drift-light.webp');
 }
+
+/* A program's request: where each part came from, and several on one sheet. */
+.mob .mob-from {
+  display: block;
+  color: var(--t2);
+  font-size: var(--m-t-small);
+  line-height: 18px;
+}
+.mob .mob-pickrow + .mob-pickrow {
+  border-top: 1px solid var(--line);
+}
+.mob .mob-pickrow > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-left: 16px;
+}
+.mob .mob-pickrow input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--t1);
+}
+.mob .mob-pickrow button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 16px 10px 0;
+  text-align: left;
+  font-size: inherit;
+}
+.mob .mob-pickrow button span {
+  overflow-wrap: anywhere;
+}

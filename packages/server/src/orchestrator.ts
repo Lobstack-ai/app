@@ -67,6 +67,7 @@ import {
   type LocalToolSpec,
   type Message,
   type PermissionAsk,
+  type ProgramAsk,
   type PolicyOutcome,
   type RuntimeEvent,
   type UsageDelta,
@@ -4151,6 +4152,7 @@ export class Orchestrator {
           ? { workspaceRule: outcome.workspaceRule, cameAfter: [`Asked because of your rule “${outcome.workspaceRule}”`, came].filter(Boolean).join('. ') }
           : came ? { cameAfter: came } : outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         ...(ask.cameFrom?.length ? { cameFrom: redactStrings(ask.cameFrom) } : {}),
+        ...(ask.program ? { program: { ...(redactStrings(ask.program) as ProgramAsk), ...(this.neverPaid(ask) ? { firstTime: true } : {}) } } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
@@ -4434,6 +4436,12 @@ export class Orchestrator {
     if (showsItsModelSettings(ask)) return true;
     if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
     return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
+  }
+
+  /** A payment to somebody no agent here has paid. */
+  private neverPaid(ask: PermissionAsk): boolean {
+    const plan = ask.kind === 'payment' && ask.program ? this.store.payments.get(ask.target) : null;
+    return plan !== null && !this.store.payments.paidBefore(plan.payTo, plan.id);
   }
 
   /** The saved keys a command's card shows, each marked when it is this agent's first use. */

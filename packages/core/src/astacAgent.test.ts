@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { astacProgram, astacRuntime, cameFromLine } from './astacAgent.js';
+import { astacCardText, astacProgram, astacRuntime, cameFromLine, readAstacCard, sameOrTighter } from './astacAgent.js';
 import { botRuntime, cleanRuntime, engineModel, legacyModelPolicy, normalizeBotRuntime } from './agentRuntime.js';
 import { DEFAULT_MODEL_POLICY } from './pricing.js';
 
@@ -38,5 +38,25 @@ describe('the line that says where a request came from', () => {
   it('says what is only said when nothing else was taken, and nothing when nothing was', () => {
     expect(cameFromLine([{ what: 'What it says', words: 'a model', decides: false }])).toBe('Taken from a model: what it says');
     expect(cameFromLine([])).toBeNull();
+  });
+});
+
+describe('an install card, read back', () => {
+  const card = (more: string, program = 'agent A { }'): string => astacCardText([`Change A from version 2? Coach wrote it.${more}`, 'It can: send money.'], null, program);
+  it('takes out what it checks less, and leaves every other line', () => {
+    const c = readAstacCard(card('\nIt checks less than before:\n- The amount was under $500\n- It knew them\nCoach says why: "- not one"'));
+    expect(c.less).toEqual(['The amount was under $500', 'It knew them']);
+    expect(c.about).toEqual(['Change A from version 2? Coach wrote it.', 'Coach says why: "- not one"', 'It can: send money.']);
+    expect(readAstacCard(card('')).less).toEqual([]);
+  });
+  it('is the same card with one more rule of the person’s over it, and not with one fewer or anything else', () => {
+    const rules = (...n: string[]): string => astacCardText(['Change A?', ...(n.length ? [`Your rules over what it does: ${n.map((x) => `“${x}”`).join(', ')}.`] : []), 'More.'], null, 'agent A { }');
+    expect(sameOrTighter(rules(), rules('B'))).toBe(true);
+    expect(sameOrTighter(rules().replace('\n\nMore.', ''), rules('B').replace('\n\nMore.', ''))).toBe(true);
+    expect(sameOrTighter(rules('A'), rules('A', 'B'))).toBe(true);
+    expect(sameOrTighter(rules('A'), rules())).toBe(false);
+    expect(sameOrTighter(rules('A'), rules('B'))).toBe(false);
+    expect(sameOrTighter(rules(), rules('B').replace('More', 'Less'))).toBe(false);
+    expect(sameOrTighter(rules(), `${rules()}\nYour rules over what it does: “B”.`)).toBe(false);
   });
 });

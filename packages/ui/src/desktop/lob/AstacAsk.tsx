@@ -1,6 +1,9 @@
-import { useMemo } from 'react';
-import { readAstacCard } from '@harness/core';
+import { useEffect, useMemo, useState } from 'react';
+import { readAstacCard, type AstacKeep } from '@harness/core';
+import { useActions } from '../../state/app.js';
 import { p } from '../p.js';
+import { CHANGE } from './asks.js';
+import { Btn } from '../parts.js';
 import { TeamRows } from '../os/agents/AstacAbout.js';
 
 /**
@@ -9,12 +12,14 @@ import { TeamRows } from '../os/agents/AstacAbout.js';
  * and how it would have done are always in sight and the program is one press
  * away: nothing the service wrote is left out.
  */
-export function AstacAsk({ detail }: { detail: string }): JSX.Element {
+export function AstacAsk({ detail, approvalId, bare = false }: { /** Without the question it opens with: what is around it asks. */ bare?: boolean; detail: string; /** Absent where there is nothing to answer. */ approvalId?: string }): JSX.Element {
   const card = useMemo(() => readAstacCard(detail), [detail]);
-  const [asked, ...can] = card.about;
+  const [first, ...can] = card.about;
+  const asked = first?.replace(CHANGE, '');
   return (
     <div className="lob-astac">
-      {asked ? <div className={p('apr-x')}>{asked}</div> : null}
+      {asked && !bare ? <div className={p(asked === first ? 'apr-x' : 'sm muted')}>{asked === first ? asked : asked.replace(/\.$/, '')}</div> : null}
+      {card.less.length > 0 ? <Less checks={card.less} approvalId={approvalId} /> : null}
       {card.team.length > 0 ? (
         <div className={p('pbk-sum')}>
           <b>What Each One Can Do</b>
@@ -62,6 +67,65 @@ export function AstacAsk({ detail }: { detail: string }): JSX.Element {
           <pre className="lob-cmd">{card.program}</pre>
         </details>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * What the version before checked first and this one doesn't, worked out by the
+ * language from both programs. One that can be a rule is one press from being
+ * kept, for every agent, whatever their programs say.
+ */
+function Less({ checks, approvalId }: { checks: readonly string[]; approvalId: string | undefined }): JSX.Element {
+  const actions = useActions();
+  const [keep, setKeep] = useState<readonly AstacKeep[]>([]);
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!approvalId) return undefined;
+    let on = true;
+    /* Somebody who can't change the rules is still told what is gone. */
+    void actions.transport.request('astacRules.keepable', { approvalId }).then((r) => on && setKeep(r.keep), () => undefined);
+    return () => {
+      on = false;
+    };
+  }, [actions, approvalId]);
+  const set = async (k: AstacKeep, yes: boolean): Promise<void> => {
+    setBusy(true);
+    const ok = yes ? await actions.ask('astacRules.set', { code: k.code }) : await actions.ask('astacRules.remove', { name: k.name });
+    setBusy(false);
+    if (ok) setKept(yes ? [...kept, k.name] : kept.filter((n) => n !== k.name));
+  };
+  return (
+    <div className={p('pbk-sum')} role="group" aria-label="It checks less than before">
+      <b>It Checks Less Than Before</b>
+      {checks.map((check, i) => {
+        const k = keep.find((x) => x.check === check);
+        const done = k && kept.includes(k.name);
+        return (
+          <div key={i} className="lob-less">
+            <p>{check}</p>
+            {k && done ? (
+              <>
+                <p role="status">
+                  Now a rule: <b>{k.name}</b>
+                </p>
+                <p className={p('muted')}>In Settings, What Agents Can Do. You can take it away there</p>
+                <Btn disabled={busy} onClick={() => void set(k, false)}>
+                  Undo
+                </Btn>
+              </>
+            ) : k ? (
+              <>
+                <Btn disabled={busy} onClick={() => void set(k, true)}>
+                  Keep This Check as a Rule
+                </Btn>
+                <p className={p('muted')}>Then it holds for every agent here, whatever its program says: {k.name}</p>
+              </>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

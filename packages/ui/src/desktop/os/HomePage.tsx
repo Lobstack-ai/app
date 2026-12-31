@@ -20,9 +20,10 @@ import { agentFor } from '../ask.js';
 import { AppIcon, G, p } from '../p.js';
 import { Btn, Link } from '../parts.js';
 import { briefPrefs } from '../prefs.js';
-import { ApprovalCard } from '../lob/Approval.js';
+import { asCards } from '../../lib/programAsk.js';
+import { AskCards } from '../lob/Approval.js';
 import { readAsk } from '../lob/asks.js';
-import { JobCard, SetupCard } from '../lob/Cards.js';
+import { JobCard } from '../lob/Cards.js';
 import { Jobs } from '../lob/Jobs.js';
 import { jobsAt, useJobs } from '../lob/jobWords.js';
 import { plan } from '../lob/planWords.js';
@@ -30,7 +31,6 @@ import { useThinksWith } from '../lob/thinksWith.js';
 import { CompanyLogo } from '../CompanyLogo.js';
 import { BrandTile } from '../Brand.js';
 import { planWords, useModels } from '../models.js';
-import { setupAskOf } from '../../components/SetupCard.js';
 import { speakable } from '../../mobile/Voice.js';
 
 /**
@@ -215,7 +215,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
 
   if (bots.length === 0) return <FirstAgent />;
 
-  const shown = more ? waiting : waiting.slice(0, 8);
+  const shown = more ? waiting : asCards(waiting).slice(0, 8).flat();
   return (
     <>
       <div className={p('h-main')} ref={main}>
@@ -324,7 +324,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
               {plans.map((id) => (
                 <JobCard key={id} jobId={id} alone />
               ))}
-              {shown.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} away />))}
+              <AskCards list={shown} away />
               {waiting.length > shown.length ? (
                 <div>
                   <Btn onClick={() => setMore(true)}>Show {waiting.length - shown.length} More</Btn>
