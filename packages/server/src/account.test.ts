@@ -408,6 +408,8 @@ describe('a cloud computer', () => {
     const names: string[] = [];
     const done: boolean[] = [];
     there.deps.workspaces = { active: () => ({ id: 'w1' }), rename: (_id: string, name: string) => void names.push(name) } as unknown as RpcDeps['workspaces'];
+    const called = { name: null as string | null, set: (n: string) => void (called.name = n) };
+    there.deps.names = called;
     there.deps.setup = { finish: () => void done.push(true) } as unknown as RpcDeps['setup'];
     const marker = join(there.dir, 'me', 'first');
     const settings = { alarmUrl: `${BASE}/api/cloud/alarm`, alarmKey: 'k'.repeat(43) };
@@ -420,6 +422,7 @@ describe('a cloud computer', () => {
     expect(s.sent.map((r) => [r.path, r.body])).toEqual([['/api/cloud/welcome', {}], ['/api/cloud/welcome', {}], ['/api/cloud/welcome', { done: true }]]);
     expect(await readCredential(there.deps.vault, 'lobstack')).toBe(key);
     expect(thisDevice().info()).toMatchObject({ kind: 'cloud', platform: 'cloud', name: 'Office' });
+    expect(called.name, 'Settings and the files window say it, not the name of the machine').toBe('Office');
     expect([names, done, there.store.bots.list().map((b) => b.name)]).toEqual([['Office'], [true], ['Rae']]);
     expect(existsSync(marker)).toBe(true);
     /* The next start asks nothing. */
@@ -428,6 +431,15 @@ describe('a cloud computer', () => {
     there.scheduler.stop();
     there.store.close();
     rmSync(there.dir, { recursive: true, force: true });
+  });
+
+  it('keeps a computer’s name as it was typed', async () => {
+    const called = { name: 'Office' as string | null, set: (n: string) => void (called.name = n) };
+    h.deps.names = called;
+    expect(await h.call('machine.rename', { name: '  My cloud  computer ' })).toEqual({ name: 'My cloud computer' });
+    expect(await h.call('machine.rename', { name: 'Zoë’s Mac (blue)' })).toEqual({ name: 'Zoë’s Mac (blue)' });
+    for (const bad of ['', ' - ', 'me@example.com']) await expect(h.call('machine.rename', { name: bad })).rejects.toThrow(/letter or a number/);
+    expect(called.name).toBe('Zoë’s Mac (blue)');
   });
 
   it('with nothing waiting it starts as any other, and does not mark it done', async () => {

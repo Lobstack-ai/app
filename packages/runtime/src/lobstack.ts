@@ -1266,7 +1266,7 @@ class LobstackSession implements RuntimeSession {
     const clientTag = clientTagFor(this.spec.clientTag?.() ?? null);
     /* The run this call belongs to, read now for the same reason (runFinish.ts). */
     const runId = cleanRunId(this.spec.runId?.() ?? null);
-    /* The agent and its team, for the Console's per-agent usage (agentIds.ts). Ids only, never names. */
+    /* The agent and its team, for the Console's per-agent usage (agentIds.ts). Ids only: their names go apart (server agentNames.ts). */
     const agentHeaders = agentIdHeaders(this.spec.botId, this.spec.teamId?.() ?? null);
     const signal = this.controller.signal;
 

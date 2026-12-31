@@ -4144,6 +4144,7 @@ async function settleEngineSignIn(
 export async function moveIntoCloud(deps: RpcDeps, it: CloudWelcome): Promise<void> {
   /* Before the login, whose first call is what lists this computer under Devices. */
   thisDevice().inCloud(it.name);
+  deps.names?.set(it.name);
   if (it.login) {
     const settings = readProviderSettings(deps.config.providerFile);
     const base = normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl || settings.lobstack.baseUrl);

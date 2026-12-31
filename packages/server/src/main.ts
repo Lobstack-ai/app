@@ -38,6 +38,7 @@ import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
 import { FirstAnswerService, funnelUrl } from './firstAnswer.js';
 import { AgentRecordsService } from './agentRecords.js';
+import { AgentNamesService } from './agentNames.js';
 import { NexShareService } from './nexShare.js';
 import { createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
@@ -819,6 +820,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
   agentRecords.start();
 
+  /* What this computer's agents are called, for the ids already in the person's Console (agentNames.ts). */
+  const agentNames = new AgentNamesService({ site: lobstackSignIn, stores: () => workspaces.stores() });
+
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
@@ -887,6 +891,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const offFirstAnswer = firstAnswer.attach(handle.bus);
       const offNexShare = nexShare.attach(handle.bus, handle.store);
       const offAgentRecords = agentRecords.attach(handle.bus, handle.store);
+      const offAgentNames = agentNames.attach(handle.bus);
       const offTriggers = triggerHub.attach({
         id: handle.id,
         store: handle.store,
@@ -903,6 +908,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         offFirstAnswer();
         offNexShare();
         offAgentRecords();
+        offAgentNames();
       };
     },
   });
@@ -968,6 +974,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return apiKey ? { baseUrl, apiKey } : null;
     },
     onChange: (view) => {
+      if (view.status === 'signed-out') agentNames.forget();
+      if (view.status === 'ready') agentNames.soon();
       try {
         workspaces.active().bus.emit('account.changed', view);
       } catch {
@@ -1222,7 +1230,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* A new cloud computer has its login, name and agents before anyone can open it, unless lobstack.ai is slow to answer. */
   if (cloud) {
     try {
-      thisDevice().inCloud(workspaces.active().store.workspace.get().name);
+      thisDevice().inCloud(names.name ?? workspaces.active().store.workspace.get().name);
+      /* Settings and the files window say it too, not the host's name for the machine. */
+      names.name ??= thisDevice().info().name;
     } catch {
       /* no workspace opened: it keeps the host's name for it */
     }
