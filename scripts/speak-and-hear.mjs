@@ -16,7 +16,7 @@
  * from the app's it never had.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -127,7 +127,18 @@ function wavOf(pcm, rate) {
  * Listens with Lobstack Code's microphone. `seconds`: a real one is on, saying
  * the sentence over and over. Without it, the stand-in speaks once.
  */
-export async function hear({ page, say, shot = async () => undefined, seconds = 0 }) {
+export async function hear({ page, say, shot = async () => undefined, keep = () => undefined, seconds = 0 }) {
+  /* A copy of the recording it sends to be written down, to listen to when the words are wrong. */
+  await page(`(() => {
+    if (window.__sent) return true;
+    window.__sent = { audio: '' };
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"speech.hear"')) window.__sent.audio = /"audio":"([^"]*)"/.exec(data)?.[1] ?? '';
+      return send.call(this, data);
+    };
+    return true;
+  })()`);
   await press(page, 'Set It Up Later');
   /* Lobstack Code's microphone: what it heard goes in the box, and needs no model. */
   await page(`(() => { const it = [...document.querySelectorAll('button')].filter((e) => e.getClientRects().length && e.innerText?.trim() === 'Lobstack Code').at(-1); it?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return Boolean(it); })()`);
@@ -150,13 +161,24 @@ export async function hear({ page, say, shot = async () => undefined, seconds = 
   await wait(500);
   began = Date.now();
   await pressed(page, 'Stop listening', '[class*=vchat]');
-  const wrote = await until('it to write down what it heard', 180_000, async () => {
-    const why = await page(`/[^.\\n]*(couldn’t be written down|isn’t set up|isn’t ready to listen|Nothing was said|could not be turned)[^\\n]*/.exec(document.body.innerText)?.[0] ?? ''`);
-    if (why) throw new Error(`It heard nothing: ${why.trim()}`);
-    return (await box()).trim();
+  const written = async () => {
+    const wrote = await until('it to write down what it heard', 180_000, async () => {
+      const why = await page(`/[^.\\n]*(couldn’t be written down|isn’t set up|isn’t ready to listen|Nothing was said|could not be turned)[^\\n]*/.exec(document.body.innerText)?.[0] ?? ''`);
+      if (why) throw new Error(`It heard nothing: ${why.trim()}`);
+      return (await box()).trim();
+    });
+    await shot('listening');
+    if (!SAID.test(wrote)) throw new Error(`It wrote down something else: ${wrote.slice(0, 300)}`);
+    return wrote;
+  };
+  const wrote = await written().catch(async (err) => {
+    const pcm = Buffer.from(await page(`window.__sent.audio`), 'base64');
+    keep('what-it-recorded.wav', wavOf(pcm, 16_000));
+    let q = 0;
+    for (let i = 0; i + 1 < pcm.length; i += 2) q += pcm.readInt16LE(i) ** 2;
+    say(`what it recorded: ${(pcm.length / 32_000).toFixed(1)} seconds, ${Math.round(Math.sqrt((2 * q) / Math.max(2, pcm.length)))} loud out of 32767`);
+    throw err;
   });
-  await shot('listening');
-  if (!SAID.test(wrote)) throw new Error(`It wrote down something else: ${wrote.slice(0, 300)}`);
   say(`it wrote down, after ${Math.round((Date.now() - began) / 1000)} seconds: ${wrote}`);
   await press(page, 'Close Lobstack Code');
 }
@@ -208,7 +230,7 @@ async function alone() {
     await until('the desktop to draw', 60_000, () => tab.evaluate(`Boolean(document.querySelector('.lobos')) && document.body.innerText.trim().length > 40`));
     await wait(3_000);
     const out = arg('out');
-    const how = { page: (x) => tab.evaluate(x), say: (t) => console.log(`  ${t}`), shot: async (name) => void (out && (await tab.screenshot({ path: join(out, `${name}.png`) }))), stand: true };
+    const how = { page: (x) => tab.evaluate(x), say: (t) => console.log(`  ${t}`), shot: async (name) => void (out && (await tab.screenshot({ path: join(out, `${name}.png`) }))), keep: (name, data) => out && writeFileSync(join(out, name), data), stand: true };
     await speak(how).then(() => hear(how)).catch(async (err) => {
       if (out) await tab.screenshot({ path: join(out, 'voice-at-the-end.png') }).catch(() => undefined);
       throw err;
