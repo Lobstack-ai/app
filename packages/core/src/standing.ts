@@ -1,3 +1,4 @@
+import type { HardAsk } from './hardAsks.js';
 import type { Id } from './domain.js';
 
 /*
@@ -41,7 +42,7 @@ export interface StandingGrant {
    * remembered yes kept from before 2026-12-15 for a delete, a send or
    * something that can't be undone. It stays, and no longer skips the ask.
    */
-  stillAsks?: 'delete' | 'send' | 'irreversible' | null;
+  stillAsks?: HardAsk | null;
 }
 
 /** The parts of a standing grant's id. Null for anything else. */
@@ -86,6 +87,7 @@ export const ALWAYS_ASKS: readonly string[] = [
   'changes in apps that move money, like Stripe or your bank',
   'deleting anything',
   'sending email or messages as you',
+  'giving other people access',
   'anything that can’t be undone',
   'posting in public',
   'setting up or changing automations',

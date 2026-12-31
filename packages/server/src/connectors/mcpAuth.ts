@@ -63,6 +63,7 @@ import { redact, rememberSecretForRedaction } from '../vault.js';
 /** The vault key a connector's sign-in lives under, beside its other secrets. */
 export const MCP_OAUTH_KEY = 'mcpOAuth';
 export const MCP_CALLBACK_PATH = '/oauth/mcp/callback';
+export const MCP_CLIENT_DOC_PATH = '/oauth/client-metadata.json';
 export const MCP_SIGNIN_TTL_MS = 10 * 60_000;
 /** Renew this long before expiry, so a token does not lapse halfway into a run's first call. */
 export const REFRESH_SKEW_MS = 2 * 60_000;
@@ -316,6 +317,27 @@ async function refreshThroughRelay(
   return { ok: false, permanent, message, oauth: { ...oauth, refreshError: message, ...(permanent ? { signedOut: true } : {}) } };
 }
 
+/**
+ * Who this app is, for a service that reads it at an address instead of
+ * registering it. Served by a daemon that has an https address of its own;
+ * lobstack.ai serves the same for the rest (its `client-metadata.json`).
+ */
+export function clientDocument(origin: string): Record<string, unknown> {
+  return {
+    client_id: new URL(MCP_CLIENT_DOC_PATH, origin).href,
+    client_name: 'Lobstack',
+    client_uri: 'https://www.lobstack.ai',
+    logo_uri: 'https://www.lobstack.ai/brand/lobstack-mark-256.png',
+    policy_uri: 'https://www.lobstack.ai/privacy',
+    tos_uri: 'https://www.lobstack.ai/terms',
+    redirect_uris: [new URL(MCP_CALLBACK_PATH, origin).href],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+    application_type: 'web',
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Signing in                                                          */
 /* ------------------------------------------------------------------ */
@@ -337,6 +359,8 @@ class SessionProvider implements OAuthClientProvider {
     private readonly redirect: string,
     private readonly stateValue: string,
     private readonly onRedirect: (url: URL) => void,
+    /** Where this app is described, for a service that reads that instead of registering it. */
+    readonly clientMetadataUrl?: string,
   ) {}
 
   get redirectUrl(): string {
@@ -548,6 +572,10 @@ export class McpSignIn {
       scopes?: readonly string[];
       /** Come back through the https hand-back page (catalogue `redirect: 'https'`). */
       httpsRedirect?: boolean;
+      /** Say who this app is by address instead of registering it (catalogue `clientDoc`). */
+      clientDoc?: boolean;
+      /** Added to the log-in page's address (catalogue `authorize`). */
+      authorize?: Readonly<Record<string, string>>;
     },
     onResult: Pending['onResult'],
   ): Promise<{ claimId: string; url: string; expiresAt: string }> {
@@ -574,8 +602,9 @@ export class McpSignIn {
 
     let authorizationUrl: URL | null = null;
     const provider = new SessionProvider(session, redirect, state, (url) => {
+      for (const [k, v] of Object.entries(input.authorize ?? {})) url.searchParams.set(k, v);
       authorizationUrl = url;
-    });
+    }, input.clientDoc ? new URL(MCP_CLIENT_DOC_PATH, redirect).href : undefined);
     /*
      * THE SCOPE, WHEN THE CATALOGUE NAMES ONE.
      *

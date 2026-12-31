@@ -81,6 +81,8 @@ export interface HttpServerOptions {
    * and a redirect URI registered with a vendor has to stay the same.
    */
   mcpCallback?: (params: URLSearchParams) => Promise<{ status: number; html: string }>;
+  /** What `GET /oauth/client-metadata.json` answers: null unless this daemon has an https address of its own. */
+  clientDocument?: () => Record<string, unknown> | null;
 }
 
 /**
@@ -294,6 +296,14 @@ export function createHttpServer(opts: HttpServerOptions): Server {
      * style and this address's own pictures and font. The state in the query is checked by the handler (single use,
      * ten minutes, started by this daemon); this route only carries it there.
      */
+    /* Who this app is, for a service that reads it here instead of registering it (mcpAuth.ts `clientDocument`). Public, and holds nothing private. */
+    if (url.pathname === '/oauth/client-metadata.json' && opts.clientDocument) {
+      const doc = req.method === 'GET' ? opts.clientDocument() : null;
+      if (!doc) json(res, 404, { error: 'Not here.' });
+      else json(res, 200, doc);
+      return;
+    }
+
     if (url.pathname === '/oauth/mcp/callback') {
       if (req.method !== 'GET') {
         json(res, 405, { error: 'Method not allowed.' });

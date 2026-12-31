@@ -19,7 +19,22 @@
  * each side pins the same vector.
  */
 
-export const OAUTH_PROVIDERS = ['github', 'slack', 'notion', 'linear', 'google', 'canva'] as const;
+export const OAUTH_PROVIDERS = [
+  'github',
+  'slack',
+  'notion',
+  'linear',
+  'google',
+  'canva',
+  'gmail',
+  'google-calendar',
+  'google-drive',
+  'hubspot',
+  'asana',
+  'zoom',
+  'gong',
+  'meta-ads',
+] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
 export function isOAuthProvider(kind: string): kind is OAuthProvider {
@@ -45,10 +60,16 @@ export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = 
   slack: 'slack',
   notion: 'notion',
   linear: 'linear',
-  gmail: 'google',
-  'google-calendar': 'google',
-  'google-drive': 'google',
   canva: 'canva',
+  // Google's three each ask for their own access only, from one Google app (`google`, all three at once, is for apps before 0.14.2).
+  gmail: 'gmail',
+  'google-calendar': 'google-calendar',
+  'google-drive': 'google-drive',
+  hubspot: 'hubspot',
+  asana: 'asana',
+  zoom: 'zoom',
+  gong: 'gong',
+  'meta-ads': 'meta-ads',
 };
 
 /** The relay provider for a connector kind, or null when the relay has none. */

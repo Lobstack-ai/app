@@ -131,7 +131,8 @@ export const isAdded = (item: AppsItem): boolean => (item.type === 'app' ? item.
 
 /**
  * Every app a person can browse: the catalogue, less the kinds only kept so
- * old rows still open (`legacy`) and the Browser, which every agent has.
+ * old rows still open (`legacy`), the Browser, which every agent has, and
+ * whatever nobody can connect yet: a thing that can't be got isn't in a shop.
  * Custom servers are rows like the rest, under Productivity.
  */
 export function appItems(catalog: readonly ConnectorCatalogEntry[], connectors: readonly Connector[]): AppItem[] {
@@ -147,9 +148,10 @@ export function appItems(catalog: readonly ConnectorCatalogEntry[], connectors: 
         name: entry.label,
         entry,
         connectorId: have?.id ?? null,
-        soon: entry.status === 'requested',
+        soon: entry.status === 'requested' && !entry.through,
       };
-    });
+    })
+    .filter((a) => !a.soon || a.connectorId !== null);
 }
 
 /** The library, marked against what is installed, plus every installed skill the library does not have. */

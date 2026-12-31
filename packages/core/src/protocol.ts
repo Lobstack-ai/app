@@ -3261,11 +3261,44 @@ export interface ConnectorCatalogEntry {
    */
   redirect?: 'https';
   /**
+   * The service takes an app that is described at a web address instead of
+   * registered (a client ID metadata document): lobstack.ai's own
+   * `/oauth/client-metadata.json`, or this daemon's when it has an https
+   * address. Comes back through the hand-back page, the one address that
+   * document can name.
+   */
+  clientDoc?: true;
+  /** Added to the log-in page's address: Dropbox gives a lasting log-in only when asked (`token_access_type=offline`). */
+  authorize?: Readonly<Record<string, string>>;
+  /**
+   * Another connector that reaches this service today (`zapier`), on an entry
+   * still `requested`. The Store offers that one for as long as the service has
+   * no log-in of its own here, and the log-in the day it does.
+   */
+  through?: string;
+  /**
    * Built into every bot now, so there is nothing to add: the Browser. Also
    * `legacy` (never offered, old rows still open and run); the app marks such
    * a row "Built in now" and says it can be removed.
    */
   builtIn?: boolean;
+}
+
+/**
+ * Where a connector's server is, with its own settings filled in: Zendesk's is
+ * `https://{subdomain}.zendesk.com/mcp`. Each is one name in a host, whatever
+ * was pasted, so a setting can never point a log-in at another site. Null when
+ * one is missing or is not a name.
+ */
+export function connectorUrl(entry: Pick<ConnectorCatalogEntry, 'url'> | undefined, config: Record<string, unknown>): string | null {
+  if (!entry?.url) return null;
+  let whole = true;
+  const url = entry.url.replace(/\{(\w+)\}/g, (_m, key: string) => {
+    const name = String(config[key] ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/.?#]/)[0] ?? '';
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) whole = false;
+    return name;
+  });
+  return whole ? url : null;
 }
 
 export type ConnectorCategory =

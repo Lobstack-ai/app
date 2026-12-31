@@ -17,7 +17,7 @@ import { Robotics } from './store/Robotics.js';
 import { useQuestGo, YourShelf } from './store/YourShelf.js';
 import type { Act } from './store/parts.js';
 import { useRatings } from './store/Ratings.js';
-import { AddPack, ApproveService, ConnectApp, GetModel, RemoveIt, ReportIt } from './store/Sheets.js';
+import { AddPack, ApproveService, ConnectApp, ConnectThrough, GetModel, RemoveIt, ReportIt } from './store/Sheets.js';
 import { Customize, Discover, Found, Hardware, Installed, Knowledge, Models, OwnPage, Packages, Publish, Services, ShelfPage, TelegramPage } from './store/Shelves.js';
 import { Updates } from './store/Updates.js';
 
@@ -316,6 +316,8 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
             <RemoveIt l={about} connectorId={at.id === about.id ? at.connectorId : null} here={here} onClose={close} />
           ) : sheet.k === 'report' ? (
             <ReportIt l={about} onClose={close} />
+          ) : about.through && here.all.some((x) => x.id === `app:${about.through}`) ? (
+            <ConnectThrough key={about.id} l={about} by={here.all.find((x) => x.id === `app:${about.through}`)!} onClose={close} />
           ) : about.app ? (
             <ConnectApp
               key={about.id}

@@ -31,6 +31,46 @@ const Cancel = ({ onClose, children = 'Cancel' }: { onClose: () => void; childre
   </Btn>
 );
 
+/** An app another one reaches: connect that, then switch this on there. */
+export function ConnectThrough({ l, by, onClose }: { l: Listing; by: Listing; onClose: () => void }): JSX.Element {
+  const [ready, setReady] = useState(by.have);
+  const con = useConnect(by.app!.entry, () => setReady(true));
+  return (
+    <Ask
+      label={`Connect ${l.name}`}
+      onClose={onClose}
+      foot={
+        <>
+          <Cancel onClose={onClose}>{ready ? 'Done' : 'Cancel'}</Cancel>
+          {ready ? (
+            <Btn kind="white" onClick={() => void openUrl('https://mcp.zapier.com')}>
+              Open {by.name}
+            </Btn>
+          ) : (
+            con.go
+          )}
+        </>
+      }
+    >
+      <div className="os-join" aria-hidden="true">
+        <Face mark={l.mark} size={56} name={l.name} />
+        <i data-on={ready || con.log.waiting ? '' : undefined} />
+        <Face mark={by.mark} size={56} name={by.name} />
+      </div>
+      <div className="os-join-t">
+        <b>{ready ? `Now switch on ${l.name}` : `Connect ${l.name}`}</b>
+        <small>{ready ? `${by.name} is connected` : `It works through ${by.name}`}</small>
+      </div>
+      <p className={p('muted')}>
+        {ready
+          ? `In ${by.name}, open your MCP server, add ${l.name} and pick what agents may do there. They can use it from then on`
+          : `You log in to ${by.name} here, then log in to ${l.name} on ${by.name}’s page`}
+      </p>
+      {ready ? null : con.body}
+    </Ask>
+  );
+}
+
 export function ConnectApp({ l, onClose, onDone }: { l: Listing; onClose: () => void; onDone: (id: Id) => void }): JSX.Element {
   const actions = useActions();
   const entry = l.app!.entry;

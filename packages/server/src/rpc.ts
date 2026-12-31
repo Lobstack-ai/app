@@ -53,6 +53,7 @@ import {
   logoProblem,
   relayProviderFor,
   type Connector,
+  connectorUrl,
   type ConnectorCatalogEntry,
   type EventPayloads,
   type OAuthProvider,
@@ -1699,7 +1700,15 @@ export const handlers: HandlerMap = {
 
   'connector.list': (_p, deps) => deps.store.connectors.list(),
 
-  'connector.catalog': () => CONNECTOR_CATALOG,
+  /* A service whose app lobstack.ai has by now is an ordinary log-in, in this build too: no update needed. */
+  'connector.catalog': async (_p, deps) => {
+    const on = new Set<string>(CONNECTOR_CATALOG.some((e) => e.status === 'requested' && relayProviderFor(e.kind)) ? await signInFor(deps).providers() : []);
+    return CONNECTOR_CATALOG.map((e) => {
+      if (e.status !== 'requested' || !on.has(relayProviderFor(e.kind) ?? '')) return e;
+      const { through: _t, pendingNote: _n, blocker: _b, ...open } = e;
+      return { ...open, status: 'available' as const };
+    });
+  },
 
   /*
    * Signing in from the app. See connectors/signIn.ts.
@@ -1778,17 +1787,22 @@ export const handlers: HandlerMap = {
     }
     const current = p.connectorId ? deps.store.connectors.get(p.connectorId) : undefined;
     const previous = current?.credentialRef ? readStoredOAuth(await deps.vault.get(current.credentialRef)) : null;
+    const serverUrl = connectorUrl(entry, current ? storedConfig(current.configJson) : newConfig);
+    if (!serverUrl) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${entry.fields[0]?.label ?? 'Its address'} isn’t right. It looks like ${entry.fields[0]?.placeholder ?? 'a name'}.`);
 
     let claimId = '';
     let started: { claimId: string; url: string; expiresAt: string };
     try {
       started = await mcp.start(
         {
-          serverUrl: entry.url,
+          serverUrl,
           label: entry.label,
           previous,
           ...(entry.scopes ? { scopes: entry.scopes } : {}),
-          ...(entry.redirect === 'https' ? { httpsRedirect: true } : {}),
+          ...(entry.clientDoc ? { clientDoc: true } : {}),
+          ...(entry.authorize ? { authorize: entry.authorize } : {}),
+          // A described app can only name an address that never changes.
+          ...(entry.redirect === 'https' || entry.clientDoc ? { httpsRedirect: true } : {}),
         },
         async (outcome) => {
           if (outcome.status !== 'ready') {
