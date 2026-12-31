@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { HEAR_MAX_S, HEAR_RATE } from '@harness/core';
 import { Listener } from './hear.js';
-import { languageOf } from './hearWorker.js';
+import { languageOf, later, nobodySpoke, speaking } from './hearWorker.js';
 import { EARS } from './model.js';
 import { RUNTIME_FILES } from './runtime.js';
 
@@ -24,15 +24,20 @@ export async function pipeline(task, model, how) {
   const web = await env.customCache.match('https://huggingface.co/whisper/config.json');
   /* Shaped like the real one, which is asked for the language first: Spanish when the sound begins with a quarter. */
   let sound0 = 0;
-  const whisper = Object.assign(async () => ({ logits: { data: sound0 === 0.25 ? [0, 9] : [9, 0] } }), {
-    generation_config: { is_multilingual: true, decoder_start_token_id: 1, lang_to_id: { '<|en|>': 0, '<|es|>': 1 } },
+  const mel = { dims: [1, 1, 1000], data: new Float32Array(1000).fill(2) };
+  mel.data[999] = 0;
+  const quick = { dims: [1, 1, 100], data: new Float32Array(100) };
+  const whisper = Object.assign(async () => ({ logits: { data: sound0 === 0.5 ? [0, 0, 9] : sound0 === 0.25 ? [0, 9, 0] : [9, 0, 0] } }), {
+    generation_config: { is_multilingual: true, decoder_start_token_id: 1, eos_token_id: 7, no_timestamps_token_id: 3, lang_to_id: { '<|en|>': 0, '<|es|>': 1 } },
     _prepare_encoder_decoder_kwargs_for_generation: async () => ({ encoder_outputs: 'heard once' }),
-    generate: async (how) => how.language + ' ' + how.task + ' ' + how.encoder_outputs,
+    generate: async (how) => ({ dims: [1, how.inputs !== mel && how.inputs.data[0] === 2 ? 45 : 12], said: how.language + ' ' + how.task + ' ' + (how.encoder_outputs ?? 'heard again') }),
   });
   return Object.assign(async (sound, more) => {
     if (sound[0] === 1 - 1 / 32768) throw new Error('broken');
     sound0 = sound[0];
-    if (sound0 === 0.25 || sound0 === -0.25) return { text: await whisper.generate({ inputs: 'sound' }) };
+    if (sound0 === 0.5) return { text: (await whisper.generate({ inputs: quick })).data.join() === '1,7' ? ' [Music]' : 'made up' };
+    if (sound0 === 0.25 || sound0 === -0.25) return { text: (await whisper.generate({ inputs: quick })).said };
+    if (sound0 === 0.125) return { text: (await whisper.generate({ inputs: mel })).said };
     return { text: ' ' + [task, sound.length, sound[1], Boolean(own), Boolean(web), env.allowRemoteModels, env.backends.onnx.wasm.wasmBinary.length, more.chunk_length_s ?? 'whole'].join(' ') };
   }, { model: whisper });
 }
@@ -72,6 +77,17 @@ describe('which language it is', () => {
   });
 });
 
+describe('nobody speaking', () => {
+  it('is told from somebody who is hard to hear', () => {
+    /* Its share of all the scores: 0.95, and 0.6. */
+    expect(nobodySpoke(Float32Array.of(0, 2.95), 1)).toBe(true);
+    expect(nobodySpoke(Float32Array.of(0, 0.4), 1)).toBe(false);
+  });
+  it('writes nothing down, and no name of a sound', async () => {
+    await expect(listener().hear(sound(10, 16_384))).resolves.toBe('');
+  });
+});
+
 describe('listening', () => {
   it('writes down what it was sent, from its own files and nothing on the web', async () => {
     await expect(listener().hear(sound(16_000, 0, 16_384))).resolves.toBe(`automatic-speech-recognition 16000 0.5 true false false ${wasm} whole`);
@@ -80,6 +96,15 @@ describe('listening', () => {
     const l = listener();
     await expect(l.hear(sound(10, 8_192))).resolves.toBe('es transcribe heard once');
     await expect(l.hear(sound(10, -8_192))).resolves.toBe('en transcribe heard once');
+  });
+  it('listens again when it wrote far too little for how long somebody spoke', async () => {
+    await expect(listener().hear(sound(10, 4_096))).resolves.toBe('en transcribe heard again');
+  });
+  it('knows how long somebody spoke, and can move it', () => {
+    const t = { dims: [1, 2, 4], data: Float32Array.of(0, 0, 3, 3, 0, 3, 0, 0) };
+    expect(speaking(t)).toEqual({ seconds: 0.03, none: 0 });
+    expect([...later(t, 1, 0)]).toEqual([0, 0, 0, 3, 0, 0, 3, 0]);
+    expect([...later(t, -1, 0)]).toEqual([0, 3, 3, 0, 3, 0, 0, 0]);
   });
   it('hears all of a long recording, in pieces', async () => {
     await expect(listener().hear(sound(60 * HEAR_RATE))).resolves.toMatch(/ 30$/);
