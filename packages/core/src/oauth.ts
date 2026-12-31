@@ -34,6 +34,10 @@ export const OAUTH_PROVIDERS = [
   'zoom',
   'gong',
   'meta-ads',
+  'salesforce',
+  'salesloft',
+  'hootsuite',
+  'x',
 ] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
@@ -61,7 +65,7 @@ export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = 
   notion: 'notion',
   linear: 'linear',
   canva: 'canva',
-  // Google's three each ask for their own access only, from one Google app (`google`, all three at once, is for apps before 0.14.2).
+  // Google's three each ask for their own access only (`google` asked for all three at once; no build offers it now).
   gmail: 'gmail',
   'google-calendar': 'google-calendar',
   'google-drive': 'google-drive',
@@ -70,6 +74,10 @@ export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = 
   zoom: 'zoom',
   gong: 'gong',
   'meta-ads': 'meta-ads',
+  salesforce: 'salesforce',
+  salesloft: 'salesloft',
+  hootsuite: 'hootsuite',
+  x: 'x',
 };
 
 /** The relay provider for a connector kind, or null when the relay has none. */

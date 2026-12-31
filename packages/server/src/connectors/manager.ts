@@ -1170,12 +1170,12 @@ const RECIPES: Record<string, Recipe> = {
     },
   },
   /*
-   * Salesforce goes through Zapier: its hosted servers let in only an app each
-   * company makes in its own Salesforce. The local DX server (@salesforce/mcp) was
+   * Salesforce logs in through Lobstack's own packaged app, which each company's
+   * admin installs once: its hosted servers refuse registration. The local DX server (@salesforce/mcp) was
    * tried and dropped: its first npx start installs ~600 MB, which did not
    * finish within 10 minutes on the Windows check, so a first connect fails.
    */
-  salesforce: waitingRecipe('salesforce'),
+  salesforce: hostedRecipe('salesforce'),
   zendesk: hostedRecipe('zendesk'),
   asana: hostedRecipe('asana'),
   clickup: hostedRecipe('clickup'),

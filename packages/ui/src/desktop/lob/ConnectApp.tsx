@@ -94,20 +94,6 @@ export function ConnectApp({ entry, who, onConnected, onSkip, skipping = false }
     </Btn>
   ) : null;
 
-  /* It has no log-in of its own here yet, and another app in the Store reaches it. */
-  if (entry.through)
-    return (
-      <>
-        <div className={p('apr-x')}>{entry.label} works through Zapier. Connect Zapier, then switch {entry.label} on there</div>
-        <div className={p('row g8 apr-f')} style={{ marginTop: 14 }}>
-          <Btn kind="white" onClick={() => actions.setDrawer({ kind: 'connector_add', connectorKind: entry.through! })}>
-            Connect Zapier
-          </Btn>
-          {skip}
-        </div>
-      </>
-    );
-
   if (waiting)
     return (
       <>

@@ -1705,7 +1705,7 @@ export const handlers: HandlerMap = {
     const on = new Set<string>(CONNECTOR_CATALOG.some((e) => e.status === 'requested' && relayProviderFor(e.kind)) ? await signInFor(deps).providers() : []);
     return CONNECTOR_CATALOG.map((e) => {
       if (e.status !== 'requested' || !on.has(relayProviderFor(e.kind) ?? '')) return e;
-      const { through: _t, pendingNote: _n, blocker: _b, ...open } = e;
+      const { pendingNote: _n, blocker: _b, ...open } = e;
       return { ...open, status: 'available' as const };
     });
   },

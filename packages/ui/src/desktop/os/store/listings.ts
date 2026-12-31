@@ -40,8 +40,6 @@ export interface Listing {
   update?: boolean;
   /** Why it can't be got here. */
   cannot?: string | undefined;
-  /** The app that reaches it, when it has no way in of its own. */
-  through?: string;
   touch: readonly Touch[];
   app?: AppItem;
   skill?: SkillItem;
@@ -99,7 +97,7 @@ function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
     shelf: 'apps',
     sub: CATALOG_GROUPS.find((g) => g.id === appGroup(a))?.label ?? 'Productivity',
     name: a.name,
-    line: e.through ? `${e.blurb.split(/, through |(?<=[.:]) /)[0]!.replace(/[.:]$/, '')}, through Zapier` : e.blurb.split(/(?<=[.:]) /)[0]!.replace(/[.:]$/, ''),
+    line: e.blurb.split(/(?<=[.:]) /)[0]!.replace(/[.:]$/, ''),
     about: e.blurb,
     kind: e.transport === 'stdio' ? 'Runs here' : 'Online',
     mark: { k: 'app', kind: a.key },
@@ -108,8 +106,6 @@ function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
     ours: !e.custom,
     have: a.connectorId !== null,
     bad: mine?.status === 'error',
-    // A service that lets nobody new in, reached by another app that is in the Store.
-    ...(e.through ? { through: e.through } : {}),
     ...(a.soon ? { cannot: e.pendingNote ?? `${a.name} can’t be added yet` } : {}),
     touch: appTouch(e),
     app: a,

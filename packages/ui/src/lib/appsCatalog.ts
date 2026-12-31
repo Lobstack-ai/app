@@ -148,7 +148,7 @@ export function appItems(catalog: readonly ConnectorCatalogEntry[], connectors: 
         name: entry.label,
         entry,
         connectorId: have?.id ?? null,
-        soon: entry.status === 'requested' && !entry.through,
+        soon: entry.status === 'requested',
       };
     })
     .filter((a) => !a.soon || a.connectorId !== null);

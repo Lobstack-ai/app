@@ -375,6 +375,7 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'whatsapp',
   'shopify', // lists its tools to anybody since 2026-12; an ended log-in shows when it can't be renewed
   'zendesk',
+  'salesforce',
   // The third batch: each answered an unauthenticated `initialize` with 401 (Hunter: and a made-up key too).
   'apollo',
   'clay',

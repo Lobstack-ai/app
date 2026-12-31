@@ -578,8 +578,8 @@ describe('standard MCP sign-in', () => {
   });
 
   it('refuses a kind that is waiting on its vendor, to add or to sign in', async () => {
-    await expect(w.call('connector.add', { kind: 'salesloft', config: {} })).rejects.toThrow(/Waiting on Salesloft/);
-    await expect(w.call('connector.signIn', { kind: 'salesloft' })).rejects.toThrow(/Waiting on Salesloft/);
+    await expect(w.call('connector.add', { kind: 'quickbooks', config: {} })).rejects.toThrow(/isn’t switched on yet/);
+    await expect(w.call('connector.signIn', { kind: 'quickbooks' })).rejects.toThrow(/isn’t switched on yet/);
     await expect(w.call('connector.signIn', { kind: 'postgres' })).rejects.toThrow(/isn’t available/);
     expect(w.fake.registrations).toHaveLength(0);
   });
@@ -851,16 +851,15 @@ describe('a sign-in through the https hand-back', () => {
 });
 
 describe('a service lobstack.ai has an app for', () => {
-  it('is an ordinary log-in in the app the moment its key is in, with no update, and goes through Zapier until then', async () => {
+  it('is an ordinary log-in in the app the moment its key is in, with no update', async () => {
     const w = await makeWorld();
     let on: string[] = [];
     w.deps.signIn = { providers: async () => on } as unknown as RpcDeps['signIn'];
-    const asked = async (kind: string) => (await w.call<Array<{ kind: string; status: string; through?: string }>>('connector.catalog')).find((e) => e.kind === kind)!;
+    const asked = async (kind: string) => (await w.call<Array<{ kind: string; status: string}>>('connector.catalog')).find((e) => e.kind === kind)!;
     try {
-      expect(await asked('gmail')).toMatchObject({ status: 'requested', through: 'zapier' });
+      expect(await asked('gmail')).toMatchObject({ status: 'requested' });
       on = ['gmail', 'gong'];
       expect((await asked('gmail')).status).toBe('available');
-      expect((await asked('gmail')).through).toBeUndefined();
       expect((await asked('gong')).status).toBe('available');
       expect(await asked('google-drive')).toMatchObject({ status: 'requested' });
     } finally {

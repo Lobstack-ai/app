@@ -27,7 +27,7 @@ const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 const NO_BRAND = new Set(['filesystem', 'http-mcp', 'stdio-mcp']);
 
 /** Nobody new can log in to these today, so they are kept for the day that changes and never shown. */
-const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'whatsapp', 'x', 'zoominfo'];
+const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'whatsapp', 'zoominfo'];
 
 describe('the connector library', () => {
   it('asks nobody to make an app or fetch a client ID: a person logs in, and that’s all', () => {
@@ -37,16 +37,18 @@ describe('the connector library', () => {
     }
   });
 
-  it('leaves no dead end: each app can be connected, is reached by another, or opens with Lobstack’s own app', () => {
-    const waiting = offeredCatalog().filter((e) => e.status === 'requested');
-    for (const e of waiting.filter((x) => x.through)) expect(catalogEntry(e.through!), e.kind).toMatchObject({ status: 'available' });
-    expect(waiting.filter((e) => e.through).map((e) => e.kind).sort()).toEqual(['asana', 'facebook-pages', 'gmail', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'instagram', 'quickbooks', 'salesforce', 'salesloft', 'zoom']);
-    // Not in the Store until lobstack.ai has its app: the relay can already log people in to them.
-    expect(waiting.filter((e) => !e.through).map((e) => e.kind).sort()).toEqual(['gong', 'meta-ads']);
-    for (const k of ['asana', 'gmail', 'google-calendar', 'google-drive', 'gong', 'hubspot', 'meta-ads', 'zoom']) {
+  it('shows a waiting app only once Lobstack has its own at that company, and never sends a person through another service', () => {
+    const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
+    // The relay can already log people in to these; the app shows each as soon as its key is in.
+    const ready = ['asana', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
+    for (const k of ready) {
       expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
       expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
     }
+    // Their own servers let nobody new in, or don't exist: Lobstack's side is still to build.
+    expect(waiting.filter((k) => !ready.includes(k)).sort()).toEqual(['facebook-pages', 'instagram', 'quickbooks']);
+    expect(waiting.filter((k) => ready.includes(k)).sort()).toEqual(ready);
+    for (const e of CONNECTOR_CATALOG.filter((x) => x.kind !== 'zapier' && x.kind !== 'make')) expect(`${e.blurb} ${e.pendingNote ?? ''}`, e.kind).not.toMatch(/Zapier/);
     for (const k of SHUT) expect(catalogEntry(k), k).toMatchObject({ legacy: true, status: 'requested' });
   });
 
@@ -331,10 +333,6 @@ describe('the fifth batch: distribution, growth and the departments with no conn
     }
   });
 
-  it('lists the two that refused us, each saying why', () => {
-    expect(catalogEntry('salesloft')).toMatchObject({ status: 'requested', blocker: 'vendor' });
-    expect(catalogEntry('quickbooks')).toMatchObject({ status: 'requested', blocker: 'vendor', money: true });
-  });
 });
 
 describe('connectors that can move money', () => {
@@ -485,7 +483,7 @@ describe('the second batch of recipes', () => {
   });
 
   it('refuses a waiting kind with no server, with its note', () => {
-    for (const kind of ['facebook-pages', 'ebay', 'pen-dev', 'salesforce']) {
+    for (const kind of ['facebook-pages', 'ebay', 'pen-dev']) {
       expect(validateConnectorConfig(kind, {}, {}), kind).toBe(catalogEntry(kind)?.pendingNote);
       expect(connectorSpec(kind, {}, {}), kind).toBeNull();
     }
@@ -649,10 +647,9 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
     }
   });
 
-  it('offers no log-in to the two whose own side turned us away', () => {
+  it('offers no log-in to Read AI, whose own page doesn’t open', () => {
     expect(catalogEntry('read-ai')).toMatchObject({ status: 'requested', blocker: 'vendor' });
     expect(validateConnectorConfig('read-ai', {}, {})).toMatch(/Waiting on Read AI/);
-    expect(catalogEntry('hootsuite')).toMatchObject({ status: 'requested', blocker: 'vendor' });
   });
 
   it('says “Log in” and “agents” in everything a person reads', () => {

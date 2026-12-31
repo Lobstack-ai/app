@@ -579,19 +579,18 @@ What was done instead:
 
 ## 2026-12-31: every "Soon" app
 
-Brandon: no "Soon", and nobody makes an app or copies a client ID. A person logs in, and that's all.
-Read from each server's own metadata (nothing registered):
+Brandon: no "Soon", nobody makes an app or copies a client ID, and nothing goes through Zapier. A person
+logs in at the company, and that's all. Read from each server's own metadata (nothing registered):
 
 | Way in | Apps | What it needs |
 |---|---|---|
 | Our description at an address (a client ID metadata document) | Vercel, Dropbox, Shopify, Zendesk | `https://www.lobstack.ai/oauth/client-metadata.json` live. Each server lists `client_id_metadata_document_supported: true`. Zendesk's is at `https://<company>.zendesk.com/mcp`, and its admin turns it on (early access). |
-| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads | One app per company in Lobstack's name, its two values in the website's environment. The app shows a plain log-in as soon as they are in (`connector.catalog`), with no update. |
-| Through Zapier until then | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom | |
-| Through Zapier | QuickBooks, Salesforce, Facebook Pages, Instagram, Hootsuite, Salesloft | The company lets nobody new in, or has no server. |
+| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads, Salesforce, Salesloft, Hootsuite, X | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
+| Lobstack's own app, and our side still to build | QuickBooks, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. |
 | Already open | Scrap.io, Robinhood | Robinhood has one permission that includes trading, so it is a money connector: every trade asks. |
-| Not shown | Gong and Meta Ads until their key is in; X, eBay, Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | X bills the app's owner per post. eBay's server wants a developer key from each person. The rest refuse new clients or have no log-in that opens. |
+| Not shown | Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | They pick who gets in, or their log-in doesn't open. |
 
-Google's three servers left preview (developers.google.com/workspace/guides/configure-mcp-servers). They
-list their tools to anybody, so a check asks Google's own API instead. Shopify's lists its tools to
-anybody too. `https://gmailmcp.googleapis.com/mcp/v1self` is the address for a client that can't show Google's own
-confirmation; sending asks in Lobstack.
+X charges the app's owner for every post read or written. Google's three servers left preview
+(developers.google.com/workspace/guides/configure-mcp-servers). They list their tools to anybody, so a check asks
+Google's own API instead. Shopify's lists its tools to anybody too. `https://gmailmcp.googleapis.com/mcp/v1self` is
+the address for a client that can't show Google's own confirmation; sending asks in Lobstack.

@@ -7,9 +7,9 @@ const entry = (kind: string, o: Partial<ConnectorCatalogEntry> = {}): ConnectorC
   ({ kind, label: kind, blurb: `${kind}.`, transport: 'http', fields: [], sampleTools: [], category: 'work', auth: 'signin', examples: [], status: 'requested', useCases: ['sales'], risk: 'reads', tier: 'standard', ...o }) as ConnectorCatalogEntry;
 
 describe('what the Store lists', () => {
-  const catalog = [entry('open', { status: 'available' }), entry('by-zapier', { through: 'zapier' }), entry('shut')];
-  it('leaves out what nobody can connect, and keeps what another app reaches', () => {
-    expect(appItems(catalog, []).map((a) => [a.key, a.soon])).toEqual([['open', false], ['by-zapier', false]]);
+  const catalog = [entry('open', { status: 'available' }), entry('shut')];
+  it('leaves out what nobody can connect', () => {
+    expect(appItems(catalog, []).map((a) => [a.key, a.soon])).toEqual([['open', false]]);
   });
   it('keeps one somebody already connected, whatever happened to it since', () => {
     const mine = [{ id: 'c1', kind: 'shut' }] as Connector[];

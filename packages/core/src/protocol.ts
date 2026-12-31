@@ -3271,12 +3271,6 @@ export interface ConnectorCatalogEntry {
   /** Added to the log-in page's address: Dropbox gives a lasting log-in only when asked (`token_access_type=offline`). */
   authorize?: Readonly<Record<string, string>>;
   /**
-   * Another connector that reaches this service today (`zapier`), on an entry
-   * still `requested`. The Store offers that one for as long as the service has
-   * no log-in of its own here, and the log-in the day it does.
-   */
-  through?: string;
-  /**
    * Built into every bot now, so there is nothing to add: the Browser. Also
    * `legacy` (never offered, old rows still open and run); the app marks such
    * a row "Built in now" and says it can be removed.
