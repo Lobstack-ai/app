@@ -219,6 +219,7 @@ describe('the dark theme is calm', () => {
       'views/ApprovalInbox.tsx', // Approve on the Approvals page's cards (approved design, 2026-12-15)
       'views/runs.css', // a receipt's "Approved by you" under the step that asked
       'views/ApprovalInbox.test.tsx', // checks gold is on Approve and nowhere else on the page's cards
+      'desktop/os.css', // the Track Record: gold is a request you said yes to
       'desktop/inside.css', // Approve inside a LobstackOS window, as the design draws it
       'components/ApprovalTrail.tsx', // Approve on a request in the conversation (the conversation design, 2026-12-15)
       'components/ApprovalTrail.test.tsx', // checks that Approve is the gold on that request

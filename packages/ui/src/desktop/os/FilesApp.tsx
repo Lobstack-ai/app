@@ -22,6 +22,7 @@ import { itemsWord, kindOfFile, nameOf, sizeWord, tilde, typed, type Sort } from
 import { AGENTS, agentAt, chainOf, driveOf, homeOf, isPath, labelOf, MADE, noteOf, pathOf, RECENTS, SEEN, stays, TOP, TRASH, upFrom, type Place, type World } from './files/places.js';
 import { useGrants, useRows, type Row } from './files/rows.js';
 import { saveKept } from './files/out.js';
+import { away, downloadAndSay, OUT, TransferSheet, type Out } from './files/Transfer.js';
 import { addFiles, compress, copyFile, copyPath, extract, moveFile, openOutside, problem } from './files/work.js';
 import './files.css';
 
@@ -91,6 +92,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
   const [naming, setNaming] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ ids: string[] | null; words: string } | null>(null);
   const [over, setOver] = useState<Place | null>(null);
+  const [taking, setTaking] = useState(false);
   const place = trail.at >= 0 ? trail.list[trail.at]! : null;
   const { shown, again } = useRows(w, place, { sort, q, hidden: system, kind: filter.kind, trash: trashed, front });
 
@@ -161,6 +163,16 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+
+  /* What can be taken out of here: files, folders of the person's own, and what agents made. */
+  const outOf = (r: Row): Out | null =>
+    r.entry ? { id: r.id, name: r.name, size: r.entry.kind === 'file' ? r.entry.size : null, folder: r.entry.kind === 'folder', file: r.entry } : r.kept ? { id: r.id, name: r.kept.artifact.name, size: null, folder: false, file: r.kept.artifact } : null;
+  const outs = trash || shown?.problem ? [] : rows.flatMap((r) => outOf(r) ?? []);
+  const takeOut = (r: Row): void => {
+    const one = outOf(r);
+    if (one && away()) void downloadAndSay(actions, [one]);
+    else void saveCopy(r);
+  };
 
   /* ---- doing things ---- */
   const list = (): Openable[] => rows.flatMap((r): Openable[] => (r.entry ? [r.entry] : r.kept ? [r.kept.artifact] : r.table ? [{ tableId: r.table.id, name: r.table.name }] : []));
@@ -296,6 +308,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
                 null,
                 { label: 'Rename', note: 'F2', disabled: !ok, run: () => (setGrid(false), setNaming(r.id)) },
                 ...(file ? [{ label: 'Print…', note: 'Ctrl P', run: () => print(r) }, { label: 'Save a Copy…', run: () => void saveCopy(r) }] : []),
+                ...(away() ? [{ label: en.kind === 'folder' ? 'Download as a .zip' : 'Download', run: () => takeOut(r) }] : []),
                 { label: 'Share with an Agent', disabled: locked && place !== TOP, run: share },
                 { label: 'Copy Path', run: () => void copyPath(actions, en.path) },
                 null,
@@ -303,7 +316,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
                 { label: 'Move to Trash', note: 'Delete', disabled: !ok, run: () => void bin(r) },
               ]
             : r.kept
-              ? [null, { label: 'Save a Copy…', run: () => void saveCopy(r) }, { label: 'Go to the Conversation', run: () => void actions.openThread(r.kept!.threadId) }]
+              ? [null, ...(away() ? [{ label: 'Download', run: () => takeOut(r) }] : []), { label: 'Save a Copy…', run: () => void saveCopy(r) }, { label: 'Go to the Conversation', run: () => void actions.openThread(r.kept!.threadId) }]
               : []),
         ];
     rightMenu(whereAsked(e), out);
@@ -315,7 +328,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
     rightMenu(whereAsked(e), [
       { label: 'New Folder', note: 'Ctrl Shift N', disabled: !can, run: () => void newFolder() },
       { label: 'Scan a Document…', run: () => openTool('scan', { folder: can ? place : desktop }) || actions.store.toast('warn', 'No scanner was found') },
-      { label: 'Add Your Own Files…', disabled: !can && !desktop, run: () => addHere(can ? place : desktop) },
+      { label: away() ? 'Upload Files…' : 'Add Your Own Files…', disabled: !can && !desktop, run: () => addHere(can ? place : desktop) },
       { label: 'Look at This Folder in a Backup…', run: () => goSettings(actions, 'backup') },
       { label: 'Sort by Name', on: sort === 'name', run: () => setSort('name') },
       { label: 'Sort by Date Changed', on: sort === 'date', run: () => setSort('date') },
@@ -552,6 +565,18 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
                   <span>New Folder</span>
                 </Btn>
               ) : null}
+              {can ? (
+                <Btn kind="ghost" title={away() ? 'Files from the device you’re on now. You can drop them here too' : 'Your own files, from anywhere. You can drop them here too'} onClick={() => addHere(place)}>
+                  <G i="upload" s={14} />
+                  <span>{away() ? 'Upload' : 'Bring In'}</span>
+                </Btn>
+              ) : null}
+              {outs.length > 0 ? (
+                <Btn kind="ghost" onClick={() => setTaking(true)}>
+                  <G i="dl" s={14} />
+                  <span>{OUT()}</span>
+                </Btn>
+              ) : null}
               {can && row?.entry?.kind === 'file' ? (
                 <Btn kind="ghost" onClick={share}>
                   <G i="share" s={14} />
@@ -684,7 +709,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
             ) : null}
             {shown?.partial ? <p className={p('muted sm pad20')}>There is more here than fits. Search for it by name</p> : null}
           </Body>
-          {row && w && about && shown ? <Details row={row} place={place!} world={w} grants={grants} locked={locked} over={narrow} does={{ open: () => openRow(row), moveTo: () => void moveTo(row), trash: () => void bin(row), putBack: () => void back(row), saveCopy: () => void saveCopy(row) }} /> : null}
+          {row && w && about && shown ? <Details row={row} place={place!} world={w} grants={grants} locked={locked} over={narrow} does={{ open: () => openRow(row), moveTo: () => void moveTo(row), trash: () => void bin(row), putBack: () => void back(row), saveCopy: () => takeOut(row) }} /> : null}
         </div>
         <div className={p('fstatus')}>
           <span>{shown ? `${itemsWord(rows.length)}${row ? ` · 1 selected${row.go || !row.size ? '' : ` · ${row.size}`}` : ''}` : ''}</span>
@@ -695,6 +720,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
         <G i="doc" s={18} />
         <span />
       </div>
+      {taking ? <TransferSheet from={state.inCloud ? 'your Cloud Computer' : 'this computer'} list={outs} start={picked} onClose={() => setTaking(false)} /> : null}
       <input ref={chooser} type="file" multiple hidden onChange={(e) => void addFiles(actions, [...(e.target.files ?? [])], into.current, w ? labelOf(w, into.current) : undefined)} />
       </div>
     </>
