@@ -76,10 +76,12 @@ export async function check(c, command) {
           if (asks !== undefined && !m.show.ask.includes(asks)) bad(`It showed "${m.show.ask.slice(0, 80)}", and the program asked "${asks}"`)
           if (whole !== undefined && m.show.all !== whole) bad(whole ? "It said a yes may do more than it showed, and it doesn't" : "It didn't say that a yes may do more than it showed")
           if (now) return { cut: true }
-          const answer = person.shift() ?? "nobody"
+          // Where the parts that matter came from, in Astac's words.
+          for (const part of c.from?.[shows - 1] ?? []) if (!(m.show.from ?? []).some((f) => f?.what === part.what && f?.words === part.words)) bad(`It didn't show that "${part.what}" came from ${part.words}`)
+          const said = person.shift() ?? "nobody", answer = said.no !== undefined ? "no" : said
           // A new question takes the place of what was left of the last yes.
           yes = answer === "yes" ? m.show.acts.map(key) : []
-          return { person: answer }
+          return { person: answer, ...(said.no !== undefined ? { why: said.no } : {}) }
         }
         does.push({ do: m.do.do, args: m.do.args, ...(m.do.with ? { with: m.do.with } : {}) })
         if (PERMANENT.has(m.do.do) || c.permanent?.includes(m.do.do)) {

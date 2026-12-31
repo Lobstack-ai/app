@@ -109,6 +109,7 @@ const HEADER_KEYS = new Set([
   'publishes',
   // Said once, under the heading, as a sentence.
   'cameAfter',
+  'cameFrom',
   'hard',
 ]);
 

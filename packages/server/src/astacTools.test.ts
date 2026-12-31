@@ -223,6 +223,38 @@ test "t" { expect Morning.run() == "Left alone" }`;
     expect(readFileSync(list(), 'utf8')).toBe('new');
   });
 
+  it('the card says what the file was picked by, and what a person types with a no gets to the program', async () => {
+    const source = `agent Morning {
+  uses files
+  fn main() -> Text {
+    let which = files.read("which.txt").trim()
+    ask "Replace the usual list?" {
+      files.write!(which, "new")
+      "Replaced"
+    } else why { "They said: {why}" }
+  }
+}
+test "t" {
+  trial.file("which.txt", "a.txt")
+  trial.no_because("no")
+  expect Morning.run() == "They said: no"
+}`;
+    await install({ program: source, why: 'x' });
+    writeFileSync(join(astac.filesDir(dir, 'Morning'), 'which.txt'), 'list.txt\n');
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(morning().id, 'Morning').id, botId: morning().id, title: 't' });
+    void kit.orchestrator.startRun({ threadId: thread.id, botId: morning().id, prompt: 'go' });
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    const [a] = kit.store.approvals.listPending();
+    expect(a!.intention).toBe('Replace the usual list?');
+    expect(JSON.parse(a!.detailJson!)).toMatchObject({
+      cameAfter: 'Taken from the file which.txt: which file',
+      cameFrom: [{ what: 'Which file', words: 'the file which.txt', decides: true }],
+    });
+    await kit.orchestrator.decideApproval(a!.id, 'deny', 'Not that list');
+    expect(await done()).toBe('They said: Not that list');
+    expect(existsSync(list())).toBe(false);
+  });
+
   it('waits across a restart: the same run, the same terms, one card, and it happens once', async () => {
     await install({ program: SWEEP, why: 'x' });
     const bot = morning();
@@ -706,9 +738,9 @@ test "t" { expect 1 == 1 }`;
     await install({ program: trips, why: 'x' });
     await once(['Ana.tmp'], () => true);
     const receipts = readFileSync(join(dir, '.astac', 'agents', 'Morning', 'receipts.txt'), 'utf8').trim().split('\n');
-    const stops = receipts.filter((l) => l.endsWith('\tStopped'));
+    const stops = receipts.filter((l) => l.split('\t')[5] === 'Stopped');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatch(/\tMorning\trun\tline 5\tStopped$/);
+    expect(stops[0]).toMatch(/\tMorning\trun\tline 5\tStopped\t[0-9a-f]{64}$/);
     expect(kit.orchestrator.pastRuns(morning().id).runs.map((r) => r.end)).toEqual(['stopped']);
     expect(await card({ program: LIST(), why: 'x' })).toContain('Would finish, where it stopped before');
   }, 60_000);

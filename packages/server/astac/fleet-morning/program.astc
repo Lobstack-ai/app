@@ -68,13 +68,11 @@ agent FleetMorning {
     notify.tell(if needs.is_empty() { "All {fine.len()} robots look fine this morning" } else { "{needs.len()} of {fleet.len()} robots to look at. {needs[0].drop(2)}" })
 
     // The report is out before the first question, so nobody waits for it.
-    for id in tickets.names() {
+    ask each id in tickets.names() "Send {{desk}} a service ticket for {id}? {tickets.get(id).join(". ")}" {
       let new = tickets.get(id)
-      ask "Send {{desk}} a service ticket for {id}? {new.join(". ")}" {
-        mail.send!("{{desk}}", "Service for {id}", "Robot: {id}\nSeen: {clock.today()} {clock.time()}\n\n- {new.join("\n- ")}\n\nPlease lock it out before anybody works on it.\n\n{{signed}}")
-        let before = memory.read("ticket {id}") else ""
-        memory.save("ticket {id}", if before.is_empty() { new.join("\n") } else { "{before}\n{new.join("\n")}" })
-      }
+      mail.send!("{{desk}}", "Service for {id}", "Robot: {id}\nSeen: {clock.today()} {clock.time()}\n\n- {new.join("\n- ")}\n\nPlease lock it out before anybody works on it.\n\n{{signed}}")
+      let before = memory.read("ticket {id}") else ""
+      memory.save("ticket {id}", if before.is_empty() { new.join("\n") } else { "{before}\n{new.join("\n")}" })
     }
     needs.len()
   }

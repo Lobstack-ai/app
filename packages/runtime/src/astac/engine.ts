@@ -37,6 +37,7 @@
 import { randomBytes } from 'node:crypto';
 import type {
   AgentRuntime,
+  CameFrom,
   AuthStatus,
   ModelDescriptor,
   PermissionAsk,
@@ -120,6 +121,8 @@ class AstacSession implements RuntimeSession {
   private gate: ToolGate | null = null;
   /** What to put at the head of the next card: the program's own question. */
   private question: string | null = null;
+  /** What in the next card the program took from something it read. */
+  private cameFrom: CameFrom[] = [];
   /** The questions nobody was asked, by the rule that was against them. */
   private readonly stoppedBy = new Map<string, string[]>();
   /** What this workspace's rules say about something. */
@@ -273,7 +276,12 @@ class AstacSession implements RuntimeSession {
           break;
         }
         await this.spec.hold?.();
-        if (at.state === 'do') at = await did(await hands.do(at.want, at.permanent));
+        if (at.state === 'do') {
+          this.cameFrom = at.from;
+          const e = await hands.do(at.want, at.permanent);
+          this.cameFrom = [];
+          at = await did(e);
+        }
         else at = await this.answerAsk(at, program, tell, did, hands, askInstall);
       }
     } finally {
@@ -341,10 +349,11 @@ class AstacSession implements RuntimeSession {
     again = 0,
   ): Promise<Told> {
     const here = program.journal.length;
-    const no = (rule?: string): Promise<Told> => {
+    /* `why`: what the person typed with it. The program gets it, as words and nothing more. */
+    const no = (rule?: string, why?: string): Promise<Told> => {
       program.back(here);
       if (rule) this.stoppedBy.set(rule, [...(this.stoppedBy.get(rule) ?? []), at.ask.replace(/\s+/g, ' ').trim()]);
-      return tell({ ask: at.ask, yes: false, ...(rule ? { rule } : at.acts.length ? { about: at.acts.map((a) => a.words) } : {}) });
+      return tell({ ask: at.ask, yes: false, ...(rule ? { rule } : { ...(at.acts.length ? { about: at.acts.map((a) => a.words) } : {}), ...(why ? { why } : {}) }) });
     };
     /* A rule against any of it is a no to the question. Nobody is asked about what can't happen. */
     for (const a of at.acts) {
@@ -361,8 +370,10 @@ class AstacSession implements RuntimeSession {
       if (r.say === 'refuse') return no(r.rule);
       const more = at.all && at.acts.length > 1 ? ` (1 of ${at.acts.length})` : '';
       this.question = `${at.ask}${more}`;
+      this.cameFrom = then.from;
       const did = await hands.do(then.want, true);
       this.question = null;
+      this.cameFrom = [];
       this.check();
       /* The file isn't what it was when the card went up. Nothing was done, so look again, and ask about what it would do now. */
       if (hands.changed && again < MOST_AGAIN && program.journal.slice(here).some((e) => 'do' in e)) {
@@ -371,7 +382,7 @@ class AstacSession implements RuntimeSession {
       }
       /* The clock moved while the card was up, or a rule was set. */
       if ('rule' in did && did.rule) return no(did.rule);
-      return 'denied' in did ? no() : done(did);
+      return 'denied' in did ? no(undefined, did.why) : done(did);
     }
 
     const before = at.files;
@@ -389,6 +400,7 @@ class AstacSession implements RuntimeSession {
       ...(!at.all ? ['It may do more than this. Each one asks you again.'] : []),
       ...(at.stops ? [`Even with a yes it would stop: ${at.stops}`] : []),
     ].join('\n');
+    this.cameFrom = at.acts.flatMap((a) => a.from);
     const d = await this.ask({
       requestId: `apr_${randomBytes(8).toString('hex')}`,
       kind: 'setup',
@@ -400,8 +412,9 @@ class AstacSession implements RuntimeSession {
       server: null,
       args: null,
     });
+    this.cameFrom = [];
     this.check();
-    if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no();
+    if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no(undefined, d?.decision === 'deny' && d.by === 'person' ? d.feedback : undefined);
     // Still standing after the yes, unless it was taken past the next question to look for an install.
     return program.journal.length > here ? then : tell({ ask: at.ask, yes: true });
   }
@@ -489,7 +502,7 @@ class AstacSession implements RuntimeSession {
 
   /** An ask, put to the daemon like any engine's, with the program's question at its head. */
   private ask(ask: PermissionAsk): Promise<PermissionDecision | null> {
-    const card = this.question ? { ...ask, intention: this.question } : ask;
+    const card = { ...ask, ...(this.question ? { intention: this.question } : {}), ...(this.cameFrom.length ? { cameFrom: this.cameFrom } : {}) };
     return new Promise((resolve) => {
       if (this.closed || this.stopped) return resolve(null);
       this.pending.set(ask.requestId, (d) => {

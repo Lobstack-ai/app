@@ -17,6 +17,7 @@ import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { AgentPowers, Act } from './language.js';
 import { problemText, readRules, type JudgedAct, type RuleSaid, type RuleWords } from './language.js';
+import { withoutMark } from './folder.js';
 import { countPast, pastRuns } from './pastRuns.js';
 
 /** Longer than this isn't rules somebody wrote. */
@@ -185,7 +186,7 @@ export function stoppedIn(dir: string, month: string): Record<string, number> {
       continue;
     }
     for (const line of text.split('\n')) {
-      const f = line.split('\t');
+      const f = withoutMark(line).split('\t');
       if (!f[0]?.startsWith(month) || f.at(-1) !== 'Blocked') continue;
       const rule = /\(rule: (.*)\)$/.exec(f.at(-2) ?? '')?.[1];
       if (rule) out[rule] = (out[rule] ?? 0) + 1;

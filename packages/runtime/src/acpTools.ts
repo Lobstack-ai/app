@@ -269,7 +269,7 @@ export class ToolGate {
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {
         emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: 'denied', notRun: true });
         const feedback = decision?.decision === 'deny' ? decision.feedback : undefined;
-        return { ...text(deniedText(decision), true), denied: feedback ?? '' };
+        return { ...text(deniedText(decision), true), denied: feedback ?? '', ...(feedback && decision?.decision === 'deny' && decision.by === 'person' ? { said: feedback } : {}) };
       }
       const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
       parsed = withEdits(parsed, edits);
@@ -329,6 +329,8 @@ export interface GateRun {
   raw: unknown;
   /** Set when a person or a rule said no; their reason, or empty. */
   denied?: string;
+  /** What a person typed with their no. Never a rule's reason. */
+  said?: string;
   /** Set in a dry run: nothing was really done. */
   simulated?: boolean;
 }

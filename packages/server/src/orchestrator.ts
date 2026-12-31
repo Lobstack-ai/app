@@ -111,6 +111,7 @@ import {
   countsAsFirstAnswer,
   type PastRunsView,
   astacProgram,
+  cameFromLine,
   isAstacInstall,
   isToolOff,
   astacRunsDays,
@@ -4095,6 +4096,9 @@ export class Orchestrator {
       }
     }
 
+    /* A program's own values say exactly what came from where, which is more than that the run had read something. */
+    const line = cameFromLine(ask.cameFrom ?? []);
+    const came = line === null ? null : redact(line);
     const approval = this.store.approvals.create({
       runId: active.runId,
       threadId,
@@ -4144,8 +4148,9 @@ export class Orchestrator {
         /* Where the request came from, in one plain line for the card (core taint.ts). */
         /* A rule the person set comes first: it is why this is a card at all. */
         ...(outcome.action === 'ask' && outcome.workspaceRule
-          ? { workspaceRule: outcome.workspaceRule, cameAfter: `Asked because of your rule “${outcome.workspaceRule}”` }
-          : outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+          ? { workspaceRule: outcome.workspaceRule, cameAfter: [`Asked because of your rule “${outcome.workspaceRule}”`, came].filter(Boolean).join('. ') }
+          : came ? { cameAfter: came } : outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        ...(ask.cameFrom?.length ? { cameFrom: redactStrings(ask.cameFrom) } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
