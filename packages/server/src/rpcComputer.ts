@@ -6,6 +6,7 @@
  * power, nor lock or open its screen. None of it is a tool an agent has.
  */
 import {
+  COMPUTER_NAME_MAX,
   ErrorCodes,
   POWER_ACTIONS,
   ProtocolError,
@@ -21,6 +22,7 @@ import { statfs, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { ScreenChange } from './computer/more.js';
 import type { EnergyRules, EnergyState } from '@harness/core';
+import { computerNameOrNull } from './device.js';
 import { findPrinters } from './findPrinters.js';
 import type { ScreenLock } from './lock.js';
 import { plainName } from './rpcFiles.js';
@@ -191,8 +193,9 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
   },
   'machine.rename': async (p, deps) => {
     owner(deps);
-    const name = String(p.name ?? '').trim().replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 24);
-    if (!name) throw no(ErrorCodes.BAD_REQUEST, 'A name needs a letter or a number.');
+    /* As typed: "My cloud computer" stays that, here, on the phone and on lobstack.ai. */
+    const name = computerNameOrNull(String(p.name ?? ''), '')?.slice(0, COMPUTER_NAME_MAX).trim();
+    if (!name || !/[\p{L}\p{N}]/u.test(name)) throw no(ErrorCodes.BAD_REQUEST, 'A name needs a letter or a number, and no @.');
     deps.names?.set(name);
     return { name };
   },

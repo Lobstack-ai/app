@@ -76,6 +76,12 @@ at something hostile.
   message. It goes to your own Lobstack account and stays there when you turn
   this off. Records wait on this computer while it is offline, and are thrown
   away if you turn it off or log out.
+- **What you call your agents, teams and computer, when you are logged in to
+  Lobstack.** Every call to Lobstack's models already carries the agent's and
+  team's random id. The app asks lobstack.ai which ids it has and answers with
+  the names of those, so your Console can show them; an agent on your own plan
+  or key is never named. Nothing else about them goes: no role, instructions or
+  memory. Everyone in your organization who can open the Console sees them.
 - **Nothing else.** Nothing is sent unless you say yes: no analytics, no
   automatic crash reports, no update check unless the build has a channel.
   Beyond the engine, the sign-in, a paired phone's cards, a report you chose to

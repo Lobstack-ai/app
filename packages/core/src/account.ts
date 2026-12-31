@@ -72,6 +72,8 @@ export interface DevicesList {
 
 /** The longest device name the contract stores. */
 export const DEVICE_NAME_MAX = 80;
+/** What a person may call this computer. A cloud computer's name is no longer than this on lobstack.ai. */
+export const COMPUTER_NAME_MAX = 60;
 
 const KINDS: readonly DeviceKind[] = ['desktop', 'phone', 'cloud', 'browser'];
 const PLATFORMS: readonly DevicePlatform[] = ['macos', 'windows', 'linux', 'ios', 'android', 'web', 'cloud'];

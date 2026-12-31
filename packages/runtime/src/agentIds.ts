@@ -9,8 +9,8 @@
  * WHAT GOES, AND WHAT DOES NOT
  *
  * Two random ids made on this computer (`bot_…`, `ch_…`; core ids.ts). Never
- * a name, a role or a prompt: names stay here, and the Console calls the
- * agents it sees "Agent 1", "Agent 2". Only on a request already going to the
+ * a role or a prompt, and no name on the call: what the person calls each one
+ * goes to their own Console apart (server agentNames.ts). Only on a request already going to the
  * Gateway, with the key it was already using. The other engines (an outside
  * agent, a key of your own) run on the person's own plan, never reach the
  * Gateway, and never read these.

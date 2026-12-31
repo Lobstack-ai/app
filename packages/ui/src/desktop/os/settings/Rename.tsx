@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { COMPUTER_NAME_MAX } from '@harness/core';
 import { filesChanged } from '../../filesAt.js';
 import { useActions, useAppState } from '../../../state/app.js';
 import { p } from '../../p.js';
@@ -45,13 +46,13 @@ export function useRename(name: string | undefined, onName: (name: string) => vo
               setTyped(null);
             }}
           >
-            <input id="s-ren" value={typed} maxLength={24} aria-label="Computer name" autoComplete="off" spellCheck={false} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} />
+            <input id="s-ren" value={typed} maxLength={COMPUTER_NAME_MAX} aria-label="Computer name" autoComplete="off" spellCheck={false} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} />
             <button className={p('btn white')}>Save</button>
             <Btn kind="ghost" onClick={() => setTyped(null)}>
               Cancel
             </Btn>
           </form>
-          <small className={p('muted')}>Letters, numbers and dashes. Your phone picks up the new name by itself</small>
+          <small className={p('muted')}>Your phone and your Console pick up the new name by themselves</small>
         </>
       ),
   };

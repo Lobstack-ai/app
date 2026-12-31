@@ -109,7 +109,7 @@ export function demoSettings(method: string, p: Record<string, unknown>, emit: (
     case 'machine.about':
       return copy(about);
     case 'machine.rename':
-      about.name = String(p['name']).trim().replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 24) || refuse('A name needs a letter or a number.');
+      about.name = String(p['name']).trim().replace(/\s+/g, ' ').slice(0, 60) || refuse('A name needs a letter or a number.');
       return { name: about.name };
     case 'machine.screens':
       return copy(screens);
