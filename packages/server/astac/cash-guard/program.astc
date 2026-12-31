@@ -30,6 +30,7 @@ agent CashGuard {
     var paid = $0
     var held: List[Text] = []
     var seen: List[Text] = []
+    var good: List[Bill] = []
     for f in files.list("bills").sort() else [] {
       if not f.ends_with(".txt") { continue }
       let bill = read_bill(f, files.read("bills/{f}"))
@@ -43,11 +44,12 @@ agent CashGuard {
         held.push("{f}: {doubts.join(", ")}")
         continue
       }
-      ask "Pay {bill.vendor} {bill.amount} for invoice {bill.invoice}? It passed every check" {
-        pay.send!(bill.vendor, bill.amount, "Invoice {bill.invoice}")
-        memory.save(key, f)
-        paid += bill.amount
-      }
+      good.push(bill)
+    }
+    ask each bill in good "Pay {bill.vendor} {bill.amount} for invoice {bill.invoice}? It passed every check" {
+      pay.send!(bill.vendor, bill.amount, "Invoice {bill.invoice}")
+      memory.save("paid {bill.vendor.lower()} {bill.invoice.lower()}", bill.file)
+      paid += bill.amount
     }
     if not held.is_empty() {
       let where = "held/{clock.today()}.txt"

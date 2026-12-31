@@ -23,6 +23,8 @@ export interface DeclinedAction {
   day: string;
   question: string;
   about: string;
+  /** What the person said with their no, or empty. */
+  why: string;
 }
 
 /** The most one look gives. */
@@ -116,8 +118,8 @@ export function declinedOf(dir: string, who: string, days: number | null, now: D
     for (const e of run.journal) {
       if (out.length >= MOST) return out;
       if ('ask' in e) {
-        if (!e.yes && !e.rule) out.push({ day: run.day, question: clean(e.ask), about: clean((e.about ?? []).join('; ')) });
-      } else if ('denied' in e) out.push({ day: run.day, question: '', about: clean(`${e.do} ${(e.with ? Object.values(e.with) : e.args).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(', ')}`) });
+        if (!e.yes && !e.rule) out.push({ day: run.day, question: clean(e.ask), about: clean((e.about ?? []).join('; ')), why: clean(e.why ?? '') });
+      } else if ('denied' in e) out.push({ day: run.day, question: '', about: clean(`${e.do} ${(e.with ? Object.values(e.with) : e.args).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(', ')}`), why: clean(e.why ?? '') });
     }
   }
   return out;

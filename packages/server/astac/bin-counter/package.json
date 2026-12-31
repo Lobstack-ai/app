@@ -1,6 +1,6 @@
 {
   "id": "bin-counter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Bin Counter",
   "sub": "Code",
   "line": "Compares what the camera counts with your stock list",

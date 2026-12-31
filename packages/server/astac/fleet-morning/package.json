@@ -1,6 +1,6 @@
 {
   "id": "fleet-morning",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Fleet Morning",
   "sub": "Code",
   "line": "A short report each morning of which robots need a person",

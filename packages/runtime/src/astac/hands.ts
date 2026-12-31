@@ -118,7 +118,15 @@ function asSent(act: Act, was: Record<string, unknown>, now: unknown): Act {
 
 /** A tool said no, or it failed: an answer the program can carry on from. */
 class Miss extends Error {}
-class Denied extends Error {}
+class Denied extends Error {
+  constructor(
+    message: string,
+    /** What the person typed with it. */
+    readonly said?: string,
+  ) {
+    super(message);
+  }
+}
 
 export class Hands {
   private seq = 0;
@@ -155,7 +163,7 @@ export class Hands {
       }
       return { ...act, ok: true, value: (await this.act(act)) ?? null };
     } catch (err) {
-      if (err instanceof Denied) return { ...act, denied: true };
+      if (err instanceof Denied) return { ...act, denied: true, ...(err.said ? { why: err.said } : {}) };
       return { ...act, ok: false, error: err instanceof Error ? err.message : String(err), ...(this.rule ? { rule: this.rule } : {}) };
     }
   }
@@ -321,7 +329,7 @@ export class Hands {
   }
 
   private read(r: GateRun): unknown {
-    if (r.denied !== undefined) throw new Denied(r.denied);
+    if (r.denied !== undefined) throw new Denied(r.denied, r.said);
     if (!r.ok) throw new Miss(text(r.raw) || r.text);
     if (r.simulated) this.d.onDryRun();
     return r.simulated ? null : r.raw;

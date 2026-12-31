@@ -318,6 +318,13 @@ export interface ConnectorResult {
  * command text for a shell call, a JSON argument dump for an MCP tool. For a
  * local tool it comes from the tool's own `detailFor` when it has one.
  */
+/** Where one part of a request came from. `decides`: it is who, how much or where to, not only what is said. */
+export interface CameFrom {
+  what: string;
+  words: string;
+  decides: boolean;
+}
+
 export interface PermissionAsk {
   /** Opaque runtime request id. Pass back verbatim to resolve. */
   requestId: string;
@@ -386,6 +393,13 @@ export interface PermissionAsk {
    * Absent: one of our tools or connectors, judged as before.
    */
   origin?: 'outside_agent';
+  /**
+   * Which parts of it a program took from something it read, and what that
+   * was: "Who gets it", "an email from ana@oak.example". Followed by the
+   * language itself (Astac), value by value, so it is about this call and not
+   * about the run. Absent: nothing did, or the engine can't tell.
+   */
+  cameFrom?: CameFrom[];
   /** This engine can run the call with words the person changed (`PermissionDecision.edits`). */
   takesEdits?: boolean;
 }

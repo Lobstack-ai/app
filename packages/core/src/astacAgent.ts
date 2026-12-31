@@ -6,6 +6,8 @@
  * outside agent is, by the agent's runtime: `astac:<Name>`, the program's name.
  */
 
+import type { CameFrom } from './runtime.js';
+
 export const ASTAC_PREFIX = 'astac:';
 
 /** A program's name, as the language writes one: a capital, then letters, digits or `_`. */
@@ -210,4 +212,21 @@ export function readAstacCard(detail: string): AstacCard {
     past: tried ? { count: tried[0]!, unseen, changes: tried.slice(unseen ? 2 : 1) } : null,
     program: at < 0 ? '' : detail.slice(at + PROGRAM.length),
   };
+}
+
+/**
+ * Where the parts of a request came from, as the one line a card has for it:
+ * "Taken from an email from ana@oak.example: who gets it, how much". What is
+ * only said comes up when nothing that decides anything was taken. Null when
+ * the program wrote all of it.
+ */
+export function cameFromLine(parts: readonly CameFrom[]): string | null {
+  const said = parts.some((p) => p.decides) ? parts.filter((p) => p.decides) : parts;
+  const by = new Map<string, string[]>();
+  for (const p of said) {
+    const what = p.what.charAt(0).toLowerCase() + p.what.slice(1);
+    const list = by.get(p.words) ?? [];
+    if (!list.includes(what)) by.set(p.words, [...list, what]);
+  }
+  return by.size ? [...by].map(([words, what]) => `Taken from ${words}: ${what.join(', ')}`).join('. ') : null;
 }

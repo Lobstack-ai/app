@@ -79,6 +79,16 @@ An agent that improves others can try a version with `workshop.rehearse`. It hea
 
 When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
 
+When who gets something, how much or where it goes was taken from something the program read, the card says from what: "Taken from an email from ana@oak.example: who gets it, how much". The language follows every value for this, so it is about that request and not about the run.
+
+An address with something private in it, such as words from a file or an email, asks before it's opened, because opening it tells the website. It doesn't ask when the program's `sites` line says what goes there, which you saw when you installed it.
+
+What you type with a no goes back to the program as words. A program can ask 20 times in a run unless it says otherwise, and after three noes to the same thing for the same person it isn't asked again in that run.
+
+## Receipts
+
+Each receipt ends in a fingerprint of itself and the one before it, so one that is changed or taken out shows. The `astac` command checks them: `astac receipts Ledger --folder <the workspace's astac folder>`. Somebody who can change the file could make all the fingerprints again, so keep the last one somewhere else and give it with `--since`.
+
 ## Rules for every agent
 
 A person can set rules for the whole workspace, in Settings, What Agents Can Do. They are written in Astac and kept in `rules.astc`. A rule can stop something or have the person asked first. It can't allow anything.
