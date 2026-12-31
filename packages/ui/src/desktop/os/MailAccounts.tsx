@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MAIL_PRESETS, MICROSOFT_MAIL, isMicrosoftMail, mailKindOf, type MailAccount, type MailAccountInput, type MailKind, type MailServer } from '@harness/core';
+import { MAIL_PRESETS, MICROSOFT_MAIL, isMicrosoftMail, mailKindOf, mailKindOfHost, type MailAccount, type MailAccountInput, type MailKind, type MailServer } from '@harness/core';
 import { useActions } from '../../state/app.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { G, p } from '../p.js';
@@ -9,9 +9,9 @@ import { Btn, Link, Pick } from '../parts.js';
 
 type Security = MailServer['security'];
 const SECURITY: ReadonlyArray<readonly [Security, string]> = [
-  ['tls', 'TLS'],
+  ['tls', 'SSL/TLS'],
   ['starttls', 'STARTTLS'],
-  ['none', 'None'],
+  ['none', 'None, on this computer only'],
 ];
 const KINDS: ReadonlyArray<readonly [MailKind, string]> = [...Object.entries(MAIL_PRESETS).map(([k, x]) => [k as MailKind, x.name] as const), ['other', 'Other']];
 
@@ -27,7 +27,7 @@ export function MailAccountSheet({ had, kind: asked, onDone, onClose }: { /** On
   const [smtp, setSmtp] = useState<{ host: string | null; port: string; security: Security }>({ host: null, port: '465', security: 'tls' });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const kind = had?.kind ?? chosen ?? mailKindOf(address);
+  const kind = had?.kind ?? chosen ?? (mailKindOf(address) !== 'other' ? mailKindOf(address) : username.trim() ? 'other' : mailKindOfHost(imap.host ?? ''));
   const preset = kind === 'other' ? null : MAIL_PRESETS[kind];
   const microsoft = isMicrosoftMail(address) || isMicrosoftMail(imap.host ?? '');
   const hostOf = (s: typeof imap, first: string): string => s.host ?? (domain ? `${first}.${domain}` : '');

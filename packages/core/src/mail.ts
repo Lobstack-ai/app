@@ -8,7 +8,7 @@
  * saves.
  */
 
-export type MailKind = 'gmail' | 'icloud' | 'yahoo' | 'fastmail' | 'other';
+export type MailKind = 'gmail' | 'icloud' | 'yahoo' | 'fastmail' | 'privateemail' | 'other';
 
 export interface MailServer {
   host: string;
@@ -66,6 +66,15 @@ export const MAIL_PRESETS: Record<Exclude<MailKind, 'other'>, MailPreset> = {
     password: 'Fastmail needs an app password here, not your usual one',
     help: 'https://app.fastmail.com/settings/security/apps',
   },
+  /* Its addresses are on people's own domains, so nobody's address says so. Servers and passwords: namecheap.com/support, articles 1179 and 10816, read 2026-12-31. */
+  privateemail: {
+    name: 'Namecheap Private Email',
+    domains: ['privateemail.com'],
+    imap: tls('mail.privateemail.com', 993),
+    smtp: tls('mail.privateemail.com', 465),
+    password: 'Private Email keeps two passwords: one for its website, and an App Password for every other app. Make one in its Settings, under Connect Third-Party Apps, and check that IMAP and SMTP are on there',
+    help: 'https://www.namecheap.com/support/knowledgebase/article.aspx/10816/2178/how-to-use-app-passwords-for-private-email/',
+  },
 };
 
 /** Microsoft's own mail turned passwords off for other apps. Saying so beats a refusal nobody can read. */
@@ -84,6 +93,13 @@ export function isMicrosoftMail(addressOrHost: string): boolean {
 export function mailKindOf(address: string): MailKind {
   const domain = address.slice(address.lastIndexOf('@') + 1).trim().toLowerCase();
   for (const [kind, preset] of Object.entries(MAIL_PRESETS)) if (preset.domains.includes(domain)) return kind as MailKind;
+  return 'other';
+}
+
+/** The provider a mail server belongs to, when it is one of these. */
+export function mailKindOfHost(host: string): MailKind {
+  const at = host.trim().toLowerCase();
+  for (const [kind, preset] of Object.entries(MAIL_PRESETS)) if (at === preset.imap.host || at === preset.smtp.host || preset.domains.some((d) => at.endsWith(`.${d}`))) return kind as MailKind;
   return 'other';
 }
 
