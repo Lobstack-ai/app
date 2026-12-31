@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import { ROBOTICS, type Listing } from './listings.js';
-import { Sec, type Act, Card, Chips } from './parts.js';
+import { Sec, type Act, Cards, Chips } from './parts.js';
 
 /** What each package is for, as somebody building a robot thinks of it. */
 const JOBS: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -22,13 +22,7 @@ export function Robotics({ all, act, onOpen, onModels }: { all: readonly Listing
   const names = JOBS.find(([j]) => j === job)?.[1];
   const packs = of('lob').filter((l) => l.pack && (!names || names.includes(l.name)));
   const senses = all.filter((l) => l.model?.sees && (l.model.hears || l.model.small)).sort((a, b) => Number(!!b.model!.hears) - Number(!!a.model!.hears));
-  const grid = (list: readonly Listing[], photo = list.every((l) => l.photo)): JSX.Element => (
-    <div className={p('st-grid')}>
-      {list.map((l) => (
-        <Card key={l.id} l={l} act={act(l)} onOpen={() => onOpen(l.id)} photo={photo} />
-      ))}
-    </div>
-  );
+  const grid = (list: readonly Listing[]): JSX.Element => <Cards list={list} act={act} onOpen={onOpen} />;
   return (
     <>
       <div className="os-banner os-robots" style={{ backgroundImage: 'url("/store/robotics.webp")' }}>
