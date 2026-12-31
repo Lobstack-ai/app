@@ -1329,6 +1329,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     cloudWake?.stop();
     backups.stop();
     account.stop();
+    agentNames.stop();
     mail.stop();
     calendar.stop();
     meetingNotes.stop();
