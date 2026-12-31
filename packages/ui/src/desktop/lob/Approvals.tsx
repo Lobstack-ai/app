@@ -8,8 +8,9 @@ import { scrollMotion } from '../../lib/presence.js';
 import { AllDone } from '../os/HomePage.js';
 import { p } from '../p.js';
 import { Body, Head, Link } from '../parts.js';
-import { answer, ApprovalCard, DoneLine, sayWhy } from './Approval.js';
-import { JobCard, SetupCard } from './Cards.js';
+import { asCards, doingOf } from '../../lib/programAsk.js';
+import { answer, AskCards, DoneLine, sayWhy } from './Approval.js';
+import { JobCard } from './Cards.js';
 import { botById } from '../../state/store.js';
 
 /**
@@ -21,7 +22,9 @@ export function Approvals({ front, focus }: { front: boolean; focus?: string | u
   const actions = useActions();
   const plans = useDelegatedWaiting();
   const waiting = useMemo(() => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [state.pendingApprovals]);
-  const ids = waiting.map((a) => a.id);
+  /* A list is one stop for the keys. */
+  const cards = useMemo(() => asCards(waiting).map((c) => c[0]!), [waiting]);
+  const ids = cards.map((a) => a.id);
   const was = useRef<string[]>(ids);
   const [at, setAt] = useState<string | null>(focus ?? null);
   const keyed = useRef(false);
@@ -47,7 +50,7 @@ export function Approvals({ front, focus }: { front: boolean; focus?: string | u
     if (!front) return undefined;
     const onKey = (e: KeyboardEvent): void => {
       const act = approvalKeyAction(e, approvalKeyTarget(e.target as Element | null));
-      if (!act || waiting.length === 0 || document.querySelector('#pin, .p-st-sheet, #plan')) return;
+      if (!act || cards.length === 0 || document.querySelector('#pin, .p-st-sheet, #plan')) return;
       e.preventDefault();
       const i = at === null ? -1 : ids.indexOf(at);
       if (act === 'next' || act === 'prev') {
@@ -57,18 +60,21 @@ export function Approvals({ front, focus }: { front: boolean; focus?: string | u
         show(next);
         return;
       }
-      const a = waiting[Math.max(0, i)]!;
+      const a = cards[Math.max(0, i)]!;
       if (act === 'open') return void actions.openThread(a.threadId);
       if (i < 0) return setAt(a.id);
+      const button = (which: string): HTMLElement | null | undefined => document.getElementById(`approval-${a.id}`)?.querySelector<HTMLElement>(which);
+      /* A program's card asks why, so the no is said there. */
+      if (act === 'deny' && doingOf(a)) return button('[data-act="no"]')?.click();
       if (act === 'deny') return void answer(actions, { approvalId: a.id, decision: 'deny' }).then((w) => (w ? actions.store.toast('error', w) : sayWhy(actions, a, botById(state, a.botId)?.name ?? 'The agent')));
       if (state.access?.shared && approveRefusal(a.startedBy ?? null, state.access.you)) return;
       /* Money, and an app to connect, take more than a key: the card's own button does it. */
-      if (paymentOnCard(a) || a.kind === 'payment' || setupAskOf(a)) return document.getElementById(`approval-${a.id}`)?.querySelector<HTMLElement>('[data-act="approve"], .p-btn')?.focus();
+      if (paymentOnCard(a) || a.kind === 'payment' || setupAskOf(a) || doingOf(a)?.list) return button('[data-act="approve"], .p-btn')?.focus();
       void answer(actions, { approvalId: a.id, decision: 'approve_once' }).then((w) => w && actions.store.toast('error', w));
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [front, waiting, at, actions, state.access]);
+  }, [front, cards, at, actions, state.access]);
 
   const none = state.approvalsLoaded && waiting.length === 0 && plans.length === 0;
   const said = state.recentDecisions.slice(0, 5);
@@ -85,7 +91,7 @@ export function Approvals({ front, focus }: { front: boolean; focus?: string | u
             {plans.map((id) => (
               <JobCard key={id} jobId={id} alone />
             ))}
-            {waiting.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} away selected={at === a.id} />))}
+            <AskCards list={waiting} away at={at} />
           </div>
         )}
         {!none && said.length > 0 ? (

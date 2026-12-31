@@ -79,7 +79,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
-import type { AstacAbout, AstacRuleDraft, AstacRulesView, DeclinedChoice, PastRunsView } from './astacAgent.js';
+import type { AstacAbout, AstacKeep, AstacRuleDraft, AstacRulesView, DeclinedChoice, PastRunsView, RepeatMade, RepeatOffer } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -236,11 +236,14 @@ import type {
  * 29: what an Astac agent is made of and may read of what you said no to
  * (`astac.about`, `astac.declined`).
  *
+ * 30: a check an update leaves out, kept as a rule (`astacRules.keepable`), and
+ * a job an agent keeps doing, made a program (`repeats.*`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1583,9 +1586,17 @@ export interface MethodParams {
   'astacRules.write': { say: string; instead?: string };
   /** Read one somebody wrote as code. */
   'astacRules.look': { code: string; instead?: string };
+  /** The checks an update waiting for a yes leaves out, as rules that would keep them. */
+  'astacRules.keepable': { approvalId: Id };
   'astacRules.set': { code: string; instead?: string };
   /** `null` takes all of them away, which works even when they can't be read. */
   'astacRules.remove': { name: string | null };
+  /** A job this run did that its agent keeps doing the same way. Null when there is none, or it was asked about before. */
+  'repeats.offer': { runId: Id };
+  /** Write a program for it and try it on those runs. Uses the agent's own model; installs nothing. */
+  'repeats.try': { runId: Id };
+  'repeats.no': { runId: Id };
+  'repeats.install': { runId: Id; program: string; card: string };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -2720,10 +2731,15 @@ export interface MethodResults {
   'astacRules.get': AstacRulesView;
   'astacRules.write': AstacRuleDraft;
   'astacRules.look': AstacRuleDraft;
+  'astacRules.keepable': { keep: AstacKeep[] };
   'astacRules.set': AstacRulesView;
   'astacRules.remove': AstacRulesView;
   'store.services': { services: PaidService[] };
   'store.astac': PackageLook;
+  'repeats.offer': { offer: RepeatOffer | null };
+  'repeats.try': RepeatMade;
+  'repeats.no': { ok: boolean };
+  'repeats.install': { bot: Bot };
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 

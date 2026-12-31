@@ -11,12 +11,10 @@ import { openUrl } from '../../lib/openUrl.js';
 import { startRecording } from '../../lib/record.js';
 import { transcribe } from '../../lib/transcribe.js';
 import { prepareEars } from '../../lib/speech.js';
-import { ApprovalCard } from '../lob/Approval.js';
-import { SetupCard } from '../lob/Cards.js';
+import { AskCards } from '../lob/Approval.js';
 import { Made } from '../lob/FileTile.js';
 import { Chip, Steps } from '../lob/Steps.js';
 import { artifactTarget } from '../../components/ArtifactViewer.js';
-import { setupAskOf } from '../../components/SetupCard.js';
 import { openFile } from '../openFile.js';
 import { CodingAgentButton, CodingLogo, CODING_AGENTS, ModelButton } from '../ModelPicker.js';
 import { changeModels } from '../models.js';
@@ -602,9 +600,7 @@ function Did({ m, run, steps, calls, onReceipt }: { m: Message; run: Run | undef
 
 /** What it needs a yes for: the same card as everywhere, with the money, PIN and "from now on" that some of them have. */
 const Asked = ({ list }: { list: readonly Approval[] }): JSX.Element => (
-  <>
-    {list.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}
-  </>
+  <AskCards list={list} />
 );
 
 /** What the language says about a program it wrote, before a yes to it. */

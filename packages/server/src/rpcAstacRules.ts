@@ -10,14 +10,14 @@
  * No agent has a tool that reaches these: they are for the owner's window.
  */
 
-import { botRuntime, cleanAccess, COUNTED_STATUSES, PAYMENT_NETWORKS, ErrorCodes, isOutsideAgentModel, ProtocolError, astacProgram, type AstacRule, type AstacRuleDraft, type AstacRulesView, type Bot, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
+import { botRuntime, cleanAccess, COUNTED_STATUSES, PAYMENT_NETWORKS, ErrorCodes, isAstacInstall, isOutsideAgentModel, ProtocolError, readAstacCard, astacProgram, type AstacRule, type AstacRuleDraft, type AstacRulesView, type Bot, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
 import { astac } from '@harness/runtime';
 import { actsOfCall, appName, money } from './agentActs.js';
 import { askLightModel } from './lightModel.js';
 import { personTimeZone } from './routines.js';
 import type { RpcDeps } from './rpc.js';
 
-type Methods = 'astacRules.get' | 'astacRules.write' | 'astacRules.look' | 'astacRules.set' | 'astacRules.remove';
+type Methods = 'astacRules.get' | 'astacRules.write' | 'astacRules.look' | 'astacRules.keepable' | 'astacRules.set' | 'astacRules.remove';
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
 const SAY_MAX = 500;
@@ -245,6 +245,16 @@ export const astacRulesHandlers: { [M in Methods]: Handler<M> } = {
   'astacRules.get': (_p, deps) => view(deps, dirOf(deps)),
   'astacRules.write': (p, deps) => write(deps, dirOf(deps), String(p.say ?? ''), p.instead),
   'astacRules.look': (p, deps) => look(deps, dirOf(deps), String(p.code ?? ''), p.instead),
+  'astacRules.keepable': (p, deps) => {
+    const dir = dirOf(deps);
+    const a = deps.store.approvals.get(p.approvalId);
+    if (!a || a.state !== 'pending' || !isAstacInstall(a)) return { keep: [] };
+    const r = astac.install({ source: readAstacCard(a.detail).program, files: astac.loadState(dir), by: '', why: '', day: '2026-01-01', kept: true });
+    if (!r.ok) return { keep: [] };
+    /* One that is there already, under any name, is nothing to offer. */
+    const have = astac.rulesText(dir) ?? '';
+    return { keep: r.keep.filter((k) => !have.includes(`rule "${k.name}"`)) };
+  },
   'astacRules.set': (p, deps) => {
     const dir = dirOf(deps);
     const r = look(deps, dir, String(p.code ?? ''), p.instead);

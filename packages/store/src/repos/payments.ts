@@ -118,6 +118,7 @@ export function makePaymentRepo(db: Database): PaymentRepo {
   const byTxHash = db.prepare("SELECT * FROM chain_payment WHERE lower(tx_hash) = ? ORDER BY (status = 'failed'), created_at LIMIT 1");
   const listByBot = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? ORDER BY created_at DESC LIMIT ?');
   const listSince = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? AND created_at >= ? ORDER BY created_at');
+  const paidOther = db.prepare("SELECT 1 FROM chain_payment WHERE lower(pay_to) = lower(?) AND id <> ? AND status IN ('sent', 'verified') LIMIT 1");
   const listByRun = db.prepare('SELECT * FROM chain_payment WHERE run_id = ? ORDER BY created_at');
 
   return {
@@ -190,6 +191,9 @@ export function makePaymentRepo(db: Database): PaymentRepo {
     },
     listSince(botId: Id, sinceIso: string) {
       return (listSince.all(botId, sinceIso) as PaymentRow[]).map(toPayment);
+    },
+    paidBefore(payTo: string, except: Id) {
+      return paidOther.get(payTo, except) !== undefined;
     },
     listByRun(runId: Id) {
       return (listByRun.all(runId) as PaymentRow[]).map(toPayment);

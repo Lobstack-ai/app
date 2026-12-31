@@ -77,9 +77,15 @@ An agent that improves others can try a version with `workshop.rehearse`. It hea
 
 ## Approvals
 
-When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
+When a program asks, the card leads with exactly what a yes does, worked out from its code: "Pay Ben Oak $40.00". Under each part it says where that part came from, and the program's own question comes last, as its own words. If you say no, you can say why, and the program gets those words. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
 
-When who gets something, how much or where it goes was taken from something the program read, the card says from what: "Taken from an email from ana@oak.example: who gets it, how much". The language follows every value for this, so it is about that request and not about the run.
+When a part was taken from something the program read, the card says from what: "From an email from ana@oak.example". The language follows every value for this, so it is about that request and not about the run. Somebody no agent here has paid before is marked, too.
+
+A program that uses `ask each` shows its whole list on one card, such as "Pay 4 people, $1,072.50 in all". You choose which, and the button always says how many and how much. Somebody you haven't paid before isn't chosen for you. Underneath, each is a request of its own, with its own rules, PIN and receipt, and nothing is done until all of them are answered. A list counts as asking once.
+
+When a new version of an agent checks less than the one you have, its card says which check is gone. If the check is about who or how much, one press keeps it as a rule, and then it holds for every agent.
+
+An agent that has done the same job the same way three times offers, once, to make it a program. Trying it uses that agent's own model to write it and runs it against what those past runs really got back, where nothing real happens. It is offered only for jobs done with connected apps and web pages, because a program has a folder of its own and can't reach the agent's files.
 
 An address with something private in it, such as words from a file or an email, asks before it's opened, because opening it tells the website. It doesn't ask when the program's `sites` line says what goes there, which you saw when you installed it.
 

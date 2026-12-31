@@ -1,3 +1,4 @@
+import { asCards } from '../lib/programAsk.js';
 import { useState } from 'react';
 import type { DevicesList, HomeOverview } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
@@ -51,8 +52,8 @@ export function TodayView({ data, devices }: { data: HomeOverview | null; device
       <Unreachable line="This is what was here before" />
 
       <Sec title="Approvals" end={waiting.length > 0 ? <span className={m('num')}>{waiting.length}</span> : undefined} />
-      {waiting.map((a) => (
-        <WaitCard key={a.id} approval={a} />
+      {asCards(waiting).map((c) => (
+        <WaitCard key={c[0]!.id} approval={c[0]!} list={c} />
       ))}
       {waiting.length === 0 ? (
         <div className={m('card')}>

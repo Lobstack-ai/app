@@ -34,6 +34,7 @@
  * never done a second time.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type {
   AgentRuntime,
@@ -42,6 +43,7 @@ import type {
   ModelDescriptor,
   PermissionAsk,
   PermissionDecision,
+  ProgramAsk,
   RuntimeCapabilities,
   RuntimeEvent,
   RuntimeEventHandler,
@@ -114,15 +116,40 @@ const MOST_AGAIN = 3;
 
 type Told = Extract<Step, { ok: true }>;
 
+interface OnCard {
+  /** The program's own question, at the head of it. */
+  question: string | null;
+  /** What in it the program took from something it read. */
+  from: readonly CameFrom[];
+  /** What a yes does, from the code. */
+  does: string;
+  says: string | null;
+  act?: ProgramAsk['act'];
+  list?: ProgramAsk['list'];
+}
+/** One of a list, allowed and waiting to be done. */
+interface Held {
+  act: Act;
+  go: (yes: boolean) => void;
+  done: Promise<Entry>;
+}
+/** The most on one card. The language has its own limit. */
+const MOST_ON_CARD = 50;
+/** What a yes does, as the head of its card: "Pay Ben Oak $40.00", "Email ana@oak.example". What it is for, and what it says, have places of their own. */
+const doing = (act: Act, words: string): Pick<OnCard, 'does' | 'act'> => ({
+  does: act.do === 'pay.send' ? `Pay ${act.args[0]} ${act.args[1]}` : words.split('\n')[0]!.trim() || actWords(act),
+  act: { do: act.do, args: act.args.map(String) },
+});
+/** What the app itself says for a no isn't what the person said. */
+const typed = (why: string | undefined): string | undefined => (why && !/^not now\.?$/i.test(why.trim()) ? why.trim() : undefined);
+
 class AstacSession implements RuntimeSession {
   readonly sessionId: string;
   private readonly handlers = new Set<RuntimeEventHandler>();
   private readonly pending = new Map<string, (d: PermissionDecision | null) => void>();
   private gate: ToolGate | null = null;
-  /** What to put at the head of the next card: the program's own question. */
-  private question: string | null = null;
-  /** What in the next card the program took from something it read. */
-  private cameFrom: CameFrom[] = [];
+  /** What goes on the card of whatever is being asked about right now. Several can be at once. */
+  private readonly card = new AsyncLocalStorage<OnCard>();
   /** The questions nobody was asked, by the rule that was against them. */
   private readonly stoppedBy = new Map<string, string[]>();
   /** What this workspace's rules say about something. */
@@ -210,7 +237,8 @@ class AstacSession implements RuntimeSession {
     if (on) for (const e of on.journal) if ('do' in e && e.do === 'notify.tell' && 'ok' in e && e.ok) said.push(String(e.args[0] ?? ''));
 
     let simulated = false;
-    const hands = new Hands({
+    const make = (hold?: () => Promise<boolean>): Hands => new Hands({
+      ...(hold ? { hold } : {}),
       gate,
       emit: (e) => this.emit(e),
       root,
@@ -231,6 +259,9 @@ class AstacSession implements RuntimeSession {
       now: () => this.opts.now?.() ?? new Date(),
       name,
     });
+    const hands = make();
+    /* Said yes to on a card with others, and not done yet: each is done when the program gets to it. */
+    const held: Held[] = [];
     const tell = async (e: Entry): Promise<Told> => {
       this.check();
       return program.answer(e);
@@ -277,14 +308,18 @@ class AstacSession implements RuntimeSession {
         }
         await this.spec.hold?.();
         if (at.state === 'do') {
-          this.cameFrom = at.from;
-          const e = await hands.do(at.want, at.permanent);
-          this.cameFrom = [];
-          at = await did(e);
-        }
+          const { want, permanent, from, words } = at;
+          const i = held.findIndex((h) => same(h.act, want));
+          if (i >= 0) {
+            const [h] = held.splice(i, 1);
+            h!.go(true);
+            at = await did(await h!.done);
+          } else at = await did(await this.card.run({ question: null, from, ...doing(want, words), says: null }, () => hands.do(want, permanent)));
+        } else if (at.state === 'asks') at = await tell(await this.answerList(at, make, held));
         else at = await this.answerAsk(at, program, tell, did, hands, askInstall);
       }
     } finally {
+      for (const h of held) h.go(false);
       program.close();
       this.program = null;
       // The app is closing: the run stays on disk as it is, to carry on from.
@@ -301,7 +336,7 @@ class AstacSession implements RuntimeSession {
           }
           /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
           /* Nor is one kept that read what the person said no to: that was for this run only. */
-          if (!this.stopped && !simulated && !lookedAt(program.journal) && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal, at.state);
+          if (!this.stopped && !simulated && !lookedAt(program.journal) && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, oneByOne(program.journal), at.state);
         }
         file.end();
       }
@@ -335,7 +370,7 @@ class AstacSession implements RuntimeSession {
     if (missing.length) {
       throw new Error(`${name} needs ${needs.length > 1 ? 'a few things' : 'one thing'} to start. Send a message like this:\n\n${needs.map((n) => `${n}: …`).join('\n')}`);
     }
-    return { v: 1, name, prompt, source, day, time, give, files, origin: place.origin?.() ?? null, at: now.toISOString() };
+    return { v: 1, name, prompt, source, day, time, give, files, lists: true, origin: place.origin?.() ?? null, at: now.toISOString() };
   }
 
   /** The program asked. Get its answer, and run on to the next thing it wants. */
@@ -369,11 +404,8 @@ class AstacSession implements RuntimeSession {
       const r = this.rules(then.want);
       if (r.say === 'refuse') return no(r.rule);
       const more = at.all && at.acts.length > 1 ? ` (1 of ${at.acts.length})` : '';
-      this.question = `${at.ask}${more}`;
-      this.cameFrom = then.from;
-      const did = await hands.do(then.want, true);
-      this.question = null;
-      this.cameFrom = [];
+      const { want, from } = then;
+      const did = await this.card.run({ question: `${at.ask}${more}`, from, ...doing(want, then.words), says: at.ask }, () => hands.do(want, true));
       this.check();
       /* The file isn't what it was when the card went up. Nothing was done, so look again, and ask about what it would do now. */
       if (hands.changed && again < MOST_AGAIN && program.journal.slice(here).some((e) => 'do' in e)) {
@@ -382,7 +414,7 @@ class AstacSession implements RuntimeSession {
       }
       /* The clock moved while the card was up, or a rule was set. */
       if ('rule' in did && did.rule) return no(did.rule);
-      return 'denied' in did ? no(undefined, did.why) : done(did);
+      return 'denied' in did ? no(undefined, typed(did.why)) : done(did);
     }
 
     const before = at.files;
@@ -400,8 +432,7 @@ class AstacSession implements RuntimeSession {
       ...(!at.all ? ['It may do more than this. Each one asks you again.'] : []),
       ...(at.stops ? [`Even with a yes it would stop: ${at.stops}`] : []),
     ].join('\n');
-    this.cameFrom = at.acts.flatMap((a) => a.from);
-    const d = await this.ask({
+    const d = await this.card.run({ question: at.ask, from: at.acts.flatMap((a) => a.from), ...(at.acts.length === 1 && at.all ? doing(at.acts[0]!.act, at.acts[0]!.words) : { does: '' }), says: at.own ? at.ask : null }, () => this.ask({
       requestId: `apr_${randomBytes(8).toString('hex')}`,
       kind: 'setup',
       intention: at.ask,
@@ -411,12 +442,64 @@ class AstacSession implements RuntimeSession {
       canRememberForSession: false,
       server: null,
       args: null,
-    });
-    this.cameFrom = [];
+    }));
     this.check();
-    if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no(undefined, d?.decision === 'deny' && d.by === 'person' ? d.feedback : undefined);
+    if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no(undefined, d?.decision === 'deny' && d.by === 'person' ? typed(d.feedback) : undefined);
     // Still standing after the yes, unless it was taken past the next question to look for an install.
     return program.journal.length > here ? then : tell({ ask: at.ask, yes: true });
+  }
+
+  /**
+   * Several questions at once. Each is a request of its own, so the rules, a
+   * PIN, what is on its card and its receipt are what they'd be alone, and a
+   * screen can put them on one card. None is done until all are answered, and
+   * then only when the program gets to it.
+   */
+  private async answerList(at: Extract<Told, { state: 'asks' }>, make: (hold: () => Promise<boolean>) => Hands, held: Held[]): Promise<Entry> {
+    /* One exact thing each. Anything else needs a card that says more, and gets one of its own. */
+    if (at.asks.length > MOST_ON_CARD || at.asks.some((q) => q.acts.length !== 1 || !q.all || q.stops !== null)) return { each: true };
+    const id = `list_${randomBytes(8).toString('hex')}`;
+    const mine: Held[] = [];
+    /* A rule against one of them is a no to that one, and nobody is asked about it. */
+    const ruled = at.asks.map((q) => this.rules(q.acts[0]!.act));
+    const of = ruled.filter((r) => r.say !== 'refuse').length;
+    let n = 0;
+    try {
+      const asks = await Promise.all(
+        at.asks.map(async (q, i): Promise<Extract<Entry, { ask: string }>> => {
+          const r = ruled[i]!;
+          const { act, words, from } = q.acts[0]!;
+          const no = { ask: q.ask, yes: false as const };
+          if (r.say === 'refuse') {
+            this.stoppedBy.set(r.rule, [...(this.stoppedBy.get(r.rule) ?? []), q.ask.replace(/\s+/g, ' ').trim()]);
+            return { ...no, rule: r.rule };
+          }
+          let go!: (yes: boolean) => void;
+          const released = new Promise<boolean>((ok) => (go = ok));
+          let allowed!: () => void;
+          const yes = new Promise<null>((ok) => (allowed = () => ok(null)));
+          const on: OnCard = { question: q.ask, from, ...doing(act, words), says: q.ask, ...(of > 1 ? { list: { id, at: (n += 1), of } } : {}) };
+          const done = this.card.run(on, () => make(() => (allowed(), released)).do(act, true));
+          mine.push({ act, go, done });
+          const first = await Promise.race([yes, done]);
+          if (first && 'denied' in first) {
+            const why = typed(first.why);
+            return { ...no, about: [words], ...(why ? { why } : {}) };
+          }
+          if (first && 'rule' in first && first.rule) return { ...no, rule: first.rule };
+          held.push(mine.find((h) => h.go === go)!);
+          return { ask: q.ask, yes: true };
+        }),
+      );
+      this.check();
+      /* In the order they were asked, so of two that are the same the first is done first. */
+      const order = new Map(at.asks.map((q, i) => [q.acts[0]!.act, i]));
+      held.sort((a, b) => (order.get(a.act) ?? 0) - (order.get(b.act) ?? 0));
+      return { asks };
+    } catch (err) {
+      for (const h of mine) h.go(false);
+      throw err;
+    }
   }
 
   /** Something that wouldn't ask by itself, and a rule says it has to. */
@@ -502,7 +585,13 @@ class AstacSession implements RuntimeSession {
 
   /** An ask, put to the daemon like any engine's, with the program's question at its head. */
   private ask(ask: PermissionAsk): Promise<PermissionDecision | null> {
-    const card = { ...ask, ...(this.question ? { intention: this.question } : {}), ...(this.cameFrom.length ? { cameFrom: this.cameFrom } : {}) };
+    const on = this.card.getStore();
+    const card: PermissionAsk = {
+      ...ask,
+      ...(on?.question ? { intention: on.question } : {}),
+      ...(on?.from.length ? { cameFrom: [...on.from] } : {}),
+      ...(on ? { program: { does: on.does, says: on.says, ...(on.act ? { act: on.act } : {}), ...(on.list ? { list: on.list } : {}) } } : {}),
+    };
     return new Promise((resolve) => {
       if (this.closed || this.stopped) return resolve(null);
       this.pending.set(ask.requestId, (d) => {
@@ -543,6 +632,13 @@ class AstacSession implements RuntimeSession {
 /** How many things the person said no to this run has read. */
 function lookedAt(journal: readonly Entry[]): number {
   return journal.reduce((n, e) => n + ('do' in e && e.do === 'workshop.declined' && 'ok' in e && e.ok && Array.isArray(e.value) ? e.value.length : 0), 0);
+}
+
+const same = (a: Act, b: Act): boolean => JSON.stringify([a.do, a.args, a.with ?? null]) === JSON.stringify([b.do, b.args, b.with ?? null]);
+
+/** Every answer by itself, however many were on one card: what a kept run is read by. */
+function oneByOne(journal: readonly Entry[]): Entry[] {
+  return journal.flatMap((e) => ('asks' in e ? e.asks : 'each' in e ? [] : [e]));
 }
 
 /** An app's action by the name of the real one behind it, however the program spelled it. */

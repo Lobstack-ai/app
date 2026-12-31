@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { approveRefusal, isAstacInstall, parseCheckoutDetail, parseCheckoutTarget, type Approval } from '@harness/core';
 import { useActions, useAppState, type Actions } from '../state/app.js';
+import { parseJsonObject } from '../lib/format.js';
 import { botById } from '../state/store.js';
 import { AstacCardBody } from '../components/AstacCard.js';
 import { monthSoFar } from '../components/SpendLimit.js';
 import { alwaysAsksLine, CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
+import { asCards, doingOf, listTitle, listYes, rowOf, whyOnly, type Doing } from '../lib/programAsk.js';
 import { askConsequence, isPayment, limitWords, paymentFacts } from '../phone/words.js';
 import { aboutOf, askOf, useComputers, useModelName } from './data.js';
 import { backWord, useExtras, useNav } from './nav.js';
@@ -90,7 +92,8 @@ export function useFacts(approval: Approval): Array<readonly [string, string]> {
   const model = useModelName(bot);
   const money = paymentFacts(approval);
   const why = whyLine(state.liveRuns[approval.runId]?.prompt)?.replace(/^Part of /, '');
-  const rows: Array<readonly [string, string | null | undefined]> = money
+  /* A program's request has rows of its own, with where each came from. */
+  const rows: Array<readonly [string, string | null | undefined]> = doingOf(approval)?.parts.length ? [] : money
     ? [
         ['To', money.platform ? `${money.to} (${money.platform})` : money.to],
         ['Pays with', money.method],
@@ -103,7 +106,15 @@ export function useFacts(approval: Approval): Array<readonly [string, string]> {
 export const CHANGE_LINES = 12;
 
 /** A change as its lines, a command as itself, and a message as its words. Nothing when there is only a name to show. */
-export function What({ approval }: { approval: Pick<Approval, 'kind' | 'detail' | 'target'> }): JSX.Element | null {
+export function What({ approval }: { approval: Pick<Approval, 'kind' | 'detail' | 'target' | 'detailJson'> }): JSX.Element | null {
+  const its = doingOf(approval);
+  if (its?.words) {
+    return (
+      <div className={m('card')} style={{ padding: '14px 16px', marginBottom: 12, fontSize: 15, lineHeight: '22px', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+        {its.words}
+      </div>
+    );
+  }
   const detail = approval.detail.trim();
   if (!detail || isPayment(approval)) return null;
   const card = { padding: '14px 16px', marginBottom: 12 };
@@ -170,6 +181,15 @@ export function ApproveSheet({ approvalId }: { approvalId: string }): JSX.Elemen
       </>
     );
   }
+  const together = asCards(state.pendingApprovals).find((c) => c.includes(approval)) ?? [approval];
+  if (together.length > 1) {
+    return (
+      <>
+        {top}
+        <ListSheet key={doingOf(approval)!.list!.id} list={together} onDone={nav.close} />
+      </>
+    );
+  }
   const card = extras.card?.(approval);
   if (card) {
     return (
@@ -203,6 +223,7 @@ function ApproveBody({ approval, code, onCode }: { approval: Approval; code: str
   const limit = bot && money ? limitWords(name, bot.budgetUsd, monthSoFar(state, bot.id), paying) : null;
   const always = alwaysAsksLine(approval.detailJson);
   const seen = askConsequence(approval);
+  const came = doingOf(approval) ? whyOnly(approval, cameAfterOf(approval)) : null;
   return (
     <div className={m('sh-body')}>
       <Unreachable line="Answer when it’s back" />
@@ -231,6 +252,7 @@ function ApproveBody({ approval, code, onCode }: { approval: Approval; code: str
       )}
       <What approval={approval} />
       <div className={m('card')}>
+        <Its of={doingOf(approval)} />
         {facts.map(([k, v]) => (
           <Kv key={k} k={k}>
             {v}
@@ -243,6 +265,8 @@ function ApproveBody({ approval, code, onCode }: { approval: Approval; code: str
           </label>
         ) : null}
       </div>
+      <Said of={doingOf(approval)} />
+      {came ? <Limit i="shield">{came}</Limit> : null}
       {money && parseCheckoutTarget(approval.target) ? <Limit i="shield">{money.to} gets the card’s details when they’re filled in. Your agent presses Pay next, and asks you</Limit> : null}
       {limit ? <Limit i="shield">{limit}, with this</Limit> : null}
       {seen ? <Limit i="agents">{seen.replace(/\.$/, '')}</Limit> : null}
@@ -254,8 +278,120 @@ function ApproveBody({ approval, code, onCode }: { approval: Approval; code: str
   );
 }
 
+const cameAfterOf = (a: Approval): string | undefined => {
+  const line = parseJsonObject(a.detailJson ?? '')?.['cameAfter'];
+  return typeof line === 'string' ? line : undefined;
+};
+
+/** Each part of what a program's yes does, and where it came from. */
+function Its({ of }: { of: Doing | null }): JSX.Element | null {
+  if (!of || of.parts.length === 0) return null;
+  return (
+    <>
+      {of.parts.map((x, i) => (
+        <Kv key={i} k={x.label}>
+          {x.value}
+          {x.from ? <small className="mob-from">{x.from}</small> : null}
+        </Kv>
+      ))}
+    </>
+  );
+}
+function Said({ of }: { of: Doing | null }): JSX.Element | null {
+  if (!of?.says) return null;
+  return (
+    <div style={{ margin: '14px 4px' }}>
+      <b style={{ fontSize: 14 }}>In Its Own Words</b>
+      <div style={{ fontSize: 15, overflowWrap: 'anywhere' }}>“{of.says}”</div>
+    </div>
+  );
+}
+
+/** Several a program asks about at once: the computer's one card, one row under another. Each is still answered by itself underneath. */
+function ListSheet({ list, onDone }: { list: readonly Approval[]; onDone: () => void }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { phone } = useExtras();
+  const first = list[0]!;
+  const bot = botById(state, first.botId);
+  const refusal = useRefusal(first);
+  const items = list.map((a) => ({ a, x: doingOf(a)! }));
+  const all = items.map((i) => i.x);
+  const on = (i: (typeof items)[number]): boolean => picked[i.a.id] ?? !i.x.firstTime;
+  const chosen = items.filter(on);
+  const face = phone && all.some((x) => x.usd !== null);
+  const send = async (yes: ReadonlySet<string>): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    let ok = true;
+    for (const { a } of [...items].sort((l, r) => Number(yes.has(r.a.id)) - Number(yes.has(l.a.id)))) {
+      ok = await decideFromPhone(actions, a.id, yes.has(a.id) ? 'approve_once' : 'deny');
+      if (!ok) break;
+    }
+    setBusy(false);
+    if (ok) onDone();
+  };
+  return (
+    <>
+      <div className={m('sh-body')}>
+        <Unreachable line="Answer when it’s back" />
+        <div className={m('row')} style={{ gap: 10, margin: '6px 0 6px' }}>
+          <Av id={first.botId} name={bot?.name} s={36} />
+          <span className={m('two')}>
+            <b>{bot?.name ?? 'An agent'} asks you</b>
+            <small style={{ fontSize: 13, color: 'var(--t2)' }}>{agoWords(first.createdAt)}</small>
+          </span>
+        </div>
+        <div style={{ fontSize: 22, lineHeight: '28px', fontWeight: 600, margin: '12px 0 16px', overflowWrap: 'anywhere' }}>{listTitle(all)}</div>
+        <div className={m('card')}>
+          {items.map((i) => {
+            const row = rowOf(i.x);
+            const at = open === i.a.id;
+            return (
+              <div key={i.a.id} className="mob-pickrow">
+                <div>
+                  <input type="checkbox" checked={on(i)} disabled={busy} aria-label={i.x.title} onChange={(e) => setPicked({ ...picked, [i.a.id]: e.target.checked })} />
+                  <button type="button" aria-expanded={at} onClick={() => setOpen(at ? null : i.a.id)}>
+                    <span className={m('two grow')}>
+                      <span>{row.who}</span>
+                      {row.from ? <small className="mob-from">{row.from}</small> : null}
+                    </span>
+                    {i.x.usd !== null && row.end ? <span className={m('num')}>{row.end}</span> : null}
+                  </button>
+                </div>
+                {at ? (
+                  <div>
+                    <Its of={i.x} />
+                    <What approval={i.a} />
+                    <Said of={i.x} />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        {refusal ? <Limit i="shield">{refusal}</Limit> : null}
+        {items.some((i) => cantUndo(i.a)) ? <Limit i="warn">{CANT_UNDO}</Limit> : null}
+        <Limit i="rcpt">Each has a receipt of its own</Limit>
+      </div>
+      <div className={m('sh-foot')}>
+        <button type="button" className={m('btn gold')} disabled={busy || refusal !== null || chosen.length === 0} aria-label={face ? `${listYes(all, chosen.map((i) => i.x))}, with Face ID` : undefined} onClick={() => void send(new Set(chosen.map((i) => i.a.id)))}>
+          {face ? <Ic i="face" s={20} /> : null}
+          {listYes(all, chosen.map((i) => i.x))}
+        </button>
+        <button type="button" className={m('btn')} disabled={busy} onClick={() => void send(new Set())}>
+          None of Them
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** A request inside the conversation that made it. The whole of it is one tap away. */
-export function AskCard({ approval }: { approval: Approval }): JSX.Element {
+export function AskCard({ approval, list }: { approval: Approval; /** The ones a program asked about with it. */ list?: readonly Approval[] }): JSX.Element {
   const state = useAppState();
   const nav = useNav();
   const extras = useExtras();
@@ -264,6 +400,17 @@ export function AskCard({ approval }: { approval: Approval }): JSX.Element {
   const { amount, question } = askOf(approval);
   const money = paymentFacts(approval);
   const open = (): void => nav.open({ name: 'approval', id: approval.id });
+  if (list && list.length > 1) {
+    return (
+      <button type="button" className={m('card c-ask')} onClick={open}>
+        <span className={m('grow two')}>
+          <b>{listTitle(list.map((a) => doingOf(a)!))}</b>
+          <small>{bot?.name ?? 'An agent'} asks you. See all of them</small>
+        </span>
+        <Ic i="chev" s={18} />
+      </button>
+    );
+  }
   if (asksForCode(approval) || extras.card?.(approval)) {
     return (
       <button type="button" className={m('card c-ask')} onClick={open}>
@@ -303,6 +450,11 @@ export function AskCard({ approval }: { approval: Approval }): JSX.Element {
                 {v}
               </Kv>
             ))}
+          </div>
+        ) : null}
+        {doingOf(approval)?.parts.length ? (
+          <div className={m('kvs')}>
+            <Its of={doingOf(approval)} />
           </div>
         ) : null}
         {money?.pageDiffers ? (

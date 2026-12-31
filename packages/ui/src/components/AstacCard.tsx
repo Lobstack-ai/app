@@ -16,6 +16,14 @@ export function AstacCardBody({ detail }: { detail: string }): JSX.Element {
       {card.about.map((line, i) => (
         <p key={i}>{line}</p>
       ))}
+      {card.less.length > 0 ? (
+        <div className="apr-astac__past" role="group" aria-label="It checks less than before">
+          <p className="apr-astac__count">It Checks Less Than Before</p>
+          {card.less.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </div>
+      ) : null}
       {card.team.length > 0 ? (
         <div className="apr-astac__past" role="group" aria-label="What each one can do">
           <p className="apr-astac__count">What Each One Can Do</p>

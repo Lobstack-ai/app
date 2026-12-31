@@ -8,7 +8,7 @@ import { BotSigil } from '../../components/Sigil.js';
 import { checkChannelName, displayChannelName, membersError } from '../../lib/channel.js';
 import { channelLead, memberStatus, suggestedAsks } from '../../lib/channelTeam.js';
 import { formatRelative } from '../../lib/format.js';
-import { ApprovalCard } from './Approval.js';
+import { AskCards } from './Approval.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Grow, Head, Link, Pop, Sure, Toggle, type MenuRow } from '../parts.js';
 import { FormSheet } from './Over.js';
@@ -116,9 +116,7 @@ export function TeamPage({ channel, front }: { channel: Channel; front: boolean 
                 </span>
               </div>
               <div className="lob-cards">
-                {waiting.map((a) => (
-                  <ApprovalCard key={a.id} approval={a} away />
-                ))}
+                <AskCards list={waiting} away />
               </div>
             </div>
           ) : null}

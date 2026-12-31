@@ -5,7 +5,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ApprovalInbox } from '../views/ApprovalInbox.js';
-import { ApprovalCard as DeskCard } from '../desktop/lob/Approval.js';
+import { ApprovalCard as DeskCard, AskCards } from '../desktop/lob/Approval.js';
 import { ApproveSheet, AskCard } from '../mobile/Approve.js';
 import { MobileProvider, type Nav } from '../mobile/nav.js';
 import { needsFullCard } from './ApprovalCard.js';
@@ -71,5 +71,41 @@ describe('a request to install an Astac agent', () => {
     }
     expect(desk).toContain('wants to install a team');
     expect(desk).toContain('>Install<');
+  });
+
+  it('says what an update checks less, on every screen', async () => {
+    const { inbox, desk, phone } = await shown(null, 'Change Chaser from version 2? Coach wrote it, and 6 lines are different.\nIt checks less than before:\n- It could only send money under $500. That check is gone\nNothing it couldn’t do before.');
+    for (const html of [inbox, desk, phone]) {
+      expect(html).toContain('It Checks Less Than Before');
+      expect(html).toContain('That check is gone');
+    }
+    expect(desk).toContain('Change Chaser from version 2?');
+    expect(desk).toContain('wants to change an agent');
+  });
+});
+
+describe('several a program asks about at once', () => {
+  it('is one card with all of them on the computer, and one sheet on the phone; nobody new is chosen', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const base = store.getSnapshot().pendingApprovals[0]!;
+    const list = [['Fly.io', '$40.00'], ['Ben Oak', '$900.00']].map(([who, usd], i) => ({ ...base, id: `l${i}`, kind: 'payment', target: `pay_${i}`, detail: '', detailJson: JSON.stringify({ program: { does: `Pay ${who} ${usd}`, says: 'Pay it?', act: { do: 'pay.send', args: [who, usd, 'x'] }, list: { id: 'a', at: i + 1, of: 2 }, ...(i ? { firstTime: true } : {}) } }) }) as Approval);
+    store.set({ pendingApprovals: list });
+    const draw = (el: JSX.Element): string => renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{el}</RuntimeProvider>);
+    const none = (): void => undefined;
+    const nav: Nav = { at: { name: 'today' }, over: null, from: { name: 'agents' }, go: none, open: none, close: none, back: none, talk: async () => undefined };
+    const desk = draw(<AskCards list={[...list].reverse()} />);
+    const phone = draw(<MobileProvider nav={nav} extras={{ phone: false }}><ApproveSheet approvalId="l1" /></MobileProvider>);
+    for (const html of [desk, phone]) {
+      expect(html).toContain('Pay 2 people, $940.00 in all');
+      expect(html).toContain('Pay 1, $40.00');
+      expect(html).toContain('None of Them');
+      expect(html.match(/type="checkbox"/g)).toHaveLength(2);
+      expect(html.match(/checked=""/g)).toHaveLength(1);
+      expect(html.indexOf('Fly.io')).toBeLessThan(html.indexOf('Ben Oak'));
+      expect(html).toContain('You haven’t paid them before');
+    }
   });
 });

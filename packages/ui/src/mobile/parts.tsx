@@ -1,3 +1,4 @@
+import { doingOf, listTitle } from '../lib/programAsk.js';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import type { Approval } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
@@ -175,14 +176,17 @@ export function Unreachable({ line }: { line: string }): JSX.Element | null {
 }
 
 /** One request, as a card that opens it. */
-export function WaitCard({ approval }: { approval: Approval }): JSX.Element {
+export function WaitCard({ approval, list }: { approval: Approval; /** The ones a program asked about with it. */ list?: readonly Approval[] }): JSX.Element {
   const state = useAppState();
   const nav = useNav();
   const { here } = useComputers();
   const bot = botById(state, approval.botId);
-  const { amount, question } = askOf(approval);
+  const one = askOf(approval);
+  const many = list && list.length > 1 ? listTitle(list.map((a) => doingOf(a)!)) : null;
+  const { amount, question } = many ? { amount: null, question: many } : one;
   const differs = paymentFacts(approval)?.pageDiffers ?? null;
-  const more = askConsequence(approval) ?? whyLine(state.liveRuns[approval.runId]?.prompt) ?? aboutOf(approval);
+  const from = many ? null : (doingOf(approval)?.parts.find((x) => x.from)?.from ?? null);
+  const more = from ?? askConsequence(approval) ?? whyLine(state.liveRuns[approval.runId]?.prompt) ?? aboutOf(approval);
   return (
     <button type="button" className={m('card wait')} onClick={() => nav.open({ name: 'approval', id: approval.id })}>
       <span className={m('row')}>
