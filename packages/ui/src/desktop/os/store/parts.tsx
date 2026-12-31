@@ -100,10 +100,10 @@ export function ActButton({ act, name, big = false }: { act: Act; name: string; 
   );
 }
 
-export function Card({ l, kind = l.kind, act, onOpen, photo = true }: { l: Listing; kind?: string; act: Act; onOpen: () => void; photo?: boolean }): JSX.Element {
+function Card({ l, kind = l.kind, act, onOpen, photo }: { l: Listing; kind?: string; act: Act; onOpen: () => void; photo: boolean }): JSX.Element {
   return (
     <div
-      className={`${p('st-card')}${l.photo && photo ? ' os-pcard' : ''}`}
+      className={`${p('st-card')}${photo ? ' os-pcard' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${l.name}. ${l.line}`}
@@ -114,7 +114,7 @@ export function Card({ l, kind = l.kind, act, onOpen, photo = true }: { l: Listi
         onOpen();
       }}
     >
-      {l.photo && photo ? <img src={`/store/robots/${l.photo}-s.webp`} alt="" loading="lazy" decoding="async" /> : <Face mark={l.mark} size={48} name={l.name} />}
+      {photo ? <img src={`/store/robots/${l.photo}-s.webp`} alt="" loading="lazy" decoding="async" /> : <Face mark={l.mark} size={48} name={l.name} />}
       <span className={p('st-cb')}>
         <b className={p('clip')}>{l.name}</b>
         <small className={p('muted clip')}>{l.line}</small>
@@ -125,6 +125,18 @@ export function Card({ l, kind = l.kind, act, onOpen, photo = true }: { l: Listi
         </small>
       </span>
       <ActButton act={act} name={l.name} />
+    </div>
+  );
+}
+
+/** Listings side by side. A photograph is as tall as three plain cards, so it shows only when every one here has its own. */
+export function Cards({ list, act, onOpen, kind }: { list: readonly Listing[]; act: (l: Listing) => Act; onOpen: (id: string) => void; kind?: (l: Listing) => string }): JSX.Element {
+  const photo = list.every((l) => l.photo);
+  return (
+    <div className={p('st-grid')}>
+      {list.map((l) => (
+        <Card key={l.id} l={l} kind={kind?.(l)} act={act(l)} onOpen={() => onOpen(l.id)} photo={photo} />
+      ))}
     </div>
   );
 }

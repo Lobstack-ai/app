@@ -12,7 +12,7 @@ import { G, p } from '../../p.js';
 import { Btn, Link, Pick } from '../../parts.js';
 import type { Here } from './here.js';
 import { fits, gb, LANG_BRAND, LOCAL, SHELVES, type Language, type Listing, type Page } from './listings.js';
-import { ActButton, Card, Chips, Face, Head, Sec, type Act } from './parts.js';
+import { ActButton, Cards, Chips, Face, Head, Sec, type Act } from './parts.js';
 import { OwnSkill } from './SkillPart.js';
 import { CompanyLogo } from '../../CompanyLogo.js';
 import { AgentCursors, Colors, Themes, Walls, WidgetCards, WidgetShelf, YourPointer } from '../../custom/Customize.js';
@@ -39,11 +39,7 @@ export function kindOf(l: Listing, here: Here): string {
   return size ? `${gb(size)}${room ? ` · ${room.words}` : ''}` : l.kind;
 }
 const Grid = ({ list, act, onOpen, here }: { list: readonly Listing[] } & Shared): JSX.Element => (
-  <div className={p('st-grid')}>
-    {list.map((l) => (
-      <Card key={l.id} l={l} kind={kindOf(l, here)} act={act(l)} onOpen={() => onOpen(l.id)} />
-    ))}
-  </div>
+  <Cards list={list} act={act} onOpen={onOpen} kind={(l) => kindOf(l, here)} />
 );
 const subsOf = (all: readonly Listing[]): string[] => [...new Set(all.map((l) => l.sub))];
 
