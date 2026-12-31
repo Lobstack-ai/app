@@ -72,7 +72,7 @@ describe('human checks through the daemon', () => {
       kind: 'human_check',
       host: 'clutch.co',
       url: 'https://clutch.co/profile/x',
-      reason: 'clutch.co wants a human check — complete it in the browser here, then Continue.',
+      reason: 'clutch.co wants to see a person. Do the check in the browser, and it carries on by itself.',
     });
     expect(help.proceed('bot_a')).toBe(true);
     expect(await t.answered).toBe('continue');
