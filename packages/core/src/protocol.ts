@@ -79,7 +79,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
-import type { AstacRuleDraft, AstacRulesView, PastRunsView } from './astacAgent.js';
+import type { AstacAbout, AstacRuleDraft, AstacRulesView, DeclinedChoice, PastRunsView } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -233,11 +233,14 @@ import type {
  * capUsd), alarms an agent or the person sets (`alarm.*`, `agent.told`), and
  * the voice that reads things out and what writes down yours (`speech.*`).
  *
+ * 29: what an Astac agent is made of and may read of what you said no to
+ * (`astac.about`, `astac.declined`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1572,6 +1575,9 @@ export interface MethodParams {
   /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
   'astac.check': { program: string };
   /** The rules that hold every agent in this workspace (server/src/rpcAstacRules.ts). Owner only, all of these. */
+  /** An agent that is a program: its team, and what it may read of what you said no to. */
+  'astac.about': { botId: Id };
+  'astac.declined': { botId: Id } & Partial<DeclinedChoice>;
   'astacRules.get': Record<string, never>;
   /** Write one from a sentence, with a model. Nothing is turned on. `instead`: the rule it would replace. */
   'astacRules.write': { say: string; instead?: string };
@@ -2709,6 +2715,8 @@ export interface MethodResults {
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
   'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'astac.about': AstacAbout;
+  'astac.declined': AstacAbout;
   'astacRules.get': AstacRulesView;
   'astacRules.write': AstacRuleDraft;
   'astacRules.look': AstacRuleDraft;

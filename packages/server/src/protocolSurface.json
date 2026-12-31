@@ -1,5 +1,5 @@
 {
-  "version": 28,
+  "version": 29,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -22,7 +22,9 @@
     "artifact.restore",
     "artifact.saveVersion",
     "artifact.taste",
+    "astac.about",
     "astac.check",
+    "astac.declined",
     "astacRules.get",
     "astacRules.look",
     "astacRules.remove",

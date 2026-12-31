@@ -82,7 +82,7 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, sub?: string)
       <Hero go={go} />
       <ShelfStrip onOpen={() => go('shelf')} onGo={quest} />
       <Sec title="New Agents" end={<All onClick={() => go('agents')} />}>
-        <Grid list={get('astac:front-desk', 'astac:cash-guard', 'astac:watchtower', 'astac:proposal-room', 'astac:release-captain', 'astac:smith')} {...x} />
+        <Grid list={get('astac:front-desk', 'astac:cash-guard', 'astac:watchtower', 'astac:proposal-room', 'astac:release-captain', 'astac:smith', 'astac:coach')} {...x} />
       </Sec>
       <Sec title="Widgets for Your Desktop" end={<All onClick={() => go('looks', 'Widgets')} />}>
         <WidgetCards ids={['ask', 'next', 'spend']} />

@@ -1,0 +1,192 @@
+// Coach looks at how the other agents are doing and improves the one that
+// needs it most, but only with a version that would have done better on work
+// already done. It sees that a run was declined, blocked or broke off,
+// and at which line, never what was in it. When people keep saying no, it asks to
+// read what they said no to, and learns from that if they let it.
+import "astac/build"
+
+type Score {
+  who: Text
+  trouble: Int
+  no: Int
+  // How much of its record Coach has looked at now.
+  seen: Int
+  wish: Text
+}
+
+agent Coach {
+  uses workshop, model, memory, notify
+  limit model 10 per run
+  runs "every Friday at 16:00"
+
+  // How an agent has done since Coach last dealt with it.
+  fn score(who: Text) -> Score {
+    let past = workshop.past(who) else []
+    let before = parse_int(memory.read(who) else "0") else 0
+    var no = 0
+    var blocked = 0
+    var stops: List[Text] = []
+    for r in past.drop(before) {
+      match r.status {
+        "Blocked" { blocked += 1 }
+        "Declined" { no += 1 }
+        "Stopped" { stops.push(r.detail) }
+        else { }
+      }
+    }
+    var wish = ""
+    if not stops.is_empty() {
+      wish += "It broke off {stops.len()} times, at {stops.unique().join(" and ")}. Make it get past what it can't read or find there, and carry on with the rest. "
+    }
+    if no > 0 {
+      wish += "People said no to it {no} times. Ask only for what they're likely to want. "
+    }
+    if blocked > 0 {
+      wish += "A rule stopped it {blocked} times. Don't go against it. "
+    }
+    Score { who: who, trouble: no + blocked * 2 + stops.len() * 2, no: no, seen: past.len(), wish: wish.trim() }
+  }
+
+  // What the noes have in common, in a sentence or two. Nothing if it may not look.
+  fn lesson(who: Text) -> Text {
+    var asked: List[Text] = []
+    for r in workshop.declined(who) else [] {
+      asked.push("- {r.day}: {r.question} {r.about}")
+    }
+    if asked.is_empty() { return "" }
+    model.answer("A person said no to each of these requests from an agent. Say in one or two short sentences what they have in common, and what the agent should do differently. Speak to that person, as \"you\". Don't repeat names, addresses or amounts.", asked.join("\n")) else ""
+  }
+
+  fn main() {
+    var scores: List[Score] = []
+    for name in workshop.agents() {
+      if name != "Coach" {
+        scores.push(score(name))
+      }
+    }
+    let worst = scores.sort_by("trouble").last() else Score { who: "", trouble: 0, no: 0, seen: 0, wish: "" }
+    if worst.trouble < 3 {
+      return
+    }
+    // Better or not, it isn't picked again for the same runs. Saved before it looks at
+    // what was declined, because nothing can be written down after that.
+    memory.save(worst.who, "{worst.seen}")
+    var wish = worst.wish
+    var why = "On its past runs this version would have done better, and worse on none"
+    if worst.no >= 3 {
+      let learned = lesson(worst.who)
+      if not learned.is_empty() {
+        wish += " What they said no to: {learned}"
+        why = learned
+      }
+    }
+    let draft = improve_on_past(worst.who, wish, 3)
+    if not draft.ok {
+      notify.tell("{worst.who} is having trouble, and I couldn't make a version that does better")
+      return
+    }
+    ask "Improve {worst.who}?" {
+      workshop.install!(draft.program, why)
+    }
+  }
+}
+
+fn greeter(says: Text) -> Text {
+  "agent Greeter \{\n  uses notify\n  fn main() \{ notify.tell(\"{says}\") \}\n\}\ntest \"greets\" \{\n  Greeter.run()\n  expect trial.did(\"notify.tell\")\n\}"
+}
+
+fn trouble() uses trial {
+  trial.installed(greeter("hi"))
+  trial.past("Greeter", "pay.send", "secret", "Blocked")
+  trial.past("Greeter", "ask", "secret", "Declined")
+}
+
+test "installs a version that did better on past runs" {
+  trouble()
+  trial.model(greeter("Hello there"))
+  trial.rehearsal(4, 0, "4 would go better.")
+  trial.yes()
+  trial.yes()
+  Coach.run()
+  expect trial.did("workshop.install Greeter version 2")
+}
+
+test "tries again when the first one is no better, and gives up in the end" {
+  trouble()
+  trial.model(greeter("Hello"))
+  trial.rehearsal(0, 0, "All of them would go the same way.")
+  trial.model(greeter("Good day"))
+  trial.rehearsal(3, 1, "1 would go worse.")
+  trial.model(greeter("Hey"))
+  trial.rehearsal(0, 0, "All of them would go the same way.")
+  trial.yes()
+  Coach.run()
+  expect not trial.did("workshop.install")
+  expect trial.did("notify.tell Greeter is having trouble")
+}
+
+test "a version that breaks an old test is never installed" {
+  trial.installed("agent Greeter \{\n  uses notify\n  fn main() \{ notify.tell(\"hi\") \}\n\}\ntest \"greets\" \{\n  Greeter.run()\n  expect trial.did(\"notify.tell\")\n\}")
+  trial.past("Greeter", "ask", "x", "Blocked")
+  trial.past("Greeter", "ask", "x", "Blocked")
+  // It passes its own new test, which checks nothing.
+  trial.model("agent Greeter \{\n  uses notify\n  fn main() \{ \}\n\}\ntest \"easy\" \{ Greeter.run() \}")
+  trial.rehearsal(4, 0, "4 would go better.")
+  trial.yes()
+  trial.yes()
+  expect stop "fails a test the installed one passes" {
+    Coach.run()
+  }
+}
+
+test "an agent it has dealt with isn't picked again for the same runs" {
+  trouble()
+  trial.remember("Coach", "Greeter", "2")
+  trial.model(greeter("Hello there"))
+  trial.rehearsal(4, 0, "4 would go better.")
+  trial.yes()
+  trial.yes()
+  Coach.run()
+  expect not trial.did("workshop.install")
+}
+
+test "notices an agent that keeps breaking off" {
+  trial.installed(greeter("hi"))
+  trial.past("Greeter", "run", "line 3", "Stopped")
+  trial.past("Greeter", "run", "line 3", "Stopped")
+  trial.model(greeter("Hello there"))
+  trial.rehearsal(2, 0, "2 would go better.")
+  trial.yes()
+  trial.yes()
+  Coach.run()
+  expect trial.did("workshop.install Greeter version 2")
+}
+
+fn many_noes() uses trial {
+  trial.installed(greeter("hi"))
+  for n in 0..4 { trial.past("Greeter", "ask", "secret", "Declined") }
+}
+
+test "learns from what was declined, when it may look" {
+  many_noes()
+  trial.declined("Greet Sam at 23:40?", "send email to sam@oak.example")
+  trial.declined("Greet Ana at 02:10?", "send email to ana@oak.example")
+  trial.model("You said no to greetings late at night. It should wait until the morning.")
+  trial.model(greeter("Good morning"))
+  trial.rehearsal(4, 0, "4 would go better.")
+  trial.yes()
+  trial.yes()
+  Coach.run()
+  expect trial.did("workshop.declined Greeter")
+  expect trial.did("workshop.install Greeter version 2")
+}
+
+test "carries on without looking when it may not" {
+  many_noes()
+  trial.model(greeter("Hello there"))
+  trial.rehearsal(4, 0, "4 would go better.")
+  trial.yes()
+  trial.yes()
+  Coach.run()
+  expect trial.did("workshop.install Greeter version 2")
+}

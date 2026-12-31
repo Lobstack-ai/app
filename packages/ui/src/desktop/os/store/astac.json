@@ -235,6 +235,35 @@
   "apps": []
  },
  {
+  "id": "coach",
+  "version": "1.0.0",
+  "name": "Coach",
+  "sub": "Code",
+  "line": "Improves your other Astac agents, once a week",
+  "about": "Every Friday Coach looks at how your Astac agents did. For the one with the most trouble it writes a better version, tries it on work already done, and asks you only if it would have gone better and nothing would have gone worse. When you keep saying no to an agent, it asks to read those requests, so it can learn why.",
+  "needs": [
+   "A model",
+   "Other Astac agents, with their past runs kept"
+  ],
+  "doesnt": "It can’t give an agent anything new to do, and it can’t send anything",
+  "settings": [],
+  "tests": 7,
+  "inside": [],
+  "can": [
+   "write and test agents",
+   "ask an AI model, up to 10 times per run",
+   "keep notes for itself",
+   "send you notifications",
+   "read what you said no to, once you let it"
+  ],
+  "asksFirst": [
+   "install or change an agent"
+  ],
+  "sites": [],
+  "runs": "every Friday at 16:00",
+  "apps": []
+ },
+ {
   "id": "collections-desk",
   "version": "1.0.0",
   "name": "Collections Desk",
@@ -976,11 +1005,11 @@
  },
  {
   "id": "smith",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Smith",
   "sub": "Code",
   "line": "An agent that writes Astac agents, and tests them",
-  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
+  "about": "Describe a job and Smith plans it, finds the closest recipe, writes the program, runs the checker and the tests, has a second agent review it, and only then asks you to install it. When the parts of a job should touch different things, it writes a small team. Comes with a cookbook of 14 tested recipes and a skillbook of 10 chapters.",
   "needs": [
    "A model"
   ],

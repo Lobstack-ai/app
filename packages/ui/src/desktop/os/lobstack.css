@@ -567,6 +567,15 @@
 .lobos #win-lob .p-th {
   margin: 0;
 }
+/* A team on a card: its rows, with no box of their own. */
+.lob-team > .p-gl-r {
+  padding-inline: 0;
+}
+/* A line somebody says yes to: whole, never cut. */
+.lobos small.lob-whole {
+  white-space: normal;
+  overflow: visible;
+}
 .lob-stop {
   display: flex;
   align-items: center;
