@@ -3018,6 +3018,12 @@ export function useActions(): Actions {
   return useRuntime().actions;
 }
 
+/** What a run did that worked. A step that failed or was refused isn't one to repeat, even when the run went on. */
+export function worked(detail: Pick<RunDetail, 'steps' | 'toolCalls'> | undefined): string[] {
+  const failed = new Set((detail?.toolCalls ?? []).filter((c) => c.ok !== true).map((c) => c.stepId));
+  return (detail?.steps ?? []).filter((s) => s.kind === 'tool' && s.summary.trim() && !failed.has(s.id)).map((s) => s.summary);
+}
+
 /**
  * Whether to offer to save the open thread as a skill.
  *
@@ -3044,9 +3050,7 @@ export function useSkillHint(): boolean {
       doneRuns += 1;
       // Matching `distilSkill`: unique summaries, and only from the runs that
       // actually worked. A failed run's steps are not a lesson worth keeping.
-      for (const step of store.getSnapshot().runDetails[run.id]?.steps ?? []) {
-        if (step.kind === 'tool' && step.summary.trim()) toolSummaries.add(step.summary);
-      }
+      for (const summary of worked(store.getSnapshot().runDetails[run.id])) toolSummaries.add(summary);
     } else if (run.status !== 'failed' && run.status !== 'cancelled') {
       activeRuns += 1;
     }
