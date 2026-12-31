@@ -1,0 +1,72 @@
+name: Every log-in, each night
+
+# Presses nothing and registers nothing: scripts/check-logins.mjs asks each
+# company whether the page behind its Log In button is still there, and
+# scripts/plan-logins.mjs starts each plan's log-in and stops at its page. What
+# is broken goes in one issue (scripts/report-logins.mjs), closed when it works.
+on:
+  schedule:
+    - cron: '23 8 * * *' # 2:23 in Chicago in winter
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/check-logins.mjs'
+      - 'scripts/report-logins.mjs'
+      - 'scripts/plan-logins.mjs'
+      - '.github/workflows/nightly-logins.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Every log-in page answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@harness/core' build
+      - name: The apps in the Store
+        run: node scripts/check-logins.mjs --out=logins.json --pause=${{ github.event_name == 'pull_request' && '5' || '120' }}
+      - name: The plans
+        if: always()
+        run: node scripts/plan-logins.mjs --out=plans.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: logins
+          path: |
+            logins.json
+            plans.json
+          retention-days: 30
+
+  tell:
+    name: Say what broke
+    needs: check
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        continue-on-error: true
+        with:
+          name: logins
+      - run: node scripts/report-logins.mjs logins.json plans.json --do-it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELL: brandononchain

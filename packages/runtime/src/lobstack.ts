@@ -91,11 +91,13 @@ import {
 import { ToolArgsGate } from './toolArgs.js';
 import {
   DEFAULT_WINDOW_TOKENS,
-  REFUSED_SHARE,
+  MAX_REFITS,
   WINDOW_SHARE,
   capToolResult,
   fitTranscript,
   isContextRefusal,
+  refitShare,
+  shortArguments,
   transcriptBudget,
   windowFromRefusal,
   type TranscriptView,
@@ -298,6 +300,11 @@ const GATEWAY_VIEW: TranscriptView<WireMessage> = {
   role: (m) => m.role,
   text: (m) => (typeof m.content === 'string' ? m.content : null),
   withText: (m, text) => ({ ...m, content: text }) as WireMessage,
+  shortCalls: (m) => {
+    if (m.role !== 'assistant' || !m.tool_calls?.length) return null;
+    const short = m.tool_calls.map((c) => shortArguments(c.function.arguments));
+    return short.some(Boolean) ? { ...m, tool_calls: m.tool_calls.map((c, i) => (short[i] ? { ...c, function: { ...c.function, arguments: short[i]! } } : c)) } : null;
+  },
 };
 
 /**
@@ -1247,7 +1254,7 @@ class LobstackSession implements RuntimeSession {
     let model = asked;
     let fellBackFrom: string | null = null;
     /* Refitted and asked again once when the provider says the request is too long, before any fallback. */
-    let refitted = false;
+    let refusals = 0;
 
     /*
      * Who this call is billed to, read now rather than at session start: the
@@ -1320,11 +1327,11 @@ class LobstackSession implements RuntimeSession {
         }
         const deliberate = await isDeliberateRefusal(sent.res);
         const said = await gatewayError(sent.res);
-        if (!refitted && !deliberate && isContextRefusal(said)) {
+        if (refusals < MAX_REFITS && !deliberate && isContextRefusal(said)) {
           const window = windowFromRefusal(said);
           if (window) this.windows.set(model, window);
-          refitted = true;
-          this.fitContext(model, tools, REFUSED_SHARE);
+          refusals += 1;
+          this.fitContext(model, tools, refitShare(refusals));
           inputTokens = estimateTokens({ messages: this.state.messages, tools });
           continue;
         }

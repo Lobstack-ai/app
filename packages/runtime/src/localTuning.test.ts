@@ -411,6 +411,18 @@ describe('the local engine on the wire', () => {
     expect(events.some((e) => e.type === 'error')).toBe(false);
   });
 
+  it('is made smaller again when once was not enough, and says so when nothing helps', async () => {
+    const long = () => new Response(JSON.stringify({ error: { code: 400, message: 'request (32779 tokens) exceeds the available context size (32768 tokens), try increasing it' } }), { status: 400 });
+    const twice = server([long, long, () => say('Here.')]);
+    const events = await turn(createLocalRuntime({ fetchImpl: twice.fetchImpl }), spec(appTools([])), 'Hello there.');
+    expect(twice.bodies).toHaveLength(3);
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    const never = server([long, long, long, long]);
+    const last = await turn(createLocalRuntime({ fetchImpl: never.fetchImpl }), spec(appTools([])), 'Hello there.');
+    expect(never.bodies).toHaveLength(4);
+    expect(last.some((e) => e.type === 'error')).toBe(true);
+  });
+
   it('arguments that do not parse reach the model as an error it can fix, and nothing runs', async () => {
     const ran: Array<{ name: string; args: unknown }> = [];
     const { bodies, fetchImpl } = server([

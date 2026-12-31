@@ -7,6 +7,8 @@ import {
   capToolResult,
   fitTranscript,
   isContextRefusal,
+  refitShare,
+  shortArguments,
   transcriptBudget,
   windowFromRefusal,
   type TranscriptView,
@@ -154,5 +156,47 @@ describe('fitting a transcript', () => {
     const r = fitTranscript(ms, view, 50_000);
     expect(performance.now() - t0).toBeLessThan(1_000);
     expect(estimateTokens(r.messages)).toBeLessThanOrEqual(50_000);
+  });
+});
+
+describe('a long job in one turn', () => {
+  /** Thirty steps, each writing a file and hearing that it was saved. */
+  type Step = { role: 'user' | 'assistant' | 'tool'; content: string | null; args?: string };
+  const steps: TranscriptView<Step> = {
+    role: (m) => m.role,
+    text: (m) => m.content,
+    withText: (m, content) => ({ ...m, content }),
+    shortCalls: (m) => {
+      const args = m.args ? shortArguments(m.args) : null;
+      return args ? { ...m, args } : null;
+    },
+  };
+  const job = (): Step[] => [
+    { role: 'user', content: 'Build it from docs/spec.md.' },
+    ...Array.from({ length: 30 }, (_, i): Step[] => [
+      { role: 'assistant', content: null, args: JSON.stringify({ path: `src/part${i}.js`, content: big(3_000) }) },
+      { role: 'tool', content: i === 4 ? 'The person said no to this.' : `Saved. ${big(500, 'y')}` },
+    ]).flat(),
+  ];
+
+  it('keeps every step and what was refused, and loses what the early ones carried', () => {
+    const before = job();
+    const fit = fitTranscript(before, steps, 8_000);
+    expect(estimateTokens(fit.messages)).toBeLessThanOrEqual(8_000);
+    expect(fit.messages).toHaveLength(before.length);
+    const first = JSON.parse(fit.messages[1]!.args!) as { path: string; content: string };
+    expect(first.path).toBe('src/part0.js');
+    expect(first.content.length).toBeLessThan(300);
+    expect(fit.messages.map((m) => m.content)).toContain('The person said no to this.');
+    /* What it is in the middle of is as it was. */
+    expect(fit.messages.slice(-4)).toEqual(before.slice(-4));
+  });
+  it('cuts long texts wherever they are, and leaves what it can’t read alone', () => {
+    expect(JSON.parse(shortArguments(JSON.stringify({ edits: [{ find: 'a', put: big(900) }] }))!)).toEqual({ edits: [{ find: 'a', put: expect.stringMatching(/^x{150} … \[shortened/) }] });
+    expect(shortArguments(`{"content": "${big(900)}`)).toBeNull();
+    expect(shortArguments(JSON.stringify({ path: 'a.txt' }))).toBeNull();
+  });
+  it('asks for less each time it is told that is too long', () => {
+    expect([0, 1, 2, 3].map((n) => Math.round(refitShare(n) * 100))).toEqual([75, 55, 39, 27]);
   });
 });

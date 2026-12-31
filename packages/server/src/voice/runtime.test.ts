@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { VoiceInstallFailed } from './model.js';
+import { VoiceInstallFailed } from './download.js';
 import {
   RUNTIME_FILES,
   installVoiceRuntime,

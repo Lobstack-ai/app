@@ -13,6 +13,10 @@
  * In between, it presses Log In for every plan and looks at what comes up:
  * 0.13.0 opened no page at all for OpenRouter, and nothing here had looked.
  * Mac: the app out of its disk image, and what Gatekeeper says about it.
+ * Linux: the same as Windows, from its .deb, on a screen, a pair of speakers
+ * and a microphone that are only programs. Its window is WebKit's own, which
+ * lets nobody use a microphone unless the app says so: 0.14.0 didn't, and a
+ * person with a mouse was the first to find that.
  *
  * It clears Lobstack's own folders between the two, so it only runs where it is
  * told the computer is a throwaway one (CI, or --throwaway).
@@ -32,6 +36,7 @@ const OUT = resolve(arg('out') ?? 'installed-app');
 const HEALTH = 'http://127.0.0.1:8787';
 const START_MS = 120_000;
 const win = process.platform === 'win32';
+const linux = process.platform === 'linux';
 
 if (!process.env.CI && !process.argv.includes('--throwaway')) {
   console.error('This installs and removes Lobstack, and clears its folders. Pass --throwaway on a computer where that is fine.');
@@ -67,7 +72,7 @@ const health = async () => {
 };
 const down = () => until('Lobstack to stop', 30_000, async () => !(await health().catch(() => null)));
 
-const DATA = win ? process.env.APPDATA : join(homedir(), 'Library', 'Application Support');
+const DATA = win ? process.env.APPDATA : linux ? (process.env.XDG_DATA_HOME ?? join(homedir(), '.local/share')) : join(homedir(), 'Library', 'Application Support');
 const NEW = join(DATA, 'LobstackOS');
 const OLD = join(DATA, 'agent-harness');
 function clear() {
@@ -96,6 +101,7 @@ const DEBUG_PORT = 9333;
 const ours = (t) => /^https?:\/\/tauri\.localhost|^tauri:/.test(t.url);
 const pages = async () => (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`, { signal: AbortSignal.timeout(3_000) })).json()).filter((t) => t.type === 'page' && !/^about:|^devtools/.test(t.url));
 async function page(expression, shot, pick = ours, keys = null) {
+  if (linux) return linuxPage(expression, shot, keys);
   const target = (await pages()).find(pick);
   if (!target) return null;
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -135,6 +141,7 @@ function usable() {
 }
 /** A picture of the whole screen, for a window nobody can look inside. */
 function screen(shot) {
+  if (linux) return void run('import', ['-window', 'root', join(OUT, `${shot}-screen.png`)], { may: true });
   const file = join(OUT, `${shot}-screen.png`).replace(/'/g, "''");
   const said = run('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $i.Save('${file}')`], { may: true });
   if (said) say(`no picture of the screen: ${said.slice(0, 200)}`);
@@ -145,7 +152,7 @@ async function working(shot, before, mine = true) {
   say('the window says it can be used');
   await wait(3_000);
   screen(shot);
-  const inside = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
+  const inside = linux || (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false));
   if (!inside) return void say('its page can’t be read from here, so the picture is what there is to look at');
   const text = await until('the desktop to draw', 60_000, async () => {
     const seen = await page(`(() => { const t = document.body.innerText.trim(); return document.querySelector('.lobos') && t.length > 40 && !/^(Starting|Opening|Connecting)/i.test(t) ? t : null; })()`);
@@ -193,11 +200,14 @@ async function loggingIn() {
   await pressed('Settings');
   await pressed('Models and Plans', '#win-settings');
   /* The providers fold out of one row. */
-  await pressed('Providers…', '#win-settings');
+  await wait(1_000);
+  if (!(await page(`/OpenRouter/.test(document.querySelector('#win-settings')?.innerText ?? '')`))) await pressed('Providers…', '#win-settings');
   await wait(600);
   screen('providers');
   const missing = [];
   for (const [name, host] of PLANS) {
+    /* For a network that lets no program log in to one of them. */
+    if (arg('without')?.split(',').includes(name)) continue;
     try {
       await until(`${name}'s Log In`, 20_000, () =>
         page(`(() => {
@@ -222,6 +232,15 @@ async function loggingIn() {
         screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}`);
         say(`${name}: already logged in on this computer, and Lobstack found that`);
         await press("Don’t Allow", '[role=dialog]');
+        await wait(1_500);
+        continue;
+      }
+      if (linux) {
+        /* It is a window of its own here, and the driver only looks inside the app's. */
+        await wait(5_000);
+        screen(`log-in-${name.toLowerCase().replace(/ /g, '-')}`);
+        say(`${name}: ${at} after ${Math.round((Date.now() - began) / 1000)} seconds`);
+        await press('Cancel', '[role=dialog]');
         await wait(1_500);
         continue;
       }
@@ -389,6 +408,126 @@ async function windows() {
   await quit();
 }
 
+/* ---------------- Linux ---------------- */
+
+const DRIVER = 'http://127.0.0.1:4460';
+let session = null;
+async function drive(method, path, body) {
+  const res = await fetch(`${DRIVER}${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(130_000) });
+  const { value } = await res.json();
+  if (!res.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 400));
+  return value;
+}
+async function linuxPage(expression, shot, keys) {
+  if (!session) return null;
+  const value = await drive('POST', `/session/${session}/execute/sync`, { script: `return (${expression})`, args: [] });
+  if (keys) {
+    const [on] = Object.values(await drive('GET', `/session/${session}/element/active`));
+    await drive('POST', `/session/${session}/element/${on}/value`, { text: `${keys}\uE007` });
+  }
+  if (shot) writeFileSync(join(OUT, `${shot}.png`), Buffer.from(await drive('GET', `/session/${session}/screenshot`), 'base64'));
+  return value;
+}
+const helpers = [];
+const helper = (cmd, args) => {
+  const child = spawn(cmd, args, { stdio: 'ignore' });
+  child.on('error', (err) => say(`${cmd} didn't start: ${err.message}`));
+  helpers.push(child);
+  return child;
+};
+const asRoot = (cmd, args) => (process.getuid() === 0 ? run(cmd, args) : run('sudo', [cmd, ...args]));
+const PROGRAM = '/usr/bin/harness-desktop';
+async function openLinux() {
+  if (!existsSync(PROGRAM)) throw new Error('The package put no program there');
+  session = (await drive('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: PROGRAM, args: [] } } } })).sessionId;
+}
+async function quitLinux() {
+  await drive('DELETE', `/session/${session}`).catch(() => undefined);
+  session = null;
+  run('pkill', ['-x', basename(PROGRAM)], { may: true });
+  await down();
+}
+
+async function linuxApp() {
+  const file = readdirSync(join(BUNDLE, 'deb')).find((f) => f.endsWith('.deb'));
+  if (!file) throw new Error('There is no package to try');
+  const deb = join(BUNDLE, 'deb', file);
+  /* Something to move windows about, a pair of speakers, and a microphone that hears what is played to "mouth". */
+  helper('openbox', []);
+  helper('pulseaudio', ['--exit-idle-time=-1', '--disallow-exit', '-n', '-L', 'module-native-protocol-unix', '-L', 'module-null-sink sink_name=room', '-L', 'module-null-sink sink_name=mouth', '-L', 'module-virtual-source source_name=mic master=mouth.monitor']);
+  await until('the speakers and the microphone', 20_000, () => /mouth/.test(run('pactl', ['list', 'short', 'sinks'], { may: true })));
+  run('pactl', ['set-default-sink', 'room']);
+  run('pactl', ['set-default-source', 'mic']);
+  Object.assign(process.env, { TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' });
+  helper('WebKitWebDriver', ['--port=4460']);
+  await until('the driver', 20_000, () => fetch(`${DRIVER}/status`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok));
+
+  console.log(`\nA computer that never had Lobstack: ${file}`);
+  clear();
+  asRoot('dpkg', ['-i', deb]);
+  let seen = usable();
+  await openLinux();
+  await started(VERSION);
+  await working('1-new', seen);
+  if (!existsSync(NEW)) throw new Error('Its folder is not called LobstackOS');
+  console.log('\nLogging in to each plan');
+  await loggingIn();
+  await browsing();
+  const shot = async (name) => screen(name);
+  let said = null;
+  if (process.argv.includes('--voice')) {
+    console.log('\nSpeaking');
+    said = await speak({ page, say, shot });
+  }
+  await quitLinux();
+  seen = usable();
+  await openLinux();
+  await started(VERSION);
+  await working('2-opened-again', seen);
+  if (said) {
+    console.log('\nHearing it, through the microphone');
+    const sound = join(mkdtempSync(join(tmpdir(), 'mic-')), 'said.wav');
+    writeFileSync(sound, said.wav);
+    const talking = helper('sh', ['-c', 'while :; do paplay -d mouth "$0"; sleep 0.3; done', sound]);
+    await hear({ page, say, shot, seconds: said.seconds });
+    talking.kill();
+  }
+  await quitLinux();
+
+  console.log('\nTaking it off again');
+  asRoot('dpkg', ['-r', 'lobstack']);
+  if (existsSync(PROGRAM)) throw new Error('The program is still there');
+  if (!existsSync(join(NEW, 'workspaces'))) throw new Error('What the person made was deleted with the program');
+  say('the program is gone, and what the person made is kept');
+  clear();
+
+  console.log('\nA computer with the last version on it');
+  const dir = mkdtempSync(join(tmpdir(), 'last-'));
+  run('gh', ['release', 'download', '--repo', 'Lobstack-ai/app', '--pattern', '*_amd64.deb', '--dir', dir]);
+  const before = readdirSync(dir)[0];
+  say(`that is ${before}`);
+  asRoot('dpkg', ['-i', join(dir, before)]);
+  seen = usable();
+  await openLinux();
+  await started(null);
+  await working('3-last-version', seen, false);
+  const spaces = readdirSync(join(NEW, 'workspaces'));
+  writeFileSync(join(NEW, 'kept.txt'), 'something of theirs');
+
+  console.log('\nUpdated');
+  await quitLinux();
+  asRoot('dpkg', ['-i', deb]);
+  seen = usable();
+  await openLinux();
+  await started(VERSION);
+  await working('4-updated', seen);
+  if (readFileSync(join(NEW, 'kept.txt'), 'utf8') !== 'something of theirs') throw new Error('What was there did not come along');
+  const now = readdirSync(join(NEW, 'workspaces'));
+  if (spaces.some((s) => !now.includes(s))) throw new Error(`Workspaces went missing: ${spaces} became ${now}`);
+  say('everything came along');
+  await quitLinux();
+}
+
 /* ---------------- Mac ---------------- */
 
 async function mac() {
@@ -431,17 +570,24 @@ async function mac() {
 try {
   if (win) await windows();
   else if (process.platform === 'darwin') await mac();
+  else if (linux) await linuxApp();
   else say('There is nothing to try on this system');
   console.log('\nThe finished app installs, opens and updates.');
 } catch (err) {
   console.error(`\n::error title=The finished app does not work::${err.message.split('\n')[0]}`);
   console.error(err.stack);
   logs();
+  if (linux) {
+    screen('at-the-end');
+    await linuxPage('document.body.innerText', 'at-the-end').then((t) => console.log(`\nThe window at the end:\n${String(t).slice(0, 2_000)}`), () => undefined);
+    run('pkill', ['-x', basename(PROGRAM)], { may: true });
+  }
   if (win) {
     console.log(run('tasklist', ['/FI', 'IMAGENAME eq Lobstack.exe'], { may: true }));
     await page('document.body.innerText', 'at-the-end').then((t) => console.log(`\nThe window at the end:\n${t}`), () => console.log('\nThe window could not be read'));
   }
   process.exitCode = 1;
 }
+for (const child of helpers) child.kill();
 /* A program it started must not keep the step open. */
 setTimeout(() => process.exit(), 1_000);

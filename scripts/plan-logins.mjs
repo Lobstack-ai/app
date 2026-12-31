@@ -5,6 +5,7 @@
  *
  *   node scripts/plan-logins.mjs                 # Claude, ChatGPT, Copilot, Grok
  *   node scripts/plan-logins.mjs --only=grok
+ *   node scripts/plan-logins.mjs --out=plans.json  # for the nightly check
  *
  * WHY. "None of these plan logins work, doesn't open browser" (Brandon, 0.12.1
  * on Windows, 2026-12-28). LobstackOS shows each company's page inside itself,
@@ -79,6 +80,7 @@ const PLANS = {
   kimi: [() => new KimiProgram(of('kimi')), /(^|\.)kimi\.(ai|com)$/],
 };
 let bad = 0;
+const results = [];
 for (const [name, [make, host]] of Object.entries(PLANS)) {
   if (only && !only.includes(name)) continue;
   const before = new Set(browsers());
@@ -111,6 +113,9 @@ for (const [name, [make, host]] of Object.entries(PLANS)) {
       /* It went with another. */
     }
   }
+  results.push({ kind: `plan:${name}`, name: { claude: 'Claude', codex: 'ChatGPT', copilot: 'GitHub Copilot', grok: 'Grok', kimi: 'Kimi' }[name], offered: true, ok, said: page ? `It asks for ${page.host}${page.pathname}${opened.length ? ' in the wrong browser' : ''}` : `No page came. ${wrong}` });
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${page ? `${page.host}${page.pathname}${code ? ', with a code' : ''}` : `no page. ${wrong}`}${opened.length ? `. It also opened the computer's browser` : ''} (${Math.round((Date.now() - began) / 1000)} s with installing)`);
 }
+const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6);
+if (out) writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), broken: results.filter((r) => !r.ok), mended: [], results }, null, 2));
 process.exit(bad || !standIn ? 1 : 0);

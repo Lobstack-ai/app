@@ -1,6 +1,7 @@
+import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { ErrorCodes, HEAR_MAX_S, HEAR_RATE, ProtocolError } from '@harness/core';
-import { voiceDir, voiceState } from './model.js';
+import { earsHere, voiceDir } from './model.js';
 import { runtimeState } from './runtime.js';
 import { voiceWorker } from './speak.js';
 
@@ -13,12 +14,17 @@ import { voiceWorker } from './speak.js';
  * a browser. Here it works for the app, a browser and your phone alike, and a
  * long recording doesn't hold the window still while it is worked out.
  */
-export type ToListener = { hear: number; dir: string; sound: ArrayBuffer; long: boolean };
+export type ToListener = { hear: number; dir: string; sound: ArrayBuffer; long: boolean; threads: number; likely: string[] };
 export type FromListener = { id: number; text: string } | { id: number; problem: string };
+
+/** Half of what the computer has, so the rest of it stays quick. */
+const THREADS = Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2)));
+/** English, and the language this computer is set to. */
+const LIKELY = [...new Set(['en', new Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0]!.toLowerCase()])];
 
 /** Heard nothing for this long: let its memory go. */
 const IDLE_MS = 3 * 60_000;
-export const earsReady = (dir = voiceDir()): boolean => voiceState(dir) === 'installed' && runtimeState(dir) === 'installed';
+export const earsReady = (dir = voiceDir()): boolean => earsHere(dir) !== null && runtimeState(dir) === 'installed';
 
 export class Listener {
   #worker: Worker | null = null;
@@ -40,7 +46,7 @@ export class Listener {
     if (this.#idle) clearTimeout(this.#idle);
     return new Promise((ok, no) => {
       this.#on.set(id, { ok, no });
-      this.#ear().postMessage({ hear: id, dir: this.dir(), sound: sound.buffer, long: n > 29 * HEAR_RATE } satisfies ToListener, [sound.buffer]);
+      this.#ear().postMessage({ hear: id, dir: this.dir(), sound: sound.buffer, long: n > 29 * HEAR_RATE, threads: THREADS, likely: LIKELY } satisfies ToListener, [sound.buffer]);
     });
   }
 

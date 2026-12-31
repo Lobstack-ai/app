@@ -1,233 +1,120 @@
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { join } from 'node:path';
-
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { availableParallelism, totalmem } from 'node:os';
+import { dirname, join } from 'node:path';
 import { engineDir } from '../config.js';
+import { download, VoiceInstallFailed, type FetchOpts } from './download.js';
 
 /**
- * Getting a speech model onto the machine, when the installer did not bring one.
+ * The model that writes down what you say, fetched the first time somebody
+ * presses a microphone. It isn't in the installer: most people never talk to
+ * their computer, and it is bigger than the app. It goes in `engineDir()`, in
+ * the data folder, because the app's own folder can't be written to.
  *
- * WHY IT IS NOT SHIPPED
+ * Two sizes of OpenAI's Whisper (Apache-2.0), and both know about a hundred
+ * languages, though not all well. Tried 2026-12-30 with this engine on people
+ * reading out loud (FLEURS), as the share of words that came out wrong. Few
+ * clips, so only big differences mean something:
  *
- * The same bargain the browser connector makes, for the same reason: most
- * people will never hold the microphone button down, and adding forty
- * megabytes to every installer for a feature most people skip is a bad trade.
- * See `connectors/browserEngine.ts` — this follows its shape deliberately, so
- * there is one story in this codebase for "fetched the first time you use it"
- * rather than two.
+ *                            English   Spanish  French   Hindi
+ *   tiny.en, before          10.5%        -       -        -     23 English clips
+ *   base                      7.7%      28.7%   25.2%   useless  five of the others
+ *   small                       -       26.7%   10.8%    56%
  *
- * WHERE IT GOES
+ * English on ten clips: tiny.en 17.0%, base 11.5%, small 7.3%. Small takes
+ * three times as long, so only a computer that can keep up gets it.
  *
- * `engineDir()`, in the data directory, NOT `resourceDir()`. The resource
- * directory is Program Files or /Applications: read-only to the user on
- * Windows, and writing into it breaks the code signature on macOS.
- *
- * WHY THE FILE LIST IS WRITTEN OUT HERE
- *
- * transformers.js can fetch a model itself, from a bare repository name. This
- * fetches the files instead, from a list, because a list is the only thing
- * that makes three otherwise-impossible things possible: saying how large the
- * download is BEFORE starting it, reporting progress through it, and noticing
- * that what arrived is not what was expected.
- *
- * The byte counts are not estimates and were not typed from memory. They were
- * read from the Hub, file by file, and they are the integrity check: there is
- * no published checksum for these artefacts, so size is what there is. It is a
- * weak hash and it is not nothing — the failure it actually prevents is a
- * proxy or a captive portal returning an HTML error page with a 200, which is
- * otherwise saved as `encoder_model_quantized.onnx` and fails much later,
- * inside the ONNX runtime, as something unreadable about protobuf.
+ * The files are named here instead of asked for by the library, so the size is
+ * known before it starts, and what arrives is what was meant.
  */
-
-/** Where the model files live once they are on disk. */
-export function voiceDir(): string {
-  return join(engineDir(), 'whisper');
-}
+export const voiceDir = (): string => join(engineDir(), 'whisper');
 
 export interface ModelFile {
-  /** Path within the repository, and within `voiceDir()`. The two match. */
+  /** In the repository, and in `voiceDir()`. */
   path: string;
   bytes: number;
+  sha256: string;
 }
-
-/**
- * The model, pinned by name and by the size of every file in it.
- *
- * `tiny.en` quantised, chosen over the alternatives on measured size:
- *
- *   tiny.en    41.8 MiB
- *   base.en    76.2 MiB
- *   small.en  240.6 MiB
- *
- * English-only, because the `.en` models are meaningfully better than the
- * multilingual ones of the same size at the one thing they do. Changing this
- * is a two-line edit here plus new byte counts, and `sizeOf()` will refuse the
- * download rather than half-apply it if the counts are not updated with it.
- */
-export const MODEL_REPO = 'onnx-community/whisper-tiny.en';
-
-export const MODEL_FILES: readonly ModelFile[] = [
-  { path: 'onnx/encoder_model_quantized.onnx', bytes: 10_124_993 },
-  { path: 'onnx/decoder_model_merged_quantized.onnx', bytes: 30_718_858 },
-  { path: 'tokenizer.json', bytes: 2_405_679 },
-  { path: 'tokenizer_config.json', bytes: 282_662 },
-  { path: 'merges.txt', bytes: 456_318 },
-  { path: 'normalizer.json', bytes: 52_666 },
-  { path: 'added_tokens.json', bytes: 34_604 },
-  { path: 'special_tokens_map.json', bytes: 2_173 },
-  { path: 'config.json', bytes: 2_197 },
-  { path: 'generation_config.json', bytes: 1_646 },
-  { path: 'preprocessor_config.json', bytes: 339 },
-];
-
-/** Total bytes to fetch, so a person can be told before rather than after. */
-export function downloadBytes(files: readonly ModelFile[] = MODEL_FILES): number {
-  return files.reduce((n, f) => n + f.bytes, 0);
+export interface EarsModel {
+  id: 'base' | 'small';
+  /** Pinned to one version of it. */
+  from: string;
+  files: readonly ModelFile[];
 }
+const file = (path: string, bytes: number, sha256: string): ModelFile => ({ path, bytes, sha256 });
+/* The same in both. */
+const TOKENIZER = file('tokenizer.json', 2_480_466, '27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566');
+const SOUND = file('preprocessor_config.json', 339, 'a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d');
+export const EARS: Record<EarsModel['id'], EarsModel> = {
+  base: {
+    id: 'base',
+    from: 'https://huggingface.co/onnx-community/whisper-base/resolve/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c',
+    files: [
+      file('onnx/encoder_model_quantized.onnx', 23_201_314, '5862993336bf33acd23736071aae2b32261d3b1b2f37780194460d4ef974dd46'),
+      file('onnx/decoder_model_merged_quantized.onnx', 53_693_315, 'fa3ef9902734ce5ae6f9ef2bdb2ba9a6c4b5785b09f4f420ce036573dc9d090b'),
+      TOKENIZER,
+      SOUND,
+      file('tokenizer_config.json', 282_682, '2e036e4dbacfdeb7242c7d4ec4149f4a16e86026048f94d1637e3a8ee9c6a573'),
+      file('config.json', 2_243, 'f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b'),
+      file('generation_config.json', 3_832, '61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0'),
+    ],
+  },
+  small: {
+    id: 'small',
+    from: 'https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732',
+    files: [
+      file('onnx/encoder_model_quantized.onnx', 92_326_160, 'a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92'),
+      file('onnx/decoder_model_merged_quantized.onnx', 156_750_845, 'ec07c3cbb64172c39791e26ee870a65ac22b458c36722bfe2776b3dbf741e0c9'),
+      TOKENIZER,
+      SOUND,
+      file('tokenizer_config.json', 282_683, '2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce'),
+      file('config.json', 2_227, '457854d452f17661e197d74aee12b8e74fb75ba30ebfaa7426d0d61ea1e08a18'),
+      file('generation_config.json', 3_893, 'f538b28220c6a6d6f1af1458d4141cacb4ef4963df3de98a19490440c412ddf0'),
+    ],
+  },
+};
 
-/**
- * Is the model on this machine, and all of it?
- *
- * Every file is checked, and checked by size. A half-finished download leaves
- * real files with real names, and "the directory exists" would call that
- * installed — then fail inside the ONNX runtime with something about protobuf,
- * which tells the person nothing they can act on.
- */
-export function voiceState(dir = voiceDir()): 'installed' | 'missing' | 'partial' {
-  let found = 0;
-  for (const f of MODEL_FILES) {
-    const p = join(dir, f.path);
-    if (existsSync(p) && statSync(p).size === f.bytes) found += 1;
-  }
-  if (found === MODEL_FILES.length) return 'installed';
-  return found === 0 ? 'missing' : 'partial';
-}
+/** The better one takes 1.7 GB of memory while it listens, and is slow on fewer than eight threads. */
+export const earsFor = (threads = availableParallelism(), memory = totalmem()): EarsModel => (threads >= 8 && memory >= 15 * 1024 ** 3 ? EARS.small : EARS.base);
 
-export interface Progress {
-  /** Bytes fetched so far, across every file. */
-  done: number;
-  total: number;
-  /** The file currently in flight, for a line that changes while it works. */
-  file: string;
-}
+const here = (dir: string, f: ModelFile): boolean => {
+  const at = join(dir, f.path);
+  return existsSync(at) && statSync(at).size === f.bytes;
+};
+/** Which one is on this computer, all of it. A download that stopped leaves some files, and some isn't enough. */
+export const earsHere = (dir = voiceDir()): EarsModel | null => [EARS.small, EARS.base].find((m) => m.files.every((f) => here(dir, f))) ?? null;
 
-/** Why a model could not be fetched, phrased for the person who asked for it. */
-export class VoiceInstallFailed extends Error {}
+export const downloadBytes = (model = earsFor()): number => model.files.reduce((n, f) => n + f.bytes, 0);
 
-/** Something is already fetching it; a second attempt would fight the first. */
+/** Pressing the microphone twice must not start two downloads into one folder. */
 let inFlight: Promise<void> | null = null;
-
-/**
- * Fetch every missing file, verify each one, and put it in place.
- *
- * Concurrency is the interesting case and it is not hypothetical: holding the
- * microphone button, letting go, and holding it again before the first install
- * finishes is an ordinary thing for a person to do. Two downloads into one
- * directory interleave partial writes of the same filenames. So a second
- * caller joins the first rather than starting anything.
- *
- * Each file is written under a temporary name and renamed into place only once
- * its length is right. `rename` within a directory is atomic, so the model is
- * never observed half-written by `voiceState` — it is either the right size
- * under the right name or it is not there at all.
- */
-export async function installVoiceModel(opts: {
-  dir?: string;
-  /** Injected so the failure path can be tested without a network. */
-  fetchFile?: (url: string) => Promise<Response>;
-  onProgress?: (p: Progress) => void;
-  baseUrl?: string;
-} = {}): Promise<void> {
-  if (inFlight) return inFlight;
-  inFlight = run(opts).finally(() => {
+export function installVoiceModel(opts: FetchOpts & { model?: EarsModel; /** Off only in tests, whose files are the right length and nothing else. */ sums?: boolean } = {}): Promise<void> {
+  return (inFlight ??= run(opts).finally(() => {
     inFlight = null;
-  });
-  return inFlight;
+  }));
 }
 
-async function run(opts: {
-  dir?: string;
-  fetchFile?: (url: string) => Promise<Response>;
-  onProgress?: (p: Progress) => void;
-  baseUrl?: string;
-}): Promise<void> {
+/** Everything that isn't here yet. Each file gets its name only once it is whole and is the right one. */
+async function run(opts: Parameters<typeof installVoiceModel>[0] = {}): Promise<void> {
   const dir = opts.dir ?? voiceDir();
-  const get = opts.fetchFile ?? ((url: string) => fetch(url));
-  const base = opts.baseUrl ?? `https://huggingface.co/${MODEL_REPO}/resolve/main`;
-  const total = downloadBytes();
-  let done = 0;
-
-  for (const f of MODEL_FILES) {
-    const target = join(dir, f.path);
-    // Already here and the right length: count it and move on. This is what
-    // makes a retry after a failure cheap rather than a fresh forty megabytes.
-    if (existsSync(target) && statSync(target).size === f.bytes) {
-      done += f.bytes;
-      opts.onProgress?.({ done, total, file: f.path });
-      continue;
+  const model = opts.model ?? earsFor();
+  const total = downloadBytes(model);
+  let received = model.files.filter((f) => here(dir, f)).reduce((n, f) => n + f.bytes, 0);
+  opts.onProgress?.(received, total);
+  for (const f of model.files) {
+    if (here(dir, f)) continue;
+    const data = await download(`${model.from}/${f.path}`, opts, (n) => {
+      received += n;
+      opts.onProgress?.(Math.min(received, total), total);
+    });
+    /* A network's own log-in page answers 200 too, and saved under this name it would fail much later, about something else. */
+    if (data.length !== f.bytes || (opts.sums !== false && createHash('sha256').update(data).digest('hex') !== f.sha256)) {
+      throw new VoiceInstallFailed('What came back isn’t the listening model. If this network has a log-in page of its own, log in to it first, then try again');
     }
-
-    mkdirSync(join(target, '..'), { recursive: true });
-    const temp = `${target}.${process.pid}.part`;
-
-    let res: Response;
-    try {
-      res = await get(`${base}/${f.path}`);
-    } catch (err) {
-      throw new VoiceInstallFailed(
-        `Could not reach the model host while fetching ${f.path}: ${describe(err)}`,
-      );
-    }
-    if (!res.ok) {
-      throw new VoiceInstallFailed(
-        `The model host answered ${res.status} for ${f.path}. ` +
-          `Nothing was installed; holding the microphone button will try again.`,
-      );
-    }
-    if (!res.body) {
-      throw new VoiceInstallFailed(`The model host sent no content for ${f.path}.`);
-    }
-
-    try {
-      await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(temp));
-    } catch (err) {
-      rmSync(temp, { force: true });
-      throw new VoiceInstallFailed(`The download of ${f.path} stopped early: ${describe(err)}`);
-    }
-
-    /*
-     * Checked BEFORE the rename, so a wrong file never takes the real name.
-     *
-     * The case this catches in practice is not corruption, it is a proxy or a
-     * captive portal answering 200 with an HTML sign-in page. That saves
-     * cleanly, is the wrong thing entirely, and without this would surface
-     * much later as an unreadable protobuf.
-     */
-    const got = statSync(temp).size;
-    if (got !== f.bytes) {
-      rmSync(temp, { force: true });
-      throw new VoiceInstallFailed(
-        `${f.path} came back as ${got} bytes and should be ${f.bytes}. ` +
-          `That usually means something between here and the model host answered ` +
-          `instead of it — a proxy, or a network sign-in page. Nothing was installed.`,
-      );
-    }
-
-    renameSync(temp, target);
-    done += f.bytes;
-    opts.onProgress?.({ done, total, file: f.path });
+    const at = join(dir, f.path);
+    mkdirSync(dirname(at), { recursive: true });
+    const temp = `${at}.${process.pid}.part`;
+    writeFileSync(temp, data);
+    renameSync(temp, at);
   }
-}
-
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
