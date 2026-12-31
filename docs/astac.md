@@ -85,6 +85,8 @@ A program that uses `ask each` shows its whole list on one card, such as "Pay 4 
 
 When a new version of an agent checks less than the one you have, its card says which check is gone. If the check is about who or how much, one press keeps it as a rule, and then it holds for every agent.
 
+Before you see a program's install card, Astac tries to fool it. It runs the program's tests again with one thing changed at a time, the way a stranger would change it: another sender, an address that only looks right, an amount a cent past a line in the program, the same bill twice, an empty email, an AI model talked into the opposite answer. For an update, the card says where it's easier to fool than the version you have. For a new agent, it says what somebody you don't know could get it to ask you for. Runs you keep are tried this way too. Coach drops a version that is easier to fool, and Builder fixes what it finds before you see it. It tries these and nothing else, and only what the tests or the kept runs read.
+
 An agent that has done the same job the same way three times offers, once, to make it a program. Trying it uses that agent's own model to write it and runs it against what those past runs really got back, where nothing real happens. It is offered only for jobs done with connected apps and web pages, because a program has a folder of its own and can't reach the agent's files.
 
 An address with something private in it, such as words from a file or an email, asks before it's opened, because opening it tells the website. It doesn't ask when the program's `sites` line says what goes there, which you saw when you installed it.
