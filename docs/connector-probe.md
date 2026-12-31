@@ -499,3 +499,80 @@ drafts and does not publish.
 
 **No tool was called.** Tool names in the catalogue are from each vendor's docs, or left empty where
 the docs do not name them.
+
+## 2026-12-30: the second store batch, twenty-nine more
+
+Probed 2026-12-31T05:37:25.661Z, **without registering**. Monid and Treg were asked for by name; the rest are popular
+names from a public list of connectors, each through its own company's server.
+
+**NOTHING HAS BEEN REGISTERED YET.** A server that advertises registration can still refuse us, as Hootsuite did
+in the batch before. Run this before a release, with Brandon's yes, and move any that refuses to `requested`:
+
+```sh
+NODE_USE_ENV_PROXY=1 node scripts/probe-mcp-servers.mjs --register --only="<names>"
+```
+
+What was done instead:
+
+- `scripts/check-logins.mjs` found all 27 log-ins there: each desk that registers apps was open to a form that
+  can't be read, and each log-in page answered.
+- Each company's own docs were read for a list of allowed apps. **Typeform has one** ("we may exceptionally add it to
+  our Dynamic Client Registration (DCR) allowlist"), though it passed every check above. It is not offered.
+- Bright Data, Lovable and Productboard say in their docs that an app on the person's own computer may register
+  itself with a `127.0.0.1` address.
+
+| Service | URL | Unauthenticated POST | Authorization server | DCR advertised | PKCE S256 | CIMD advertised | Registers (--register) | Authorization page | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Monid | https://mcp.monid.ai/v1 | 401 + WWW-Authenticate | https://clerk.app.monid.ai | yes | yes | no | — | — | DCR + PKCE |
+| Treg | https://treg.to/mcp/ | 401 + WWW-Authenticate | https://treg.to | yes | yes | yes | — | — | DCR + PKCE |
+| Typeform | https://api.typeform.com/mcp | 401 + WWW-Authenticate | https://api.typeform.com | yes | yes | yes | — | — | DCR + PKCE |
+| Tally | https://api.tally.so/mcp | 401 + WWW-Authenticate | https://api.tally.so/mcp | yes | yes | no | — | — | DCR + PKCE |
+| Amplitude | https://mcp.amplitude.com/mcp | 401 + WWW-Authenticate | https://mcp.amplitude.com | yes | yes | yes | — | — | DCR + PKCE |
+| Shortcut | https://mcp.shortcut.com/mcp | 401 + WWW-Authenticate | https://api.app.shortcut.com | yes | yes | yes | — | — | DCR + PKCE |
+| Whimsical | https://mcp.whimsical.com/mcp | 401 + WWW-Authenticate | https://mcp.whimsical.com | yes | yes | yes | — | — | DCR + PKCE |
+| Brevo | https://mcp.brevo.com/v1/brevo/mcp | 401 + WWW-Authenticate | https://mcp.brevo.com/oauth | yes | yes | no | — | — | DCR + PKCE |
+| MailerLite | https://mcp.mailerlite.com/mcp | 401 + WWW-Authenticate | https://mcp.mailerlite.com | yes | yes | no | — | — | DCR + PKCE |
+| Bitly | https://api-ssl.bitly.com/v4/mcp | 401 + WWW-Authenticate | https://api-ssl.bitly.com | yes | yes | no | — | — | DCR + PKCE |
+| Metricool | https://ai.metricool.com/mcp | 401 + WWW-Authenticate | https://ai.metricool.com | yes | yes | no | — | — | DCR + PKCE |
+| Readwise | https://mcp2.readwise.io/mcp | 401 + WWW-Authenticate | https://readwise.io/o/ | yes | yes | no | — | — | DCR + PKCE |
+| Raindrop.io | https://api.raindrop.io/rest/v2/ai/mcp | 401 + WWW-Authenticate | https://api.raindrop.io | yes | yes | no | — | — | DCR + PKCE |
+| OpenRouter | https://mcp.openrouter.ai/mcp | 401 + WWW-Authenticate | https://mcp.openrouter.ai | yes | yes | no | — | — | DCR + PKCE |
+| Bright Data | https://mcp.brightdata.com/mcp | 401 + WWW-Authenticate | https://brightdata.com | yes | yes | no | — | — | DCR + PKCE |
+| Better Stack | https://mcp.betterstack.com | 401 + WWW-Authenticate | https://betterstack.com | yes | yes | yes | — | — | DCR + PKCE |
+| Honeycomb | https://mcp.honeycomb.io/mcp | 401 + WWW-Authenticate | https://ui.honeycomb.io | yes | yes | yes | — | — | DCR + PKCE |
+| Sanity | https://mcp.sanity.io | 401 + WWW-Authenticate | https://mcp.sanity.io | yes | yes | no | — | — | DCR + PKCE |
+| IFTTT | https://ifttt.com/mcp | 401 + WWW-Authenticate | https://ifttt.com | yes | yes | no | — | — | DCR + PKCE |
+| Consensus | https://mcp.consensus.app/mcp | 401 + WWW-Authenticate | https://consensus.app | yes | yes | no | — | — | DCR + PKCE |
+| CoinGecko | https://mcp.api.coingecko.com/mcp | 200 | — | no | no | no | — | — | HTTP 200 — no protected-resource metadata (Resource server does not implement OAuth 2.0 Protected Resource Metadata.) |
+| Productboard | https://mcp.productboard.com | 401 + WWW-Authenticate | https://mcp.productboard.com | yes | yes | no | — | — | DCR + PKCE |
+| lemlist | https://app.lemlist.com/mcp | 401 + WWW-Authenticate | https://app.lemlist.com | yes | yes | no | — | — | DCR + PKCE |
+| Lovable | https://mcp.lovable.dev | 401 + WWW-Authenticate | https://lovable.dev/oauth | yes | yes | yes | — | — | DCR + PKCE |
+| Circleback | https://circleback.ai/api/mcp | 401 + WWW-Authenticate | https://circleback.ai | yes | yes | yes | — | — | DCR + PKCE |
+| Upstash | https://mcp.upstash.com/mcp | 401 + WWW-Authenticate | https://clerk.upstash.com | yes | yes | no | — | — | DCR + PKCE |
+| MotherDuck | https://api.motherduck.com/mcp | 401 + WWW-Authenticate | https://mcp-auth.motherduck.com | yes | yes | no | — | — | DCR + PKCE |
+| Cloudinary | https://asset-management.mcp.cloudinary.com/mcp | 401 + WWW-Authenticate | https://asset-management.mcp.cloudinary.com | yes | yes | no | — | — | DCR + PKCE |
+| trivago | https://mcp.trivago.com/mcp | 200 | https://auth.trivago.com/server | no | no | no | — | — | OAuth, no DCR — no authorization-server metadata |
+| AgentMail | https://mcp.agentmail.to/mcp | 401 + WWW-Authenticate | https://clerk.console.agentmail.to | yes | yes | no | — | — | DCR + PKCE |
+
+### What it decided (second store batch)
+
+**Standard MCP log-in**: 27. Brevo, Bitly and Raindrop.io also take a pasted token, as their docs offer.
+
+**Open**: CoinGecko and trivago. Both list only tools marked read-only.
+
+**Publishing** (`risk: 'publishes'`): Metricool, Sanity and Lovable.
+
+**Not offered**, though people ask for them:
+
+| App | Why |
+|---|---|
+| Typeform | Registers only apps on its list. |
+| SurveyMonkey | Its help page says only Claude, ChatGPT and Gemini may connect. |
+| Gamma | Its docs say the address a log-in comes back to must be registered with Gamma first. |
+| Guru | Lets in a few apps it knows; others may have to ask its support. |
+| Similarweb | Its docs ask for a key and for a word with its support. |
+| Box, Front, Wrike, Smartsheet, DocuSign, Google BigQuery | No open registration: each needs an app registered with the company. |
+| Xero, PagerDuty, Render, Dovetail, Devin, ElevenLabs, Chargebee | No open registration. Some take a published description of the app instead, which Lobstack doesn't have yet. |
+| Make, Gusto, Razorpay, BioRender, Plane, Mem0, Day.ai, Wistia | Registration is open, but only to an app that can hold a secret. |
+| Replicate | Its docs give an older kind of address (`/sse`). |
+| Strava | Doesn't list the kind of proof Lobstack uses (PKCE S256). |

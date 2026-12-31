@@ -435,6 +435,34 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'netlify',
   'railway',
   'grafana',
+  // 2026-12-30, the second store batch: the same answer.
+  'monid',
+  'treg',
+  'tally',
+  'amplitude',
+  'shortcut',
+  'whimsical',
+  'brevo',
+  'mailerlite',
+  'bitly',
+  'metricool',
+  'readwise',
+  'raindrop',
+  'openrouter',
+  'brightdata',
+  'betterstack',
+  'honeycomb',
+  'sanity',
+  'ifttt',
+  'consensus',
+  'productboard',
+  'lemlist',
+  'lovable',
+  'circleback',
+  'upstash',
+  'motherduck',
+  'cloudinary',
+  'agentmail',
 ];
 
 async function checkService(
@@ -531,8 +559,10 @@ const SERVER_READS: Record<
    * check, and there is no credential to prove.
    */
   'x402-bazaar': async () => ({ note: 'It is open: there is nothing to sign in to.' }),
-  // Kiwi.com's flight search is open too.
+  // Kiwi.com's flight search is open too, and so are CoinGecko and trivago.
   kiwi: async () => ({ note: 'It is open: there is nothing to log in to.' }),
+  coingecko: async () => ({ note: 'It is open: there is nothing to log in to.' }),
+  trivago: async () => ({ note: 'It is open: there is nothing to log in to.' }),
   postgres: (pool, server) => pool.listResources(server),
   mongodb: async (pool, server) => {
     const tool = pool.tools().find((t) => t.tool === 'list-databases');
