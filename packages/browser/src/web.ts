@@ -278,7 +278,21 @@ function refusedPrivate(host: string, address: string): string {
 
 const HTML_ACCEPT = 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8,*/*;q=0.5';
 
-function getOnce(url: URL, allowPrivate: boolean, deadline: number, timeoutMs: number, accept = HTML_ACCEPT): Promise<IncomingMessage> {
+/** One site is asked at most twice a second, whatever the agent has in mind: a burst is what gets a visitor shut out. */
+const SAME_SITE_MS = 500;
+const nextTurn = new Map<string, number>();
+export function turnAt(host: string, now = Date.now()): number {
+  const at = Math.max(now, nextTurn.get(host) ?? 0);
+  if (nextTurn.size > 500) nextTurn.clear();
+  nextTurn.set(host, at + SAME_SITE_MS);
+  return at;
+}
+
+async function getOnce(url: URL, allowPrivate: boolean, deadline: number, timeoutMs: number, accept = HTML_ACCEPT): Promise<IncomingMessage> {
+  if (!allowPrivate) {
+    const wait = turnAt(url.host) - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  }
   const tooSlow = `The page took longer than ${Math.round(timeoutMs / 1000)} seconds and was abandoned.`;
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();

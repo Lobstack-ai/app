@@ -93,6 +93,12 @@ export function AgentPage({ web, bot, bar, site, onSite, onTitle, onStop, menuAt
   const doing = live.steps[0] ? lower(live.steps[0].action.label) : 'looking at a page';
   const check = help?.kind === 'human_check';
   const toLogIn = wants !== null || (help !== null && !check && LOGIN.test(help.reason));
+  /* Passed while they had the page: there is nothing left to do in it, so the agent has it back. */
+  const until = useRef(0);
+  useEffect(() => {
+    if (!help && mine && until.current > Date.now()) void handBack(`You’re through. ${bot.name} has the page again`);
+    until.current = check && help ? Date.parse(help.expiresAt) : 0;
+  }, [check, help, mine]);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   const strip = mine ? (
@@ -107,18 +113,22 @@ export function AgentPage({ web, bot, bar, site, onSite, onTitle, onStop, menuAt
     <div className={p('bstrip need')} role="status">
       {face}
       <span className={p('grow clip')} title={help?.reason ?? wants?.reason}>
-        {name} <span className={p('muted')}>{toLogIn ? 'needs you to log in. It can’t see passwords' : check ? `needs you: ${help?.host ?? 'this site'} wants to know a person is here` : `needs you: ${help?.reason ?? ''}`}</span>
+        {name} <span className={p('muted')}>{toLogIn ? 'needs you to log in. It can’t see passwords' : check ? live.windowed ? `needs you: tick the box for ${help?.host ?? 'this site'} in the window that opened. It carries on by itself` : `needs you: ${help?.host ?? 'this site'} wants to see a person. It carries on by itself when you’re through` : `needs you: ${help?.reason ?? ''}`}</span>
       </span>
       {check ? (
         <>
           <Btn kind="ghost" onClick={no}>
             Skip
           </Btn>
-          <Btn onClick={passed}>It’s Done</Btn>
+          {live.canWindow && !live.windowed ? (
+            <Btn kind="white" onClick={() => moveTo(true)}>
+              Open in a Window
+            </Btn>
+          ) : null}
         </>
       ) : null}
       <Btn
-        kind="white"
+        kind={check && live.canWindow && !live.windowed ? '' : 'white'}
         onClick={() => {
           take();
           actions.store.toast('info', `You have control. ${bot.name} waits while you ${toLogIn ? 'log in' : 'help'}`);
@@ -155,6 +165,7 @@ export function AgentPage({ web, bot, bar, site, onSite, onTitle, onStop, menuAt
 
   const rows: MenuRow[] = [
     mine ? { label: `Hand Back to ${bot.name}`, run: () => void handBack(`${bot.name} picked up where you left off`) } : { label: 'Take Over', run: take },
+    ...(check ? [{ label: 'I’ve Done the Check', run: passed }] : []),
     ...(help || wants ? [{ label: check ? 'Skip This Site' : `Tell ${bot.name} No`, run: no }] : []),
     { label: `Stop ${bot.name}`, run: onStop },
     null,

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { CREATE_KINDS, CREATE_NOUN, describeRoute, firstHeading, isFreeCreditUsed, isOutOfCredit, parseMarkdown, routeLabel, type Approval, type Bot, type CreateKind, type Id, type Intent, type Message, type Run, type RunDetail, type Step, type ToolCall } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useAttachments, useMessage, type Actions } from '../../state/app.js';
 import { botById, type AppState } from '../../state/store.js';
@@ -26,6 +26,7 @@ import { Btn, Link, type MenuRow } from '../parts.js';
 import { Answered, ApprovalCard } from './Approval.js';
 import { JobCard, Parts, Question, SetupCard, TookIt, Turns } from './Cards.js';
 import { FirstAnswer } from './FirstAnswer.js';
+import { Fold, tellFold } from './Fold.js';
 import { Given, Made } from './FileTile.js';
 import { PutBackLine } from './PutBack.js';
 import { SecureCards } from './Secure.js';
@@ -69,16 +70,18 @@ export interface TurnProps {
   approvals: readonly Approval[];
   /** The same agent said the message above, moments ago: no face and no name again. */
   goesOn?: boolean;
+  /** Nothing has been said after it. */
+  newest?: boolean;
 }
 
-export const Turn = memo(function Turn({ id, run, detail, approvals, goesOn = false }: TurnProps): JSX.Element | null {
+export const Turn = memo(function Turn({ id, run, detail, approvals, goesOn = false, newest = false }: TurnProps): JSX.Element | null {
   const message = useMessage(id);
   if (!message) return null;
   if (message.authorKind === 'system') return <Said message={message} />;
   if (message.authorKind === 'human') return <Mine message={message} />;
   return (
     <>
-      <Theirs message={message} run={run} detail={detail} approvals={approvals} goesOn={goesOn} />
+      <Theirs message={message} run={run} detail={detail} approvals={approvals} goesOn={goesOn} newest={newest} />
       {run ? <SecureCards runId={run.id} calls={detail?.toolCalls ?? NO_CALLS} /> : null}
       <Asks approvals={approvals} />
     </>
@@ -111,7 +114,7 @@ function Mine({ message: m }: { message: Message }): JSX.Element {
             You said
           </span>
         ) : null}
-        {text ? /```/.test(text) ? <Words text={text} /> : <span className="lob-plain">{text}</span> : null}
+        {text ? <Fold max={200}>{/```/.test(text) ? <Words text={text} /> : <span className="lob-plain">{text}</span>}</Fold> : null}
         {text ? <CopyThis text={text} /> : null}
       </div>
       {routed && !m.jobId ? <div className={`${p('muted sm')} lob-route`}>{routed}</div> : null}
@@ -122,7 +125,7 @@ function Mine({ message: m }: { message: Message }): JSX.Element {
   );
 }
 
-function Theirs({ message: m, run, detail, approvals, goesOn }: { message: Message; run?: Run | undefined; detail?: RunDetail | undefined; approvals: readonly Approval[]; goesOn: boolean }): JSX.Element {
+function Theirs({ message: m, run, detail, approvals, goesOn, newest }: { message: Message; run?: Run | undefined; detail?: RunDetail | undefined; approvals: readonly Approval[]; goesOn: boolean; newest: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const given = useAttachments(m.id);
@@ -133,6 +136,9 @@ function Theirs({ message: m, run, detail, approvals, goesOn }: { message: Messa
   const name = bot?.name ?? 'Agent';
   const body = bodyWithoutAsk(m).trim();
   const live = isWorking(run);
+  /* Written while they watched: it stays whole until something comes after it. */
+  const watched = useRef(live);
+  watched.current ||= live;
   const calls = detail?.toolCalls ?? NO_CALLS;
   const place = relayPlaceOf(parent, m.id);
   const after = place?.after ? botById(state, place.after)?.name : undefined;
@@ -167,7 +173,11 @@ function Theirs({ message: m, run, detail, approvals, goesOn }: { message: Messa
         ) : null}
         <Answered list={approvals.filter(settled)} />
         <Given files={given} />
-        {m.jobId ? <JobCard jobId={m.jobId} /> : body ? <Words text={body} writing={live} /> : null}
+        {m.jobId ? <JobCard jobId={m.jobId} /> : body ? (
+          <Fold max={newest ? 520 : 300} off={live} open={newest && watched.current}>
+            <Words text={body} writing={live} />
+          </Fold>
+        ) : null}
         {!body && run?.status === 'awaiting_approval' ? <SoFar steps={detail?.steps} /> : null}
         <Made files={made} />
         {!live && body ? <Sources calls={calls} /> : null}
@@ -305,9 +315,21 @@ const settled = (a: Approval): boolean => a.state !== 'pending' && !setupAskOf(a
 
 /** What a reply asks of you now. */
 function Asks({ approvals }: { approvals: readonly Approval[] }): JSX.Element | null {
+  const [all, setAll] = useState(false);
   const open = approvals.filter((a) => !settled(a));
   if (open.length === 0) return null;
-  return <>{open.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}</>;
+  /* One at a time: the oldest is what it is waiting on. */
+  const shown = all ? open : open.slice(0, 1);
+  return (
+    <>
+      {shown.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}
+      {open.length > 1 ? (
+        <Btn kind="ghost" className="lob-more" aria-expanded={all} onClick={(e) => (tellFold(e.currentTarget), setAll(!all))}>
+          {all ? 'Show One at a Time' : `${open.length - 1} More ${open.length === 2 ? 'Needs' : 'Need'} Your Yes`}
+        </Btn>
+      ) : null}
+    </>
+  );
 }
 
 /* ── What a right-click on a message offers, past copying ── */

@@ -1,3 +1,4 @@
+import { away } from './Transfer.js';
 import { Fragment, useEffect, useState } from 'react';
 import type { FileVersion, FolderGrant } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
@@ -227,10 +228,13 @@ export function Details({ row, place, world: w, grants, locked, over, does }: { 
           {t ? 'Put Back' : 'Open'}
         </Btn>
         {t ? null : fixed ? (
-          k ? <Btn onClick={does.saveCopy}>Save a Copy…</Btn> : null
+          k || e?.kind === 'file' ? <Btn onClick={does.saveCopy}>{away() ? 'Download' : 'Save a Copy…'}</Btn> : null
         ) : (
           <>
             <Btn onClick={does.moveTo}>Move To…</Btn>
+            <Btn kind="icon" aria-label={away() ? 'Download' : 'Save a Copy'} title={away() ? 'Download' : 'Save a Copy'} onClick={does.saveCopy}>
+              <G i="dl" s={15} />
+            </Btn>
             <Btn kind="icon" aria-label="Move to Trash" title="Move to Trash" onClick={does.trash}>
               <G i="trash" s={15} />
             </Btn>

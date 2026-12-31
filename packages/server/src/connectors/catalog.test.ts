@@ -7,6 +7,7 @@ import {
   CONNECTOR_USE_CASES,
   BOT_TEMPLATES,
   RELAY_PROVIDER_FOR_KIND,
+  connectorUrl,
 } from '@harness/core';
 import { CONNECTOR_CATALOG, catalogEntry, movesMoney, offeredCatalog, publishesPublicly } from './catalog.js';
 import { CREDENTIAL_CHECKED_KINDS, HANDSHAKE_CHECKED_KINDS, onePasswordHint } from './check.js';
@@ -22,35 +23,48 @@ import { fieldsForToken } from './signIn.js';
 
 const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 
-/** Kinds with no vendor to borrow a mark from: they keep a drawn glyph. */
-const NO_BRAND = new Set([
-  'filesystem',
-  'browser',
-  'http-mcp',
-  'stdio-mcp',
-  // No usable official mark (scripts/brand-svgs/README.md says why for each):
-  // drawn with a glyph for what they do (ConnectorIcon.tsx).
-  'pen-dev',
-  'zoominfo',
-  'climbx',
-  'fireflies',
-  // 2026-12-30: no openly licensed mark in any installed set. `fathom` in simple-icons is another company.
-  'granola',
-  'fathom',
-  'read-ai',
-  'superhuman',
-  'jotform',
-  'klaviyo',
-  'close',
-  'pandadoc',
-  'fal',
-  'runway',
-  'descript',
-  'context7',
-  'kiwi',
-]);
+/** Not anybody's product, so they keep a drawn glyph. The only ones: the Store shows no app without its company's own logo. */
+const NO_BRAND = new Set(['filesystem', 'http-mcp', 'stdio-mcp']);
+
+/** Nobody new can log in to these today, so they are kept for the day that changes and never shown. */
+const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'whatsapp', 'zoominfo'];
 
 describe('the connector library', () => {
+  it('asks nobody to make an app or fetch a client ID: a person logs in, and that’s all', () => {
+    for (const e of offeredCatalog()) {
+      const asked = JSON.stringify([e.fields, e.pendingNote]);
+      expect(asked, e.kind).not.toMatch(/client[ _-]?(id|secret)|app (id|secret)|consumer key|redirect ur/i);
+    }
+  });
+
+  it('shows a waiting app only once Lobstack has its own at that company, and never sends a person through another service', () => {
+    const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
+    // The relay can already log people in to these; the app shows each as soon as its key is in.
+    const ready = ['asana', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
+    for (const k of ready) {
+      expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
+      expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
+    }
+    // Their own servers let nobody new in, or don't exist: Lobstack's side is still to build.
+    expect(waiting.filter((k) => !ready.includes(k)).sort()).toEqual(['facebook-pages', 'instagram', 'quickbooks']);
+    expect(waiting.filter((k) => ready.includes(k)).sort()).toEqual(ready);
+    for (const e of CONNECTOR_CATALOG.filter((x) => x.kind !== 'zapier' && x.kind !== 'make')) expect(`${e.blurb} ${e.pendingNote ?? ''}`, e.kind).not.toMatch(/Zapier/);
+    for (const k of SHUT) expect(catalogEntry(k), k).toMatchObject({ legacy: true, status: 'requested' });
+  });
+
+  it('logs in to the ones that read who we are at an address, with nothing registered', () => {
+    expect(CONNECTOR_CATALOG.filter((e) => e.clientDoc).map((e) => e.kind).sort()).toEqual(['dropbox', 'shopify', 'vercel', 'zendesk']);
+    for (const e of CONNECTOR_CATALOG.filter((x) => x.clientDoc)) expect(e, e.kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+  });
+
+  it('fills a company’s own address in as one name in a host, whatever was pasted', () => {
+    const z = catalogEntry('zendesk');
+    for (const typed of ['acme', 'ACME ', 'acme.zendesk.com', 'https://acme.zendesk.com/agent/home']) expect(connectorUrl(z, { subdomain: typed }), typed).toBe('https://acme.zendesk.com/mcp');
+    for (const bad of ['', undefined, 'a b', 'evil@x', '-x', 'x:80', 'é']) expect(connectorUrl(z, { subdomain: bad }), String(bad)).toBeNull();
+    expect(connectorUrl(catalogEntry('asana'), {})).toBe('https://mcp.asana.com/v2/mcp');
+    expect(validateConnectorConfig('zendesk', {}, {})).toMatch(/Zendesk address/);
+  });
+
   it('gives every entry a shelf, a way in, three examples and a status', () => {
     for (const e of CONNECTOR_CATALOG) {
       expect(CATEGORY_IDS, e.kind).toContain(e.category);
@@ -112,12 +126,8 @@ describe('the connector library', () => {
       BRAND_MARKS: Record<string, unknown>;
       brandMark: (kind: string) => unknown;
     };
-    for (const e of offeredCatalog()) {
-      if (NO_BRAND.has(e.kind)) continue;
-      expect(brandMark(e.kind), e.kind).toBeDefined();
-    }
-    // A mark with no source is a gap to fill, not a glyph to keep: NO_BRAND must not go stale.
-    for (const kind of NO_BRAND) expect(brandMark(kind), kind).toBeUndefined();
+    // An app with no logo to show goes on `legacy`, not in the Store. scripts/brand-svgs/README.md says where marks come from.
+    expect(offeredCatalog().filter((e) => !brandMark(e.kind)).map((e) => e.kind).sort()).toEqual([...NO_BRAND]);
     // A replacement is the same brand as what it replaced.
     expect(brandMark('linear-hosted')).toBe(BRAND_MARKS.linear);
     expect(brandMark('figma-desktop')).toBe(BRAND_MARKS.figma);
@@ -126,8 +136,8 @@ describe('the connector library', () => {
 
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
     // Built-in kinds are legacy too, but were replaced by nothing: see below.
-    // 1Password's desktop-app kind was replaced by its service-account kind; tested on its own below.
-    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn && e.kind !== '1password').map((e) => e.kind);
+    // 1Password's desktop-app kind was replaced by its service-account kind; tested on its own below. ZoomInfo is hidden for want of a logo.
+    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn && !['1password', ...SHUT].includes(e.kind)).map((e) => e.kind);
     expect(legacy.sort()).toEqual(['airtable', 'alchemy', 'gitlab', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
     const offered = offeredCatalog().map((e) => e.kind);
     for (const k of legacy) {
@@ -151,8 +161,7 @@ describe('the connector library', () => {
     for (const [kind, provider] of Object.entries(RELAY_PROVIDER_FOR_KIND)) {
       expect(catalogEntry(kind), `${kind} (${provider})`).toBeDefined();
     }
-    // The Google three share one provider; the retired Drive kind is not one of them.
-    expect(RELAY_PROVIDER_FOR_KIND['gmail']).toBe('google');
+    // Each of Google's three asks for its own access; the retired Drive kind has no log-in.
     expect(RELAY_PROVIDER_FOR_KIND['google']).toBeUndefined();
   });
 });
@@ -242,7 +251,7 @@ describe('relay tokens for Google and Canva', () => {
     expect(stored?.expiresAt).toBeGreaterThan(Date.now());
     const spec = connectorSpec('gmail', {}, fields.secrets);
     expect(spec).toMatchObject({
-      url: 'https://gmailmcp.googleapis.com/mcp/v1',
+      url: 'https://gmailmcp.googleapis.com/mcp/v1self',
       headers: { Authorization: 'Bearer ya29.token' },
     });
 
@@ -269,10 +278,6 @@ describe('what a connector is for, and the most it can do', () => {
       if (e.status === 'requested') expect(Object.keys(CONNECTOR_BLOCKER_LABELS), e.kind).toContain(e.blocker);
       else expect(e.blocker, e.kind).toBeUndefined();
     }
-    // The three that were not waiting on anyone's paperwork on 2026-10-20.
-    expect(catalogEntry('scrapio')?.blocker).toBe('unseen');
-    expect(catalogEntry('robinhood')?.blocker).toBe('scope');
-    expect(catalogEntry('gmail')?.blocker).toBe('lobstack-app');
   });
 
   it('keeps the money risk and the money flag the same thing', () => {
@@ -290,7 +295,10 @@ describe('what a connector is for, and the most it can do', () => {
       'framer',
       'higgsfield',
       'instagram',
+      'lovable',
+      'metricool',
       'netlify',
+      'sanity',
       'typefully',
       'webflow',
       'wix',
@@ -325,11 +333,6 @@ describe('the fifth batch: distribution, growth and the departments with no conn
     }
   });
 
-  it('lists the three that refused us, each saying why', () => {
-    expect(catalogEntry('gong')).toMatchObject({ status: 'requested', blocker: 'lobstack-app' });
-    expect(catalogEntry('salesloft')).toMatchObject({ status: 'requested', blocker: 'vendor' });
-    expect(catalogEntry('quickbooks')).toMatchObject({ status: 'requested', blocker: 'vendor', money: true });
-  });
 });
 
 describe('connectors that can move money', () => {
@@ -391,10 +394,10 @@ describe('connectors that can move money', () => {
     expect(movesMoney('apollo')).toBe(false);
   });
 
-  it('lists Robinhood but cannot add it: it has no read-only grant', () => {
-    const e = catalogEntry('robinhood')!;
-    expect(e).toMatchObject({ status: 'requested', money: true, category: 'trading' });
-    expect(e.pendingNote).toMatch(/no read-only/);
+  it('connects Robinhood, whose log-in can trade, only as a money connector: every trade asks', () => {
+    expect(catalogEntry('robinhood')).toMatchObject({ status: 'available', money: true, risk: 'money', category: 'trading' });
+    expect(movesMoney('robinhood')).toBe(true);
+    expect(catalogEntry('robinhood')?.blurb).toMatch(/Every trade asks you first/);
   });
 });
 
@@ -564,12 +567,6 @@ describe('the third batch of recipes', () => {
     expect(live.args).toEqual(['-y', '@adyen/mcp', '--env=LIVE', '--livePrefix=1797a841fbb37ca7-AdyenDemo']);
     expect(live.tools).toBeUndefined();
   });
-
-  it('lists the ones still waiting on something, each saying what', () => {
-    for (const kind of ['scrapio', 'zoominfo', 'hubspot', 'robinhood']) {
-      expect(catalogEntry(kind), kind).toMatchObject({ status: 'requested', pendingNote: expect.stringMatching(/\w/) });
-    }
-  });
 });
 
 describe('the fourth batch: ClimbX, and sign-in where a key used to be the only way', () => {
@@ -630,15 +627,6 @@ describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
     });
     expect(validateConnectorConfig('clickup', {}, {})).toBe('Not logged in to ClickUp yet. Press Log in.');
   });
-
-  it('lists Salesforce, Asana and Zendesk as waiting, each saying on whom', () => {
-    expect(catalogEntry('salesforce')).toMatchObject({ status: 'requested', blocker: 'lobstack-app' });
-    expect(validateConnectorConfig('salesforce', {}, {})).toMatch(/your own Salesforce app/);
-    expect(catalogEntry('asana')).toMatchObject({ status: 'requested', blocker: 'lobstack-app', url: 'https://mcp.asana.com/v2/mcp' });
-    expect(catalogEntry('zendesk')).toMatchObject({ status: 'requested', blocker: 'vendor' });
-    expect(catalogEntry('zendesk')?.url).toBeUndefined();
-    expect(validateConnectorConfig('zendesk', {}, {})).toMatch(/Waiting on Zendesk/);
-  });
 });
 
 describe('the store batch: thirty apps through their own hosted servers', () => {
@@ -659,11 +647,9 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
     }
   });
 
-  it('offers no log-in to the two whose own side turned us away, and says so', () => {
+  it('offers no log-in to Read AI, whose own page doesn’t open', () => {
     expect(catalogEntry('read-ai')).toMatchObject({ status: 'requested', blocker: 'vendor' });
     expect(validateConnectorConfig('read-ai', {}, {})).toMatch(/Waiting on Read AI/);
-    expect(catalogEntry('hootsuite')).toMatchObject({ status: 'requested', blocker: 'vendor' });
-    expect(validateConnectorConfig('hootsuite', {}, {})).toMatch(/Waiting on Hootsuite/);
   });
 
   it('says “Log in” and “agents” in everything a person reads', () => {
@@ -716,6 +702,46 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
       headers: {},
       tools: ['search-flight'],
     });
+  });
+});
+
+describe('the second store batch: twenty-nine more, Monid and Treg among them', () => {
+  const LOG_IN = [
+    'monid', 'treg', 'tally', 'amplitude', 'shortcut', 'whimsical', 'brevo', 'mailerlite', 'bitly',
+    'metricool', 'readwise', 'raindrop', 'openrouter', 'brightdata', 'betterstack', 'honeycomb', 'sanity', 'ifttt',
+    'consensus', 'productboard', 'lemlist', 'lovable', 'circleback', 'upstash', 'motherduck', 'cloudinary', 'agentmail',
+  ];
+  const OPEN = ['coingecko', 'trivago'];
+
+  it('logs in to twenty-seven of them with a button', () => {
+    expect(LOG_IN).toHaveLength(27);
+    for (const kind of LOG_IN) {
+      const e = catalogEntry(kind)!;
+      expect(e, kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+      expect(e.fields.some((f) => f.required), kind).toBe(false);
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBe(`Not logged in to ${e.label} yet. Press Log in.`);
+    }
+  });
+
+  it('opens CoinGecko and trivago with no credential', () => {
+    for (const kind of OPEN) {
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBeNull();
+      expect(connectorSpec(kind, {}, {}), kind).toMatchObject({ transport: 'http', url: catalogEntry(kind)!.url, headers: {} });
+    }
+  });
+
+  it('takes a pasted token instead of the log-in for Brevo, Bitly and Raindrop.io', () => {
+    for (const kind of ['brevo', 'bitly', 'raindrop']) {
+      expect(connectorSpec(kind, {}, { token: ' tok_x ' })?.headers, kind).toEqual({ Authorization: 'Bearer tok_x' });
+    }
+  });
+
+  it('says “Log in” and “agents” in everything a person reads', () => {
+    for (const kind of [...LOG_IN, ...OPEN]) {
+      const e = catalogEntry(kind)!;
+      const words = [e.blurb, ...e.examples, ...e.fields.flatMap((f) => [f.label, f.help ?? '', f.link?.label ?? ''])].join(' ');
+      expect(words, kind).not.toMatch(/\bsign(ed|ing)?[ -]?in\b|\bbots?\b|\u2014/i);
+    }
   });
 });
 

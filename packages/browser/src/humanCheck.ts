@@ -8,6 +8,8 @@
  * a Needs You card up ("<host> wants a human check -- open it, complete the
  * check, then Continue"), and:
  *
+ *   passed        the person did it, here or in a window, and the page moved
+ *                 on: seen by looking at the page, so there is nothing to press
  *   Continue      the page is looked at again; clear, and the call carries on
  *                 from it; still a check, and the call says so and stops
  *   Skip          the call returns "<host> requires a human check; skipped"
@@ -71,6 +73,9 @@ export async function resolveHumanCheck(deps: {
   show: () => Promise<void>;
   /** After Continue: true when the page is no longer a check. */
   recheck: () => Promise<boolean>;
+  /** Whether the page has moved on from the check, by looking and nothing more. Asked while the person is waited for. */
+  through?: (() => Promise<boolean>) | undefined;
+  lookMs?: number;
   /** Called every `everyMs` while the person is being waited for, so the caller's timeout keeps resetting. */
   onWaiting?: (() => void) | undefined;
   everyMs?: number;
@@ -83,11 +88,25 @@ export async function resolveHumanCheck(deps: {
     /* Showing the page failed; the card is up all the same, and Take Over still finds a page. */
   }
   const tick = deps.onWaiting ? setInterval(deps.onWaiting, deps.everyMs ?? 15_000) : null;
-  let answer: HumanCheckAnswer;
+  /* Twice in a row: a page between two loads can look clear for a moment. */
+  let over = false;
+  const look = async (): Promise<'through'> => {
+    for (let seen = 0; !over && seen < 2; ) {
+      await new Promise((r) => setTimeout(r, deps.lookMs ?? 1_000));
+      seen = !over && (await deps.through!().catch(() => false)) ? seen + 1 : 0;
+    }
+    return 'through';
+  };
+  let answer: HumanCheckAnswer | 'through';
   try {
-    answer = await deps.ticket.answered;
+    answer = await Promise.race([deps.ticket.answered, ...(deps.through ? [look()] : [])]);
   } finally {
+    over = true;
     if (tick) clearInterval(tick);
+  }
+  if (answer === 'through') {
+    deps.ticket.cancel();
+    return { passed: true };
   }
   if (answer !== 'continue') return finalResult(answer);
   return (await deps.recheck()) ? { passed: true } : { passed: false, why: 'still_blocked' };

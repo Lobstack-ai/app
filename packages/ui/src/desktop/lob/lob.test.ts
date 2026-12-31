@@ -59,9 +59,7 @@ describe('steps said together', () => {
     const list = [s('Read a file'), s('Edited a file'), s('Edited a file'), s('Edited a file'), s('Edited a file', 'failed'), s('Edited a file'), s('Edited a file', 'now')];
     expect(together(list).map((g) => [g[0]!.title, g[0]!.state, g.length])).toEqual([
       ['Read a file', 'done', 1],
-      ['Edited a file', 'done', 3],
-      ['Edited a file', 'failed', 1],
-      ['Edited a file', 'done', 1],
+      ['Edited a file', 'done', 5],
       ['Edited a file', 'now', 1],
     ]);
   });

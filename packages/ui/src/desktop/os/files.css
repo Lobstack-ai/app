@@ -224,3 +224,17 @@
     display: none;
   }
 }
+
+/* Files out of here, chosen one by one. */
+.lobos .p-st-sheet.os-xfer { display: flex; flex-direction: column; gap: 16px; width: min(520px, calc(100% - 32px)); max-height: min(620px, calc(100% - 48px)); padding: 20px; }
+.os-xfer-h { display: flex; align-items: flex-start; gap: 12px; }
+.os-xfer-l { flex: 1 1 auto; min-height: 0; margin: 0 -8px; overflow-y: auto; overscroll-behavior: contain; }
+.os-xfer-l label { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 8px; border-radius: var(--r-sm); font-size: var(--t-ui); }
+.os-xfer-l label:first-child { position: sticky; top: 0; z-index: 1; margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); font-weight: 500; }
+.os-xfer-l label > svg { flex: none; color: var(--t2); }
+.os-xfer-l input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
+.os-xfer-f { display: flex; align-items: center; gap: 8px; }
+.os-xfer-f .p-pbar { flex: 1; }
+@media (hover: hover) {
+  .os-xfer-l label:not(:first-child):hover { background: var(--chip); }
+}

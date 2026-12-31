@@ -23,6 +23,9 @@ import type { ApprovalKind } from './domain.js';
  *                 `DROP TABLE`, `DELETE FROM` (autonomy.ts `DELETE_SHELL`).
  *   send          actionClass `message_send`: send, post, reply, forward,
  *                 email, DM, chat, comment, invite.
+ *   share         a connector tool that lets somebody else in: Drive's
+ *                 `share_file`, Read AI's `share_meeting_report`, a new
+ *                 permission or collaborator on something of the person's.
  *   irreversible  what the card calls "This can't be undone"
  *                 (irreversible.ts): the tool's own mark first, then a
  *                 publishing connector, then a name that says final.
@@ -30,11 +33,12 @@ import type { ApprovalKind } from './domain.js';
  * A read never counts, and a payment has its own gate (orchestrator
  * `basePolicyFor`) that this does not replace.
  */
-export type HardAsk = 'delete' | 'send' | 'irreversible';
+export type HardAsk = 'delete' | 'send' | 'share' | 'irreversible';
 
 export const HARD_ASK_WORDS: Record<HardAsk, string> = {
   delete: 'deleting anything',
   send: 'sending email or messages as you',
+  share: 'giving other people access',
   irreversible: 'anything that can’t be undone',
 };
 
@@ -47,9 +51,12 @@ const IN_APP_SERVERS: ReadonlySet<string> = new Set(['harness', 'local', 'lobsta
  */
 const IN_APP_POST = /^post_(to_channel|document|file|design|slides|spreadsheet|diagram|app)$/;
 
+/** A tool that lets somebody else in. `shared_drives` and `screen_share` are not that. */
+const SHARES = /^(?!.*screen[_-]?share).*((^|[_-])share([_-]|$)|shared?[_-]link)|(add|create|grant|update|set)[_-](\w+[_-])?(permission|collaborator|access)s?$/i;
+
 /** A stored value read back as one of the three, or null (an older row, or anything else). */
 export function asHardAsk(v: unknown): HardAsk | null {
-  return v === 'delete' || v === 'send' || v === 'irreversible' ? v : null;
+  return v === 'delete' || v === 'send' || v === 'share' || v === 'irreversible' ? v : null;
 }
 
 /** The line on a card that asks because of this rule: "Always asks: sending email or messages as you". */
@@ -67,6 +74,7 @@ export function hardAskOf(
   const tool = ask.target.split(/[./]/).pop() ?? ask.target;
   const inApp = IN_APP_SERVERS.has(ask.server ?? '') && IN_APP_POST.test(tool);
   if (cls === 'message_send' && !inApp) return 'send';
+  if (ask.kind === 'mcp' && !IN_APP_SERVERS.has(ask.server ?? '') && SHARES.test(tool)) return 'share';
   if (!inApp && irreversibleFor({ kind: ask.kind, target: ask.target, readOnly: ask.readOnly, irreversible: ask.irreversible, publishes: facts.publishes === true })) {
     return 'irreversible';
   }

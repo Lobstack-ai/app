@@ -56,7 +56,7 @@ import { SetupFile } from './rpcSetup.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
-import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
+import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml, clientDocument } from './connectors/mcpAuth.js';
 import { closeBrowserSignIns, relayOrigin } from './connectors/signIn.js';
 import {
   gatewayClientId,
@@ -1201,6 +1201,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const page = pageAnswer(params) ?? (await mcpSignIn.callback(params));
       return { status: page.status, html: callbackHtml(page, config.uiDir) };
     },
+    clientDocument: () => (away ? clientDocument(new URL(away.callback).origin) : null),
   });
   listeningPort = () => {
     const address = http.address();

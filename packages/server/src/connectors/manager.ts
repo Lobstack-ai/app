@@ -2,7 +2,7 @@ import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PACK_CUSTOM_CONNECTOR_KINDS, type Connector, type ConnectorCheckOutcome, type Id, type McpServerSpec } from '@harness/core';
+import { connectorUrl, PACK_CUSTOM_CONNECTOR_KINDS, type Connector, type ConnectorCheckOutcome, type Id, type McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import { vaultUpdate, type SecretVault } from '../vault.js';
 import { catalogEntry, REVIEWED_READS } from './catalog.js';
@@ -406,14 +406,15 @@ function hostedRecipe(
   const entry = () => catalogEntry(kind);
   const pasted = (s: Record<string, string>): string => (opts.tokenKey ? (s[opts.tokenKey] ?? '').trim() : '');
   return {
-    validate: (_c, s) => {
+    validate: (c, s) => {
       const e = entry();
       if (!e?.url) return `No address is known for "${kind}".`;
+      if (!connectorUrl(e, c)) return `${e.fields[0]?.label ?? 'Its address'} is missing or isn’t right.`;
       if (pasted(s)) return null;
       return signInProblem(readStoredOAuth(s), e.label);
     },
     toSpec: (name, c, s) => {
-      const url = new URL(entry()?.url ?? '');
+      const url = new URL(connectorUrl(entry(), c) ?? '');
       for (const [k, v] of Object.entries(opts.query?.(c) ?? {})) url.searchParams.set(k, v);
       const token = pasted(s);
       const oauth = token ? null : readStoredOAuth(s);
@@ -1169,13 +1170,13 @@ const RECIPES: Record<string, Recipe> = {
     },
   },
   /*
-   * Salesforce waits for a "use your own Salesforce app" option: its hosted
-   * servers refuse registration. The local DX server (@salesforce/mcp) was
+   * Salesforce logs in through Lobstack's own packaged app, which each company's
+   * admin installs once: its hosted servers refuse registration. The local DX server (@salesforce/mcp) was
    * tried and dropped: its first npx start installs ~600 MB, which did not
    * finish within 10 minutes on the Windows check, so a first connect fails.
    */
-  salesforce: waitingRecipe('salesforce'),
-  zendesk: waitingRecipe('zendesk'),
+  salesforce: hostedRecipe('salesforce'),
+  zendesk: hostedRecipe('zendesk'),
   asana: hostedRecipe('asana'),
   clickup: hostedRecipe('clickup'),
   // 2026-12-30, the store batch. A pasted token is used instead of the log-in whenever it is set.
@@ -1192,7 +1193,7 @@ const RECIPES: Record<string, Recipe> = {
   jotform: hostedRecipe('jotform'),
   mailchimp: hostedRecipe('mailchimp'),
   klaviyo: hostedRecipe('klaviyo'),
-  hootsuite: waitingRecipe('hootsuite'),
+  hootsuite: hostedRecipe('hootsuite'),
   close: hostedRecipe('close'),
   'help-scout': hostedRecipe('help-scout'),
   pandadoc: hostedRecipe('pandadoc'),
@@ -1210,6 +1211,36 @@ const RECIPES: Record<string, Recipe> = {
   grafana: hostedRecipe('grafana'),
   // Its other tool, `feedback-to-devs`, writes to Kiwi.com: left out.
   kiwi: openHttpRecipe('kiwi', ['search-flight']),
+  // 2026-12-30, the second store batch.
+  monid: hostedRecipe('monid'),
+  treg: hostedRecipe('treg'),
+  tally: hostedRecipe('tally'),
+  amplitude: hostedRecipe('amplitude'),
+  shortcut: hostedRecipe('shortcut'),
+  whimsical: hostedRecipe('whimsical'),
+  brevo: hostedRecipe('brevo', { tokenKey: 'token' }),
+  mailerlite: hostedRecipe('mailerlite'),
+  bitly: hostedRecipe('bitly', { tokenKey: 'token' }),
+  metricool: hostedRecipe('metricool'),
+  readwise: hostedRecipe('readwise'),
+  raindrop: hostedRecipe('raindrop', { tokenKey: 'token' }),
+  openrouter: hostedRecipe('openrouter'),
+  brightdata: hostedRecipe('brightdata'),
+  betterstack: hostedRecipe('betterstack'),
+  honeycomb: hostedRecipe('honeycomb'),
+  sanity: hostedRecipe('sanity'),
+  ifttt: hostedRecipe('ifttt'),
+  consensus: hostedRecipe('consensus'),
+  coingecko: openHttpRecipe('coingecko'),
+  productboard: hostedRecipe('productboard'),
+  lemlist: hostedRecipe('lemlist'),
+  lovable: hostedRecipe('lovable'),
+  circleback: hostedRecipe('circleback'),
+  upstash: hostedRecipe('upstash'),
+  motherduck: hostedRecipe('motherduck'),
+  cloudinary: hostedRecipe('cloudinary'),
+  trivago: openHttpRecipe('trivago'),
+  agentmail: hostedRecipe('agentmail'),
   /*
    * 1Password's Environments server, started by its desktop app's own command
    * (developer docs: "Enter `1password-mcp` as the command"). No credential
@@ -1245,10 +1276,9 @@ const RECIPES: Record<string, Recipe> = {
     }),
   },
   /*
-   * Waiting on the vendor (catalog.ts says what for). `connector.add` refuses
-   * them while `status` is `requested`; the recipes are ready for the day it
-   * is not. The Google three and Canva are signed in through the relay, which
-   * stores the same kind of sign-in record a standard sign-in does.
+   * Logged in by describing this app at an address (`clientDoc`), or through
+   * the relay once lobstack.ai has an app for the service. Both keep the same
+   * kind of sign-in record. `connector.add` refuses one still `requested`.
    */
   gmail: hostedRecipe('gmail'),
   'google-calendar': hostedRecipe('google-calendar'),

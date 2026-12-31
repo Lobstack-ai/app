@@ -99,9 +99,9 @@ launch checklist.
 
 ## Brand marks of connected services
 
-`scripts/brand-svgs/` holds logos of the services the connectors reach. Each
-one is copied from an openly licensed icon set, and its source and licence are
-listed in `scripts/brand-svgs/README.md`. The trademarks stay with their
+`scripts/brand-svgs/` and `scripts/brand-images/` hold logos of the services the
+connectors reach. Each one is copied from an openly licensed icon set or from
+the company's own site, and its source and licence are listed in `scripts/brand-svgs/README.md`. The trademarks stay with their
 owners. We use the marks only to name the service a connector connects to.
 
 ## Brand marks of runtimes

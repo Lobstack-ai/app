@@ -25,6 +25,7 @@ import {
   ErrorCodes,
   MAIL_FILES_MAX,
   MAIL_PRESETS,
+  mailKindOfHost,
   MICROSOFT_MAIL,
   ProtocolError,
   isMicrosoftMail,
@@ -273,7 +274,9 @@ export class MailService {
   private checked(input: MailAccountInput): Omit<Saved, 'id'> {
     const address = String(input?.address ?? '').trim();
     if (!ADDRESS.test(address)) throw bad('Type your whole email address, like dana@example.com');
-    const kind: MailKind = input.kind in MAIL_PRESETS ? input.kind : 'other';
+    /* Somebody who typed a provider's own servers has that provider. */
+    const asked: MailKind = input.kind in MAIL_PRESETS ? input.kind : 'other';
+    const kind = asked === 'other' && !input.username?.trim() ? mailKindOfHost(input.imap?.host ?? '') : asked;
     if (isMicrosoftMail(address) || isMicrosoftMail(input.imap?.host ?? '')) throw bad(MICROSOFT_MAIL);
     if (!secret(input.password)) throw bad('Type the password for it');
     const preset = kind === 'other' ? null : MAIL_PRESETS[kind];
@@ -309,7 +312,7 @@ export class MailService {
       } catch (err) {
         client.close();
         if (!isRefusedLogin(err)) throw new ProtocolError(ErrorCodes.CONFLICT, mailTrouble(err, a.imap, 'incoming'));
-        if (i === names.length - 1) throw new ProtocolError(ErrorCodes.CONFLICT, refused(a.kind));
+        if (i === names.length - 1) throw new ProtocolError(ErrorCodes.CONFLICT, refused(a.kind, a.imap.host));
       }
     }
     try {
@@ -1297,8 +1300,8 @@ const secret = (typed: unknown): string => {
   const s = typeof typed === 'string' ? typed.trim() : '';
   return /^([a-z]{4}[ -]){3}[a-z]{4}$/i.test(s) ? (s.includes('-') ? s : s.replace(/ /g, '')) : s;
 };
-const refused = (kind: MailKind): string =>
-  kind === 'other' ? 'The mail server didn’t take that password' : `${MAIL_PRESETS[kind].name} didn’t take that password. ${MAIL_PRESETS[kind].password}`;
+const refused = (kind: MailKind, host = 'The mail server'): string =>
+  kind === 'other' ? `${host} answered, and didn’t take that password. Many providers want an app password here, not the one for their website` : `${MAIL_PRESETS[kind].name} didn’t take that password. ${MAIL_PRESETS[kind].password}`;
 
 /** Messages of one conversation as one row, newest first. */
 export function joined(rows: readonly MailRow[]): MailRow[] {

@@ -115,6 +115,10 @@
 .p-cp-m {
   opacity: 0;
 }
+/* Beside the words there is no room for it in a narrow window: it sits in the reply's own corner. */
+.lobos #chat .p-them .p-cp-m {
+  right: 0;
+}
 
 :is(.p-me, .p-them):hover .p-cp-m,
 .p-cp-m:focus-visible {
@@ -180,17 +184,70 @@
   z-index: 2;
   height: 0;
   display: flex;
+  align-items: flex-end;
   justify-content: center;
+  gap: 8px;
 }
 
 .lob-new > .p-btn {
-  position: absolute;
-  bottom: 8px;
+  flex: none;
   gap: 6px;
-  background: var(--panel);
-  backdrop-filter: blur(40px);
-  box-shadow: inset 0 0 0 1px var(--line2);
+  margin-bottom: 8px;
+  background: var(--win3);
+  box-shadow: inset 0 0 0 1px var(--line2), var(--shadow-md);
 }
+
+/* ── Something long, cut short ── */
+
+.lob-fold[data-shut] > .lob-fold-in {
+  overflow: hidden;
+  max-height: min(var(--fold), 60vh);
+  mask-image: linear-gradient(black calc(100% - 64px), transparent);
+}
+.lob-fold-in > div {
+  display: flow-root;
+}
+.lob-fold-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin-top: 4px;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+.lob-fold-b:hover {
+  color: var(--t1);
+}
+.lob-fold-b > svg {
+  transform: rotate(90deg);
+}
+.lob-fold-b[aria-expanded='true'] > svg {
+  transform: rotate(-90deg);
+}
+.lob-fold .lob-doc,
+.lob-fold .lob-cmd {
+  max-height: none;
+}
+.lobos .lob-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.p-btn.lob-more {
+  align-self: center;
+  flex: none;
+  margin: 0 auto;
+}
+
+/* What an agent did is one line; opened, it scrolls in its own box. */
+.lobos .p-th { max-width: none; }
+.lobos .p-th-hr, .lobos .p-th-h { min-width: 0; max-width: 100%; }
+.lobos .p-th-w, .lobos .p-th-s { flex: none; }
+.lob-says { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--t3); font-size: var(--t-ui); text-overflow: ellipsis; white-space: nowrap; }
+.lobos .p-th.p-open .p-th-l { max-height: min(320px, 45vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 
 /* ── Questions, and cards ── */
 

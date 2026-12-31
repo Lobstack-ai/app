@@ -337,6 +337,7 @@ export function standingWhat(g: Pick<StandingGrant, 'kind' | 'subject'>): string
  */
 export function stillAsksWords(h: StandingGrant['stillAsks']): string | null {
   if (h === 'delete' || h === 'send') return 'still asks before deleting or sending';
+  if (h === 'share') return 'still asks before giving anyone access';
   if (h === 'irreversible') return 'still asks before anything that can’t be undone';
   return null;
 }

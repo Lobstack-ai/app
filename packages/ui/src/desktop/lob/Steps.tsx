@@ -1,11 +1,12 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Run, Step, ToolCall } from '@harness/core';
 import { useActions, type Actions } from '../../state/app.js';
 import { openPage } from '../../lib/openUrl.js';
-import { liveSteps } from '../../lib/stepsFold.js';
+import { foldLine, liveSteps } from '../../lib/stepsFold.js';
 import { calendarAt } from '../agenda.js';
 import { filesAt } from '../filesAt.js';
 import { G, p } from '../p.js';
+import { tellFold } from './Fold.js';
 import { ReadingHere } from './ReadingHere.js';
 import { clockOf, took, whatRead, type ReadThing } from './whatRead.js';
 
@@ -65,16 +66,18 @@ function useNow(on: boolean): number {
   return now;
 }
 
-/** The same thing done again and again is one line that says how often. What is happening now keeps its own. */
+/** The same thing done again and again is one line that says how often, and how often it didn't work. What is happening now keeps its own. */
 export function together<T extends { title: string; state: string }>(list: readonly T[]): T[][] {
   const out: T[][] = [];
   for (const s of list) {
     const last = out.at(-1);
-    if (last && last[0]!.title === s.title && last[0]!.state === s.state && s.state !== 'now') last.push(s);
+    if (last && last[0]!.title === s.title && last[0]!.state !== 'now' && s.state !== 'now') last.push(s);
     else out.push([s]);
   }
   return out;
 }
+
+const bad = (s: { state: string }, more: ReadonlyArray<{ state: string }>): number => [s, ...more].filter((x) => x.state === 'failed').length;
 
 const NO_STEPS: readonly Step[] = [];
 const NO_CALLS: readonly ToolCall[] = [];
@@ -94,13 +97,21 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
   if (!live && list.length === 0 && reasons.length === 0 && spent < 5000 && !end) return null;
   if (run.status === 'awaiting_approval' && list.length === 0) return null;
   const can = list.length > 0 || reasons.length > 0 || Boolean(end);
-  const shown = can && (chosen ?? (live && list.length > 0));
+  /* One line, working or done: what it is on now, or what it did. The rest is there for whoever wants it. */
+  const shown = can && chosen === true;
   const lines = together(list);
   const last = live ? lines.length - 1 : -1;
+  const says = live ? list.at(-1)?.title.replace(/…$/, '') : foldLine(steps, calls);
+  const box = useRef<HTMLDivElement>(null);
+  const roll = useRef<HTMLOListElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    if (shown && live && atEnd.current && roll.current) roll.current.scrollTop = roll.current.scrollHeight;
+  }, [shown, live, list.length]);
   return (
-    <div className={p('th', live && 'live', shown && 'open')}>
+    <div className={p('th', live && 'live', shown && 'open')} ref={box}>
       <div className={p('th-hr')}>
-        <button type="button" className={p('th-h')} aria-expanded={shown} data-none={can ? undefined : ''} onClick={() => can && setChosen(!shown)}>
+        <button type="button" className={p('th-h')} aria-expanded={shown} data-none={can ? undefined : ''} onClick={() => can && (tellFold(box.current), setChosen(!shown))}>
           <svg className={p('th-m')} viewBox="0 0 22 20" width="22" height="20" aria-hidden="true">
             {MARK.map((m) => (
               <path key={m.y} transform={`translate(0 ${m.y})`} d={m.d} />
@@ -108,6 +119,7 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
           </svg>
           <span className={p('th-w')}>{live ? (list.length > 0 ? 'Working' : 'Thinking') : `Worked for ${took(spent)}`}</span>
           {live ? <span className={p('th-s num')}>{clockOf(now - began)}</span> : null}
+          {says ? <span className="lob-says">{says}</span> : null}
           <G i="chev_r" s={14} />
         </button>
         {live && onStop ? (
@@ -118,14 +130,22 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
       </div>
       {live && list.length === 0 && run.botId ? <ReadingHere botId={run.botId} since={run.startedAt} /> : null}
       <div className={p('th-f')}>
-        <ol className={p('th-l')} aria-live={live ? 'polite' : undefined}>
+        <ol
+          className={p('th-l')}
+          ref={roll}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atEnd.current = el.scrollHeight - el.clientHeight - el.scrollTop < 40;
+          }}
+          aria-live={live ? 'polite' : undefined}
+        >
           {reasons.length > 0 ? <Reason steps={reasons} /> : null}
           {lines.map(([s, ...more], i) => (
-            <li key={s!.id} className={s!.state === 'failed' ? p('no') : p(i === last && 'on')}>
+            <li key={s!.id} className={bad(s!, more) === more.length + 1 ? p('no') : p(i === last && 'on')}>
               <div className={p('th-t')}>
                 {i === last ? s!.title.replace(/…$/, '') : s!.title}
                 {more.length ? <small className="lob-times">{more.length + 1} times</small> : null}
-                {s!.state === 'failed' ? <small>Didn’t work</small> : null}
+                {bad(s!, more) > 0 ? <small>{more.length === 0 ? 'Didn’t work' : bad(s!, more) === more.length + 1 ? 'None worked' : `${bad(s!, more)} didn’t work`}</small> : null}
               </div>
               <Chips calls={[s!, ...more].map((x) => byStep.get(x.id))} />
               {i === last && watch ? <div className={p('th-cs')}>{watch}</div> : null}

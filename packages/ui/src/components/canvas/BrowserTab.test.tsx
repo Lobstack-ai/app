@@ -77,12 +77,12 @@ describe('a request for help, in the window', () => {
         kind: 'human_check',
         host: 'clutch.co',
         url: 'https://clutch.co/profile/x',
-        reason: 'clutch.co wants a human check — complete it in the browser here, then Continue.',
+        reason: 'clutch.co wants to see a person. Do the check in the browser, and it carries on by itself.',
       }),
     );
     const html = wrap(<BrowserTab botId={BROWSING_BOT} />);
     expect(html).toContain('Ledger needs a human check');
-    expect(html).toContain('clutch.co wants a human check — complete it in the browser here, then Continue.');
+    expect(html).toContain('clutch.co wants to see a person. Do the check in the browser, and it carries on by itself.');
     expect(html).toContain('Skip');
     expect(html).not.toContain('Not Now');
     expect(html).toMatch(/btn--primary"[^>]*>Continue</);

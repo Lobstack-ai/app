@@ -56,7 +56,7 @@ describe('Permissions › Without asking', () => {
     expect(html).toContain('Always asks, whatever you allow');
     expect(html).toContain('Paying with a saved card or bank account');
     // What the gate holds to (core standing.test.ts), the three hard asks among it.
-    expect(html).toContain('deleting anything · sending email or messages as you · anything that can’t be undone');
+    expect(html).toContain('deleting anything · sending email or messages as you · giving other people access · anything that can’t be undone');
     transport.close();
   });
 

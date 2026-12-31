@@ -17,6 +17,7 @@ import { Who } from './files/Details.js';
 import { APP_OF, folderOf, ICON_OF, kindOfFile, nameOf, sizeWord, whenChanged, type Kind } from './files/look.js';
 import { saveKept } from './files/out.js';
 import { askFolder } from './files/Pick.js';
+import { away, downloadAndSay } from './files/Transfer.js';
 import { readInside, textOf, type Inside } from './files/read.js';
 import { useDraft, type Draft } from './files/draft.js';
 import { nameOfBot, useGrants } from './files/rows.js';
@@ -181,6 +182,11 @@ function Viewing({ win, file, list, front }: { win: ViewerId; file: DiskFile | K
   /* ---- what the header does ---- */
   const place = disk ? nameOf(folderOf(disk.path)) : (detail?.threadTitle ?? 'Attached');
   const bigger = (by: number): void => setZoom((z) => Math.max(0.25, Math.min(4, +(z * by).toFixed(2))));
+  const takeOut = async (): Promise<void> => {
+    if (away()) return downloadAndSay(actions, [{ id: file.name, name: file.name, size: entry?.size ?? null, folder: false, file }]);
+    const to = await askFolder({ title: `Save a Copy of ${file.name}`, ok: 'Save Here' });
+    if (to) await (disk ? copyFile(actions, disk, to) : saveKept(actions, kept!, to));
+  };
   const ask = async (): Promise<void> => {
     const bots = state.bots.filter((b) => !b.archived);
     if (kept?.artifactId && detail) return void actions.openThread(detail.threadId);
@@ -369,6 +375,9 @@ function Viewing({ win, file, list, front }: { win: ViewerId; file: DiskFile | K
           <span className="fv-ask">Ask an Agent</span>
         </Btn>
         {EDITS.has(kind) ? <Pick label="Open with" value={editing && kind !== 'txt' ? 'edit' : 'here'} options={withs} onPick={openWith} /> : null}
+        <Btn kind="ghost icon" aria-label={away() ? 'Download' : 'Save a Copy'} title={away() ? 'Download' : 'Save a Copy'} onClick={() => void takeOut()}>
+          <G i="dl" s={16} />
+        </Btn>
         <Btn kind="ghost icon" aria-label="New Window" title="New Window (Ctrl Shift N)" onClick={newWindow}>
           <G d="M4 8h12v12H4zM8 4h12v12" s={16} />
         </Btn>

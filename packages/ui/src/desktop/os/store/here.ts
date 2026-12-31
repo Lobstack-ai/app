@@ -45,7 +45,7 @@ export function useHere(): Here {
   const weighed = useRef(false);
 
   useEffect(() => {
-    void actions.refreshCatalog();
+    void actions.refreshCatalog(true);
     void actions.refreshConnectors();
     void actions.refreshSkills();
     void actions.skillLibrary().then((l) => setLibrary(l ?? []));
