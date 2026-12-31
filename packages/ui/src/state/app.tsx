@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  RunDetail,
   DeviceView,
   DevicesList,
   Approval,
