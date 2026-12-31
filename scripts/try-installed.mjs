@@ -373,7 +373,7 @@ async function windows() {
   await working('2-opened-again', seen);
   if (said) {
     console.log('\nHearing it, through the microphone');
-    await hear({ page, say, shot, seconds: said.seconds });
+    await hear({ page, say, shot, keep: (name, data) => writeFileSync(join(OUT, name), data), seconds: said.seconds });
   }
   await quit();
 
@@ -500,7 +500,7 @@ async function linuxApp() {
     const sound = join(mkdtempSync(join(tmpdir(), 'mic-')), 'said.wav');
     writeFileSync(sound, said.wav);
     const talking = helper('sh', ['-c', 'while :; do paplay -d mouth "$0"; sleep 0.3; done', sound]);
-    await hear({ page, say, shot, seconds: said.seconds });
+    await hear({ page, say, shot, keep: (name, data) => writeFileSync(join(OUT, name), data), seconds: said.seconds });
     talking.kill();
   }
   await quitLinux();
