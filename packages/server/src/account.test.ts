@@ -380,8 +380,8 @@ describe('a cloud computer', () => {
     const rae = h.store.bots.create({ name: 'Rae', role: 'Mail', systemPrompt: 'Answer the mail.' });
     h.store.bots.create({ name: 'Sol', role: 'Home', systemPrompt: 'Stay home.' });
     const s = site([201, { id: 'c1' }], [200, { available: true, computer: COMPUTER }]);
-    expect(await h.call('cloud.create', { name: ' Office ', botIds: [rae.id] })).toMatchObject({ status: 'ready', computer: { state: 'new' } });
-    expect(s.sent[0]).toMatchObject({ method: 'POST', path: '/api/v1/cloud/computers', body: { name: 'Office' } });
+    expect(await h.call('cloud.create', { name: ' Office ', botIds: [rae.id], agreed: true })).toMatchObject({ status: 'ready', computer: { state: 'new' } });
+    expect(s.sent[0]).toMatchObject({ method: 'POST', path: '/api/v1/cloud/computers', body: { name: 'Office', agreed: 'fly.io' } });
     const agents = String(s.sent[0]!.body!.agents);
     expect(agents).toContain('Answer the mail.');
     expect(agents).not.toContain('Stay home.');
@@ -393,6 +393,9 @@ describe('a cloud computer', () => {
     expect(await h.call('cloud.create', { name: 'Office' })).toMatchObject({ computer: { id: 'c1' } });
     site([409, { error: 'You already have one.', code: 'CLOUD_HAS_ONE' }], [200, { available: true, computer: COMPUTER }]);
     expect(await h.call('cloud.create', { name: 'Office' })).toMatchObject({ computer: { id: 'c1' } });
+    const unasked = site([409, { error: 'You need to agree first.', code: 'CLOUD_AGREE_HOST' }]);
+    await expect(h.call('cloud.create', { name: 'Office' })).rejects.toThrow('You need to agree first.');
+    expect(unasked.sent[0]!.body).not.toHaveProperty('agreed');
     site([403, { error: 'Only owners can.', code: 'POLICY_KEY_CREATORS' }]);
     await expect(h.call('cloud.create', { name: 'Office' })).rejects.toThrow('Only owners can.');
     site('offline', 'offline');

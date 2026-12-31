@@ -2197,8 +2197,8 @@ export interface MethodParams {
   'account.get': { refresh?: boolean };
   /** This person's cloud computer, or what one would cost. Asks lobstack.ai each time; never throws for offline. */
   'cloud.get': Record<string, never>;
-  /** Make it, with these agents' rules and settings. Only the owner of the install. */
-  'cloud.create': { name: string; botIds?: Id[] };
+  /** Make it, with these agents' rules and settings. `agreed`: the person ticked that `CLOUD_HOST` holds it. Only the owner of the install. */
+  'cloud.create': { name: string; botIds?: Id[]; agreed?: boolean };
   /** Settings › Devices: this person's devices, from lobstack.ai. Never throws for offline; says so in `status`. */
   'devices.list': Record<string, never>;
   /** Rename one of them. Only the owner of the install. */

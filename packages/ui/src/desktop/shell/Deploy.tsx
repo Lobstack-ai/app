@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { CloudView, Id } from '@harness/core';
+import { CLOUD_HOST, type CloudView, type Id } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { copyText } from '../../lib/clipboard.js';
@@ -53,6 +53,7 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
   const offer = cloud.view?.offer ?? null;
   const loggedOut = cloud.view?.status === 'signed-out' || cloud.view?.status === 'again';
   const [sending, setSending] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   /* It went offline while it was picked: nothing below would work. */
   const cloudGone = where === 'cloud' && step === 'form' && !sending && cloud.view !== null && cloudWhy(cloud.view) !== null;
   useEffect(() => {
@@ -84,11 +85,11 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
     }
   };
   const makeCloud = async (): Promise<void> => {
-    if (!called || sending || !offer) return;
+    if (!called || sending || !offer || !agreed) return;
     setSending(true);
     setWrong(null);
     try {
-      cloud.set(await actions.transport.request('cloud.create', { name: called, botIds: [...bring] }));
+      cloud.set(await actions.transport.request('cloud.create', { name: called, botIds: [...bring], agreed }));
       setStep('cloud');
     } catch (err) {
       setWrong((err instanceof Error ? err.message : String(err)).replace(/\.$/, ''));
@@ -212,6 +213,14 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                   <small className={`${p('muted')} dep-n`}>Their rules and settings come along. Their files and memory stay in {from.name}{where === 'cloud' ? ', and so do their connections, like email' : ''}</small>
                 </>
               ) : null}
+              {where === 'cloud' ? (
+                <label className="dep-ok">
+                  <input type="checkbox" checked={agreed} disabled={sending} onChange={(e) => setAgreed(e.target.checked)} />
+                  <span>
+                    I agree that {CLOUD_HOST.name} hosts this computer and everything on it for Lobstack, in {CLOUD_HOST.where}
+                  </span>
+                </label>
+              ) : null}
             </>
           ) : (
             <>
@@ -258,7 +267,7 @@ export function Deploy({ onClose }: { onClose: () => void }): JSX.Element {
                 <Btn kind="ghost" onClick={onClose}>
                   Cancel
                 </Btn>
-                <button type="submit" className={p('btn white')} disabled={!called || taken || sending}>
+                <button type="submit" className={p('btn white')} disabled={!called || taken || sending || (where === 'cloud' && !agreed)}>
                   {sending ? 'Sending…' : 'Deploy'}
                 </button>
               </>

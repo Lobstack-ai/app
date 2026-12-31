@@ -645,6 +645,8 @@ button.p-prv-row {
 .lobos .dep-cloud { margin-top: 20px; }
 .lobos .dep-cloud .p-pp-box { margin-top: 12px; }
 .lobos .dep-n { display: block; margin-top: 10px; line-height: 18px; }
+.lobos .dep-ok { display: flex; align-items: flex-start; gap: 10px; margin-top: 20px; line-height: 20px; }
+.lobos .dep-ok input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
 .lobos .dep .p-errt { display: block; margin: 8px 0 0; }
 .lobos .dep-ft { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 .lobos #gone { position: absolute; inset: 0; z-index: 9900; }
