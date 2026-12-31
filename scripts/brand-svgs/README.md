@@ -23,6 +23,14 @@ are used nominatively, to say which service a connector reaches.
 | `tavily.svg` | `@thesvg/icons` 3.3.12, `tavily` | MIT |
 | `apify.svg` | `@iconify-json/devicon` 1.2.69, `apify` | MIT |
 | `salesforce.svg` | `@iconify-json/logos` 1.2.15, `salesforce` | CC0-1.0 |
+| `context7.svg` | `@thesvg/icons` 4.1.11, `context7` | CC0-1.0 |
+| `fal.svg` | `@thesvg/icons` 4.1.11, `fal` | MIT |
+| `amplitude.svg` | `@iconify-json/logos` 1.2.21, `amplitude-icon` | CC0-1.0 |
+| `descript.svg` | `@iconify-json/logos` 1.2.21, `descript-icon` | CC0-1.0 |
+| `openrouter.svg` | `@iconify-json/logos` 1.2.21, `openrouter-icon` | CC0-1.0 |
+| `runway.svg` | `@iconify-json/logos` 1.2.21, `runway-icon` (its default black written as a `fill`) | CC0-1.0 |
+| `granola.svg` | `@thesvg/icons` 4.1.11, `granola` (full-canvas clip group dropped) | collection MIT; mark listed as "brand-use" |
+| `honeycomb.svg` | `@thesvg/icons` 4.1.11, `honeycomb` (the hexagons only, from the wordmark; style fills written as `fill`) | collection MIT; mark listed as "Fair Use" |
 | `attio.svg` | `@thesvg/icons` 3.3.12, `attio` (sizing attributes removed) | collection MIT; mark listed as "Trademark" |
 
 ## Vendor-published marks
@@ -82,24 +90,60 @@ The extractor reads `<path>`, `<circle>`, `<ellipse>` and `<rect>` elements with
 a solid `fill`, and skips `<title>`. A file that needs anything else (gradients, `<use>`, transforms) fails
 the generator rather than arriving half-drawn.
 
-Four connectors still keep the drawn glyphs in `ConnectorIcon.tsx`:
+## Added 2026-12-30, from each vendor's own site
 
-- **pen.dev**: the nib is published only as a raster (`nav-nib.png`, and a PNG
-  embedded in pen.dev's `favicon.svg` and docs logo). Tracing it would be a
-  redraw.
-- **ClimbX**: climbx.so publishes only PNGs (`logo_v2.png`, `icon.png`).
-- **Fireflies**: every vector Fireflies publishes (`/images/logo.svg`,
-  `/images/logo-full-color.svg`, the header logo) fills the mark with
-  gradients. The extractor reads solid fills only, and a flattened mark would be
-  a recolour.
-- **ZoomInfo**: zoominfo.com publishes no brand guidelines, and its terms of use
+Nobody has looked for the usage terms of these yet.
+
+| File | Source | Change |
+| --- | --- | --- |
+| `agentmail.svg` | agentmail.to, the header logo | the mark only, from the wordmark |
+| `brightdata.svg` | docs.brightdata.com, `favicon.svg` | none |
+| `close.svg` | developer.close.com, `close-logo-color-atom.svg` | its full-canvas mask dropped |
+| `coingecko.svg` | docs.coingecko.com, `favicon.svg` | none |
+| `consensus.svg` | consensus.app, `/favicon.svg` | none |
+| `fathom.svg` | fathom.ai, `logo-wordmark-new.svg` | the mark only, from the wordmark |
+| `jotform.svg` | jotform.com, `/resources/assets/svg/jotform-icon-transparent.svg` | its empty margin cropped |
+| `klaviyo.svg` | klaviyo.com, the header flag | drawn there in strips so it can wave; here once |
+| `mailerlite.svg` | developers.mailerlite.com, `/logo.svg` | the "lite" bubble only, from the wordmark |
+| `monid.svg` | monid.ai, `/favicon.svg` | its move-and-scale transform baked into the coordinates |
+| `motherduck.svg` | motherduck.com, `/docs/img/logo.svg` | the duck only, from the wordmark |
+| `pandadoc.svg` | pandadoc.com, the header logo | the square only, from the wordmark |
+| `productboard.svg` | productboard.com, `/favicon.svg` | none |
+| `readwise.svg` | readwise.io, `logo-standalone-dark.svg` | its blend mode dropped |
+| `superhuman.svg` | superhuman.com, `superhuman-icon.svg` | its light-page colour written as the `fill`; the app's ink takes over on dark, as theirs does |
+| `tally.svg` | tally.so, `/favicon.svg` | its named black written as `#000` |
+| `treg.svg` | treg.to, `/favicon.svg` | comments dropped |
+| `whimsical.svg` | whimsical.com, `/_next_public/brand/logo-color.svg` | the mark only, from the wordmark; its gradient flattened to the middle colour, its shadow dropped |
+
+Jotform's corner and Whimsical's outline are near-black and take the tile's ink
+(`INHERIT_DARK_PARTS`), so they show on dark; Jotform's own white logo does the same.
+
+## Pictures: `scripts/brand-images/`
+
+A mark published only with gradients, or only as a PNG, is shown whole, as a
+picture. Nothing in it is traced or flattened.
+
+| File | Source | Change |
+| --- | --- | --- |
+| `circleback.png` | circleback.ai, `/apple-touch-icon.png` | made smaller, 1024 to 192 pixels |
+| `climbx.png` | climbx.so, `apple-icon.png` | none |
+| `fireflies.svg` | fireflies.ai, `/images/logo-full-color.svg` | the mark only, from the wordmark |
+| `kiwi.png` | images.kiwi.com, `android-icon-192x192.png` | none |
+| `lemlist.svg` | lemlist.com, `lemlist-logo.svg` | the mark only, from the wordmark |
+| `lovable.svg` | `@iconify-json/logos` 1.2.21, `lovable-icon` (CC0-1.0) | none |
+| `metricool.png` | metricool.com, its 192-pixel site icon | none |
+| `pen-dev.png` | pen.dev, `/favicon-96x96.png` | none |
+| `raindrop.svg` | help.raindrop.io, `favicon.svg` | sizing attributes made a `viewBox` |
+| `read-ai.svg` | read.ai, `ReadAILogo_HorizontalLockup_Color_BlackText.svg` | the mark only, from the wordmark |
+
+## No logo, no app
+
+Every app the Store offers shows its company's own logo, and
+`packages/server/src/connectors/catalog.test.ts` fails when one doesn't. Without
+one, an app is marked `legacy` and is not offered.
+
+- **ZoomInfo** is hidden for that: its terms of use
   (zoominfo.com/legal/terms-of-use) say its trademarks and graphics may not be
-  downloaded, modified or published. Its logomark is left out until ZoomInfo
-  grants that.
-
-Thirteen more, added 2026-12-30, have no mark yet and draw the generic plug:
-granola, fathom, read-ai, superhuman, jotform, klaviyo, close, pandadoc, fal,
-runway, descript, context7 and kiwi. None is in `simple-icons`,
-`developer-icons` or any other package installed here, and nobody has yet looked
-for a file each vendor publishes. `simple-icons` does have a `fathom`, but it is
-Fathom Analytics, a different company from the meeting recorder: do not use it.
+  downloaded, modified or published.
+- `simple-icons` has a `fathom`, but it is Fathom Analytics, a different company
+  from the meeting recorder: do not use it.

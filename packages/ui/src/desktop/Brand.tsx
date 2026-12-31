@@ -2,7 +2,7 @@ import { Fragment, useId } from 'react';
 import data from './brands.json';
 import { p } from './p.js';
 
-/** Company marks, taken from the approved design. `vb`: a drawing that isn't 24 by 24. */
+/** Company marks, taken from the approved design, and nine more in the same way (2026-12-30, from simple-icons) whose one color was hard to see on a plain tile. `vb`: a drawing that isn't 24 by 24. */
 interface Drawing {
   title: string;
   bg?: string;

@@ -22,33 +22,8 @@ import { fieldsForToken } from './signIn.js';
 
 const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 
-/** Kinds with no vendor to borrow a mark from: they keep a drawn glyph. */
-const NO_BRAND = new Set([
-  'filesystem',
-  'browser',
-  'http-mcp',
-  'stdio-mcp',
-  // No usable official mark (scripts/brand-svgs/README.md says why for each):
-  // drawn with a glyph for what they do (ConnectorIcon.tsx).
-  'pen-dev',
-  'zoominfo',
-  'climbx',
-  'fireflies',
-  // 2026-12-30: no openly licensed mark in any installed set. `fathom` in simple-icons is another company.
-  'granola',
-  'fathom',
-  'read-ai',
-  'superhuman',
-  'jotform',
-  'klaviyo',
-  'close',
-  'pandadoc',
-  'fal',
-  'runway',
-  'descript',
-  'context7',
-  'kiwi',
-]);
+/** Not anybody's product, so they keep a drawn glyph. The only ones: the Store shows no app without its company's own logo. */
+const NO_BRAND = new Set(['filesystem', 'http-mcp', 'stdio-mcp']);
 
 describe('the connector library', () => {
   it('gives every entry a shelf, a way in, three examples and a status', () => {
@@ -112,12 +87,8 @@ describe('the connector library', () => {
       BRAND_MARKS: Record<string, unknown>;
       brandMark: (kind: string) => unknown;
     };
-    for (const e of offeredCatalog()) {
-      if (NO_BRAND.has(e.kind)) continue;
-      expect(brandMark(e.kind), e.kind).toBeDefined();
-    }
-    // A mark with no source is a gap to fill, not a glyph to keep: NO_BRAND must not go stale.
-    for (const kind of NO_BRAND) expect(brandMark(kind), kind).toBeUndefined();
+    // An app with no logo to show goes on `legacy`, not in the Store. scripts/brand-svgs/README.md says where marks come from.
+    expect(offeredCatalog().filter((e) => !brandMark(e.kind)).map((e) => e.kind).sort()).toEqual([...NO_BRAND]);
     // A replacement is the same brand as what it replaced.
     expect(brandMark('linear-hosted')).toBe(BRAND_MARKS.linear);
     expect(brandMark('figma-desktop')).toBe(BRAND_MARKS.figma);
@@ -126,8 +97,8 @@ describe('the connector library', () => {
 
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
     // Built-in kinds are legacy too, but were replaced by nothing: see below.
-    // 1Password's desktop-app kind was replaced by its service-account kind; tested on its own below.
-    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn && e.kind !== '1password').map((e) => e.kind);
+    // 1Password's desktop-app kind was replaced by its service-account kind; tested on its own below. ZoomInfo is hidden for want of a logo.
+    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn && !['1password', 'zoominfo'].includes(e.kind)).map((e) => e.kind);
     expect(legacy.sort()).toEqual(['airtable', 'alchemy', 'gitlab', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
     const offered = offeredCatalog().map((e) => e.kind);
     for (const k of legacy) {
@@ -290,7 +261,10 @@ describe('what a connector is for, and the most it can do', () => {
       'framer',
       'higgsfield',
       'instagram',
+      'lovable',
+      'metricool',
       'netlify',
+      'sanity',
       'typefully',
       'webflow',
       'wix',
@@ -716,6 +690,46 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
       headers: {},
       tools: ['search-flight'],
     });
+  });
+});
+
+describe('the second store batch: twenty-nine more, Monid and Treg among them', () => {
+  const LOG_IN = [
+    'monid', 'treg', 'tally', 'amplitude', 'shortcut', 'whimsical', 'brevo', 'mailerlite', 'bitly',
+    'metricool', 'readwise', 'raindrop', 'openrouter', 'brightdata', 'betterstack', 'honeycomb', 'sanity', 'ifttt',
+    'consensus', 'productboard', 'lemlist', 'lovable', 'circleback', 'upstash', 'motherduck', 'cloudinary', 'agentmail',
+  ];
+  const OPEN = ['coingecko', 'trivago'];
+
+  it('logs in to twenty-seven of them with a button', () => {
+    expect(LOG_IN).toHaveLength(27);
+    for (const kind of LOG_IN) {
+      const e = catalogEntry(kind)!;
+      expect(e, kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
+      expect(e.fields.some((f) => f.required), kind).toBe(false);
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBe(`Not logged in to ${e.label} yet. Press Log in.`);
+    }
+  });
+
+  it('opens CoinGecko and trivago with no credential', () => {
+    for (const kind of OPEN) {
+      expect(validateConnectorConfig(kind, {}, {}), kind).toBeNull();
+      expect(connectorSpec(kind, {}, {}), kind).toMatchObject({ transport: 'http', url: catalogEntry(kind)!.url, headers: {} });
+    }
+  });
+
+  it('takes a pasted token instead of the log-in for Brevo, Bitly and Raindrop.io', () => {
+    for (const kind of ['brevo', 'bitly', 'raindrop']) {
+      expect(connectorSpec(kind, {}, { token: ' tok_x ' })?.headers, kind).toEqual({ Authorization: 'Bearer tok_x' });
+    }
+  });
+
+  it('says “Log in” and “agents” in everything a person reads', () => {
+    for (const kind of [...LOG_IN, ...OPEN]) {
+      const e = catalogEntry(kind)!;
+      const words = [e.blurb, ...e.examples, ...e.fields.flatMap((f) => [f.label, f.help ?? '', f.link?.label ?? ''])].join(' ');
+      expect(words, kind).not.toMatch(/\bsign(ed|ing)?[ -]?in\b|\bbots?\b|\u2014/i);
+    }
   });
 });
 
