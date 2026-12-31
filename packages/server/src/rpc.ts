@@ -3463,7 +3463,7 @@ export const handlers: HandlerMap = {
     const account = requireAccount(deps);
     const agents = p.botIds?.length ? serialisePack(packFromWorkspace(packDeps(deps), { botIds: p.botIds, knowledge: false })) : null;
     try {
-      return await account.createCloud(name, agents);
+      return await account.createCloud(name, agents, p.agreed === true);
     } catch (err) {
       throw accountProblem(err);
     }

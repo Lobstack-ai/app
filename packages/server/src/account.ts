@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  CLOUD_HOST,
   parseDevice,
   parseDevices,
   parseCloud,
@@ -219,11 +220,11 @@ export class AccountService {
     }
   }
 
-  /** Make it. `agents` is an agents file: rules and settings, never a key. */
-  async createCloud(name: string, agents: string | null): Promise<CloudView> {
+  /** Make it. `agents` is an agents file: rules and settings, never a key. Lobstack makes none for a person who hasn't agreed to who hosts it. */
+  async createCloud(name: string, agents: string | null, agreed = false): Promise<CloudView> {
     const site = await this.opts.site();
     if (!site) throw new AccountError('signed-out', 'Log In with Lobstack first.');
-    const answer = await this.call(site, 'POST', CLOUD_PATH, { name, ...(agents ? { agents } : {}) }, SEND_TIMEOUT_MS);
+    const answer = await this.call(site, 'POST', CLOUD_PATH, { name, ...(agents ? { agents } : {}), ...(agreed ? { agreed: CLOUD_HOST.id } : {}) }, SEND_TIMEOUT_MS);
     if (answer.kind === 'missing') throw new AccountError('unavailable', 'Lobstack Cloud isn’t open to you yet.');
     if (answer.kind === 'revoked') throw new AccountError('signed-out', 'This computer was logged out. Log In again.');
     /* They have one, made in another window or by a try whose answer was lost: that one is shown. */

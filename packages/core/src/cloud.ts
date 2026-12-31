@@ -14,6 +14,9 @@ export interface CloudComputer {
   paused: 'cap' | 'hours' | 'plan' | 'off' | null;
 }
 
+/** Who runs the computers for Lobstack, and where. The person agrees to it by name before one is made; lobstack.ai checks the id. */
+export const CLOUD_HOST = { id: 'fly.io', name: 'Fly.io', where: 'the United States' } as const;
+
 export interface CloudView {
   /** `unavailable`: not offered to this person yet, or the site has none. `plan`: it comes with a plan they don't have. */
   status: 'plan' | 'signed-out' | 'again' | 'offline' | 'unavailable' | 'ready';
