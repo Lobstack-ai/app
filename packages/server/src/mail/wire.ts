@@ -37,7 +37,7 @@ export function checkedServer(server: MailServer | undefined, what: string): Mai
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `The ${what} server’s port is a number, like ${what === 'incoming' ? 993 : 465}`);
   const security = server?.security === 'none' || server?.security === 'starttls' ? server.security : 'tls';
   if (security === 'none' && !HERE.test(host)) {
-    throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That would send your password without encryption, so it isn’t allowed. Use TLS or STARTTLS');
+    throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That would send your password without encryption, so it isn’t allowed. Use SSL/TLS or STARTTLS');
   }
   return { host, port, security };
 }
