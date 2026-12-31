@@ -92,6 +92,38 @@ export type AstacRuleDraft =
   /** `ask`: something it needs to know first. `code`: what was tried, for somebody who would rather fix it. */
   | { ok: false; ask: string | null; problem: string | null; code: string | null };
 
+/** What an agent that improves others may read of what the person said no to. Off until they say so. */
+export interface DeclinedChoice {
+  on: boolean;
+  /** The agents it may read about without asking, by their program's name. */
+  from: string[];
+  /** How far back. Null for as far as past runs are kept. */
+  days: number | null;
+}
+/** One look it had. */
+export interface DeclinedRead {
+  /** ISO time the run that looked started. */
+  at: string;
+  who: string;
+  count: number;
+  /** The version it wrote after looking, when that was installed. */
+  version?: number;
+}
+/** How far back it can be let look, in days. */
+export const DECLINED_DAYS = [7, 30, 90, null] as const;
+
+/** What an agent's own page shows about its program. */
+export interface AstacAbout {
+  /** A team's members and what each can do alone, the one people talk to first. */
+  members: Array<{ name: string; can: string[]; asksFirst: string[] }>;
+  /** Null for an agent that doesn't read what was declined. */
+  declined: (DeclinedChoice & { /** The model it goes to. */ model: string; /** The other agents that are programs. */ agents: Array<{ name: string; label: string }>; read: DeclinedRead[] }) | null;
+}
+
+/** How the target of a look at what was declined starts. The agent it is about follows. */
+export const ASTAC_READ_DECLINED = 'read_declined';
+export const readsDeclinedOf = (a: { kind: string; target: string }): string | null => (a.kind === 'setup' && a.target.startsWith(`${ASTAC_READ_DECLINED}:`) ? a.target.slice(ASTAC_READ_DECLINED.length + 1) : null);
+
 /** The tool an install goes through, and how its card's target starts. */
 export const ASTAC_INSTALL = 'install_astac_program';
 
@@ -104,6 +136,12 @@ const UNSEEN = ' never saw the newest ';
 /** What an install card says, in its parts. The text itself is what the person's yes is held to. */
 export interface AstacCard {
   about: string[];
+  /** A team, one by one, in the order it is told: the one people talk to is first. */
+  team: Array<{ name: string; can: string; asks: string }>;
+  /** How a team was tested. */
+  tested: string | null;
+  /** The author's own words, when it read what the person said no to first, and from how many. */
+  learned: { words: string; from: string } | null;
   past: { count: string; unseen: string | null; changes: string[] } | null;
   program: string;
 }
@@ -112,15 +150,63 @@ export function astacCardText(about: readonly string[], past: string | null, pro
   return [...about, ...(past ? [past] : [])].join('\n\n') + PROGRAM + program;
 }
 
+const EACH = 'What each one can do alone:';
+const ONE = /^- ([A-Z]\w*): /;
+const ASKS = 'Asks first: ';
+const TESTS = ' It has ';
+const TESTED = /^\d+ tests?, and (?:they all pass|it passes)\./;
+
+/** "- Desk: read email. Asks first: send email." Searched for as text: an agent wrote part of it, at any length. */
+function member(line: string): AstacCard['team'][number] | null {
+  const head = ONE.exec(line);
+  if (!head || !line.endsWith('.')) return null;
+  const rest = line.slice(head[0].length, -1);
+  const at = rest.indexOf(ASKS);
+  if (at < 0) return { name: head[1]!, can: rest, asks: '' };
+  const can = rest.slice(0, at).trimEnd();
+  return { name: head[1]!, can: can.endsWith('.') ? can.slice(0, -1) : can, asks: rest.slice(at + ASKS.length) };
+}
+const WHY = /^\w+ says why: "(.*)"$/;
+const READ = /^Before writing this, \w+ read (\d+ requests?) you said no to\.$/;
+
+/** The language's lines, with a team and what was learned taken out of them. Every line ends up in one place or another. */
+function sorted(lines: string[]): Pick<AstacCard, 'about' | 'team' | 'tested' | 'learned'> {
+  let about = [...lines];
+  let team: AstacCard['team'] = [];
+  let tested: string | null = null;
+  let learned: AstacCard['learned'] = null;
+  const at = about.indexOf(EACH);
+  if (at === 2) {
+    let end = at + 1;
+    while (end < about.length && member(about[end]!)) end += 1;
+    team = about.slice(at + 1, end).map((l) => member(l)!);
+    about.splice(at, end - at);
+    about = about.map((l) => {
+      const i = tested === null ? l.indexOf(TESTS) : -1;
+      if (i < 0 || !TESTED.test(l.slice(i + TESTS.length))) return l;
+      tested = l.slice(i + TESTS.length);
+      return l.slice(0, i);
+    });
+  }
+  const read = about.findIndex((l) => READ.test(l));
+  const words = read > 0 ? WHY.exec(about[read - 1]!)?.[1] : undefined;
+  if (words !== undefined) {
+    learned = { words, from: READ.exec(about[read]!)![1]! };
+    about.splice(read - 1, 2);
+  }
+  return { about, team, tested, learned };
+}
+
 export function readAstacCard(detail: string): AstacCard {
   const at = detail.indexOf(PROGRAM);
   const parts = (at < 0 ? detail : detail.slice(0, at)).split('\n\n');
   /* Only the last part can be the count: everything before it holds words an agent chose. */
   const last = parts.at(-1)!;
   const tried = parts.length > 1 && TRIED.test(last) ? last.split('\n') : null;
+  const about = (tried ? parts.slice(0, -1) : parts).flatMap((x) => x.split('\n')).filter(Boolean);
   const unseen = tried?.[1]?.includes(UNSEEN) ? tried[1] : null;
   return {
-    about: (tried ? parts.slice(0, -1) : parts).flatMap((x) => x.split('\n')).filter(Boolean),
+    ...sorted(about),
     past: tried ? { count: tried[0]!, unseen, changes: tried.slice(unseen ? 2 : 1) } : null,
     program: at < 0 ? '' : detail.slice(at + PROGRAM.length),
   };

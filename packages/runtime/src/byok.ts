@@ -94,11 +94,12 @@ import { ToolArgsGate } from './toolArgs.js';
 import { LOCAL_MAX_TOKENS, agentsOf, compactWireTool, findToolsSpec, foundTools, isLoopbackUrl, needOf, pickTools, recoverTextToolCalls, samplingFor, type ToolCard } from './localTuning.js';
 import {
   DEFAULT_WINDOW_TOKENS,
-  REFUSED_SHARE,
-  WINDOW_SHARE,
+  MAX_REFITS,
   capToolResult,
   fitTranscript,
   isContextRefusal,
+  refitShare,
+  shortArguments,
   transcriptBudget,
   windowFromRefusal,
   type TranscriptView,
@@ -352,6 +353,11 @@ export const BYOK_VIEW: TranscriptView<ByokMessage> = {
   role: (m) => m.role,
   text: (m) => (typeof m.content === 'string' ? m.content : null),
   withText: (m, text) => ({ ...m, content: text }) as ByokMessage,
+  shortCalls: (m) => {
+    if (m.role !== 'assistant' || !m.toolCalls?.length) return null;
+    const short = m.toolCalls.map((c) => shortArguments(c.function.arguments));
+    return short.some(Boolean) ? { ...m, toolCalls: m.toolCalls.map((c, i) => (short[i] ? { ...c, function: { ...c.function, arguments: short[i]! } } : c)) } : null;
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -1406,15 +1412,15 @@ class ByokSession implements RuntimeSession {
     let model = serve(asked);
     let fellBackFrom: string | null = null;
     let res: Response;
-    /* Refitted and asked again once when the vendor says the request is too long, before any fallback. */
-    let refitted = false;
+    /* Refitted and asked again when the vendor says the request is too long, before any fallback. */
+    let refusals = 0;
     /* What was sent on the call that answered, to estimate its size when no usage comes back. */
     let payload = '';
     for (;;) {
       this.planned = null;
       const route = budget(model);
       const ceiling = anthropic ? (this.thinkingOn() ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS) : ANTHROPIC_MAX_TOKENS;
-      this.fitContext(model, ceiling, opts, refitted ? REFUSED_SHARE : WINDOW_SHARE);
+      this.fitContext(model, ceiling, opts, refitShare(refusals));
       this.planned = { model, maxTokens: null, route: {} };
       const draft = anthropic ? this.anthropicBody(opts) : this.openAiBody(opts);
       const host = this.endpoint.host;
@@ -1457,10 +1463,10 @@ class ByokSession implements RuntimeSession {
           break;
         }
         const said = await vendorError(sent.res);
-        if (!refitted && isContextRefusal(said)) {
+        if (refusals < MAX_REFITS && isContextRefusal(said)) {
           const window = windowFromRefusal(said);
           if (window) this.windows.set(model, window);
-          refitted = true;
+          refusals += 1;
           continue;
         }
         failure = describeRefusal(url, sent.res.status, said, sent.attempts);

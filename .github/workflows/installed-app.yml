@@ -53,6 +53,8 @@ jobs:
         include:
           - { os: windows-latest, name: 'Windows — install it, open it, update it', bundle: nsis }
           - { os: macos-latest, name: 'Mac — open it from its disk image', bundle: dmg }
+          # The same Linux the release is built on.
+          - { os: ubuntu-22.04, name: 'Linux — install it, open it, update it', bundle: deb }
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -64,6 +66,13 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
+      # What Tauri builds against, and a screen, a sound card and a way to look inside the window.
+      - name: What Linux needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev \
+            webkit2gtk-driver xvfb openbox pulseaudio pulseaudio-utils dbus-x11 imagemagick
       - run: pnpm install --frozen-lockfile
       # The daemon, packed the way the app carries it.
       - run: pnpm build
@@ -74,7 +83,13 @@ jobs:
         timeout-minutes: 35
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/try-installed.mjs --out=pictures --voice
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' node scripts/try-installed.mjs --out=pictures --voice
+          else
+            node scripts/try-installed.mjs --out=pictures --voice
+          fi
       # Nothing can look inside a Mac app's window, so its service is tried with
       # the same kind of browser beside it.
       - name: Speak, and hear what it said

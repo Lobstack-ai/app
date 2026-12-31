@@ -26,7 +26,7 @@ export type Entry =
   | (Act & { ok: false; error: string; rule?: string; /** False when the app closed in the middle, so nobody knows whether it happened. */ known?: false })
   | (Act & { denied: true })
   /** `rule`: the workspace's rule that answered, instead of a person. */
-  | { ask: string; yes: boolean; rule?: string };
+  | { ask: string; yes: boolean; rule?: string; /** What a yes would have done, when the answer was no. */ about?: string[] };
 
 export type StateFile = [path: string, text: string];
 
@@ -75,6 +75,10 @@ export interface AgentPowers {
   helpers: string[];
   limit: string | null;
   team: string[];
+  /** Everybody on a team and what each can do alone, the one people talk to first. Empty without a team. */
+  members: Array<{ name: string; can: string[]; asksFirst: string[] }>;
+  /** It reads what the person said no to, once they let it. */
+  declined: boolean;
   /** Its schedule as written: "every Friday at 16:00". */
   runs: string | null;
   /** The same as five cron fields, when it is a time. */
@@ -146,7 +150,7 @@ function call(input: string): unknown {
  * `install`, the files it would be kept as. `kept`: it is an installed agent's
  * own program looked at again, so the packages it carries were let in already.
  */
-export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean; kept?: boolean }): Install {
+export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean; kept?: boolean; /** How many things the person said no to `by` read first. */ read?: number }): Install {
   return call(`install\x01${JSON.stringify(input)}`) as Install;
 }
 

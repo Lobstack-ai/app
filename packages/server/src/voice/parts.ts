@@ -19,7 +19,7 @@ const PARTS: Record<SpeechPart, Part> = {
     size: () => downloadBytes() + runtimeBytes(),
     ready: () => earsReady(),
     get: async (on) => {
-      await installVoiceModel({ onProgress: (p) => on(p.done) });
+      await installVoiceModel({ onProgress: (n) => on(n) });
       await installVoiceRuntime({ onProgress: (done) => on(downloadBytes() + done) });
     },
   },

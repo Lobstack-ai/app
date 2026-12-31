@@ -12,14 +12,14 @@ import { needsFullCard } from './ApprovalCard.js';
 
 const ABOUT = 'Install a new agent, Chaser, built by Ops?\nIt can: read mail; send mail.\nIt asks you first, every time, to: send mail.';
 const PAST = 'Tried on its last 6 runs: 4 would go the same way, 2 would go better.\nOps never saw the newest 2: 1 better, 0 worse, 1 the same, 0 different, 0 can’t be told.\nRun 2 back, better:\n- Wouldn’t ask';
-const ask = (a: Approval, past: string | null): Approval => ({ ...a, id: 'apr_astac', kind: 'setup', intention: 'Change Chaser', target: 'install_astac_program:Chaser', detail: astacCardText([ABOUT], past, 'agent Chaser { }'), detailJson: null });
+const ask = (a: Approval, past: string | null, about = ABOUT): Approval => ({ ...a, id: 'apr_astac', kind: 'setup', intention: 'Change Chaser', target: 'install_astac_program:Chaser', detail: astacCardText([about], past, 'agent Chaser { }'), detailJson: null });
 
-async function shown(past: string | null): Promise<{ inbox: string; desk: string; phone: string; chat: string; approval: Approval }> {
+async function shown(past: string | null, about = ABOUT): Promise<{ inbox: string; desk: string; phone: string; chat: string; approval: Approval }> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   await actions.boot();
-  const approval = ask(store.getSnapshot().pendingApprovals[0]!, past);
+  const approval = ask(store.getSnapshot().pendingApprovals[0]!, past, about);
   store.set({ view: { kind: 'approvals' }, pendingApprovals: [approval] });
   const draw = (el: JSX.Element): string => renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{el}</RuntimeProvider>);
   const none = (): void => undefined;
@@ -56,5 +56,20 @@ describe('a request to install an Astac agent', () => {
       expect(html).toContain('Ops never saw the newest 2');
       expect(html).toContain('See What Would Change');
     }
+  });
+
+  it('shows every member of a team and what was learned, on every screen', async () => {
+    const about = 'Install Desk, a team of 2, built by Smith?\nIt can: read email.\nWhat each one can do alone:\n- Desk: hand work to Reader. Asks first: send email.\n- Reader: read files.\nIt asks you first, every time, to: send email. It has 1 test, and it passes. It tries the whole team together: "counts".\nSmith says why: "You keep the logs"\nBefore writing this, Smith read 6 requests you said no to.';
+    const { inbox, desk, phone } = await shown(null, about);
+    for (const html of [inbox, desk, phone]) {
+      expect(html).toContain('Desk, who you talk to');
+      expect(html).toMatch(/hand work to reader/i);
+      expect(html).toMatch(/read files/i);
+      expect(html).toContain('1 test, and it passes');
+      expect(html).toContain('You keep the logs');
+      expect(html).toContain('from 6 requests');
+    }
+    expect(desk).toContain('wants to install a team');
+    expect(desk).toContain('>Install<');
   });
 });

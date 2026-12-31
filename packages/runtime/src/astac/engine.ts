@@ -47,13 +47,14 @@ import type {
   RuntimeSession,
   StartSessionSpec,
 } from '@harness/core';
-import { ASTAC_INSTALL, astacProgram, type AstacPlace } from '@harness/core';
+import { ASTAC_INSTALL, ASTAC_READ_DECLINED, astacProgram, type AstacPlace } from '@harness/core';
 import { ToolGate } from '../acpTools.js';
 import { actionName } from './apps.js';
 import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf, type AstacSettings } from './folder.js';
 import { fileTools, Hands } from './hands.js';
 import { byName, install, problemText, type Act, type Entry, type RuleSaid, type StateFile, type Step } from './language.js';
 import { Program, type ProgramOpts } from './program.js';
+import { noteDeclinedRead, noteDeclinedUsed } from './declined.js';
 import { keepRun } from './pastRuns.js';
 import { actWords, judge, mustRead } from './rules.js';
 import { RunFile, type RunStart } from './runFile.js';
@@ -221,6 +222,10 @@ class AstacSession implements RuntimeSession {
       journal: () => program.journal,
       rules: (act) => this.rules(act),
       mayI: (act, rule) => this.mayI(act, rule),
+      mayLook: (who, count) => this.mayLook(who, count),
+      looked: (who, count) => noteDeclinedRead(place.dir, name, { at: start.at, who, count }),
+      redact: this.spec.redact ?? ((t) => t),
+      now: () => this.opts.now?.() ?? new Date(),
       name,
     });
     const tell = async (e: Entry): Promise<Told> => {
@@ -240,9 +245,11 @@ class AstacSession implements RuntimeSession {
     let allowed: readonly StateFile[] = files as StateFile[];
     const askInstall = async (after: Told, why: string): Promise<boolean> => {
       for (const p of newPrograms(allowed, after.files)) {
-        const r = await gate.run(INSTALL_TOOL, { program: p.source, why: p.why || why });
+        const read = lookedAt(program.journal);
+        const r = await gate.run(INSTALL_TOOL, { program: p.source, why: p.why || why, ...(read ? { read_declined: read } : {}) });
         this.check();
         if (!r.ok || r.simulated) return false;
+        if (read) noteDeclinedUsed(place.dir, name, start.at, p.name, p.version);
         this.after.push(aboutInstalled(p.name, r.raw));
       }
       allowed = after.files;
@@ -285,7 +292,8 @@ class AstacSession implements RuntimeSession {
             addReceipts(place.dir, name, day, time, [{ who: name, action: 'run', detail: line, status: 'Stopped' }]);
           }
           /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
-          if (!this.stopped && !simulated && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal, at.state);
+          /* Nor is one kept that read what the person said no to: that was for this run only. */
+          if (!this.stopped && !simulated && !lookedAt(program.journal) && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal, at.state);
         }
         file.end();
       }
@@ -336,7 +344,7 @@ class AstacSession implements RuntimeSession {
     const no = (rule?: string): Promise<Told> => {
       program.back(here);
       if (rule) this.stoppedBy.set(rule, [...(this.stoppedBy.get(rule) ?? []), at.ask.replace(/\s+/g, ' ').trim()]);
-      return tell({ ask: at.ask, yes: false, ...(rule ? { rule } : {}) });
+      return tell({ ask: at.ask, yes: false, ...(rule ? { rule } : at.acts.length ? { about: at.acts.map((a) => a.words) } : {}) });
     };
     /* A rule against any of it is a no to the question. Nobody is asked about what can't happen. */
     for (const a of at.acts) {
@@ -406,6 +414,23 @@ class AstacSession implements RuntimeSession {
       intention: actWords(act),
       target: act.do,
       detail: [`Your rule “${rule}” asks you first.`, ...(act.with ? [JSON.stringify(act.with, null, 2)] : act.args.map(String))].join('\n\n').replace(/^([\s\S]{20000})[\s\S]+$/, (all, some: string) => `${some}\n\n… and ${(all.length - 20_000).toLocaleString('en-US')} more letters that aren’t shown here.`),
+      readOnly: false,
+      canRememberForSession: false,
+      server: null,
+      args: null,
+    });
+    this.check();
+    return d?.decision === 'approve_once' || d?.decision === 'approve_for_session';
+  }
+
+  /** A look at what the person said no to from another agent, when they haven't allowed it for good. */
+  private async mayLook(who: string, count: number): Promise<boolean> {
+    const d = await this.ask({
+      requestId: `apr_${randomBytes(8).toString('hex')}`,
+      kind: 'setup',
+      intention: `Read ${count === 1 ? 'the request' : `the ${count} requests`} you said no to from ${who}`,
+      target: `${ASTAC_READ_DECLINED}:${who}`,
+      detail: `You said no to ${who} ${count === 1 ? 'once' : `${count} times`}. ${astacProgram(this.spec.model)} can’t see what was in ${count === 1 ? 'that request' : 'those requests'}, so it can’t tell what to change.\nOnly ${count === 1 ? 'that one' : `those ${count}`}, only this time. ${count === 1 ? 'It goes' : 'They go'} to the model ${astacProgram(this.spec.model)} uses. Passwords and card and account numbers are taken out wherever Lobstack can spot them.`,
       readOnly: false,
       canRememberForSession: false,
       server: null,
@@ -500,6 +525,11 @@ class AstacSession implements RuntimeSession {
     this.gate = null;
     this.onClosed(this);
   }
+}
+
+/** How many things the person said no to this run has read. */
+function lookedAt(journal: readonly Entry[]): number {
+  return journal.reduce((n, e) => n + ('do' in e && e.do === 'workshop.declined' && 'ok' in e && e.ok && Array.isArray(e.value) ? e.value.length : 0), 0);
 }
 
 /** An app's action by the name of the real one behind it, however the program spelled it. */

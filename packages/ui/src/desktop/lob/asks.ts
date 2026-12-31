@@ -1,4 +1,4 @@
-import { isAstacInstall, isCheckoutTarget, makeWord, parseLocalFileTarget, parseMakeTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, readMakeDetail, type Approval, type CheckoutDetail } from '@harness/core';
+import { isAstacInstall, isCheckoutTarget, makeWord, parseLocalFileTarget, parseMakeTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, readMakeDetail, readsDeclinedOf, type Approval, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
@@ -233,6 +233,11 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
       return { ...base, icon: 'book', head: `${bot} wants to change what it remembers`, words: a.detail || null };
     case 'setup':
       /* What it can do is on the card itself, never cut short (AstacAsk.tsx). */
+      if (readsDeclinedOf(a) !== null) {
+        const n = /\bthe (\d+) requests\b/.exec(a.intention)?.[1];
+        return { ...base, icon: 'eye', head: `${bot} wants to read what you said no to`, words: a.detail.replace(/\.$/, ''), warn: null, next: null, yes: `Let It Read ${n ? `${readsDeclinedOf(a)}’s ${n}` : 'This One'}` };
+      }
+      if (isAstacInstall(a) && /^Install \w+, a team of \d+, built by /.test(a.detail)) return { ...base, icon: 'code', head: `${bot} wants to install a team`, yes: 'Install', next: null };
       if (isAstacInstall(a)) return { ...base, icon: 'code', head: `${bot} wants to install an agent`, next: null };
       return { ...base, icon: 'gear', head: `${bot} wants to change how it’s set up`, words: a.detail || null };
     case 'read':

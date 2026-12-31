@@ -49,7 +49,7 @@ const ago = (days: number): string => new Date(Date.now() - days * 86_400_000).t
 const plans: PlanView[] = PLAN_IDS.map((id) =>
   id === 'claude' ? { ...blank(id), on: true, by: 'login', plan: 'Max 5×', account: 'dana@northwind.example', since: ago(26), used: { share: 0.38, resetsAt: new Date(Date.now() + 134 * 60_000).toISOString() } } : blank(id),
 );
-const state = { default: 'auto', order: ['plans', 'local', 'gateway'] as PayWay[], agents: {} as Record<string, string>, runOn: 'auto', at: ago(0.4) };
+const state = { default: 'auto', order: ['plans', 'gateway', 'local'] as PayWay[], agents: {} as Record<string, string>, runOn: 'auto', at: ago(0.4) };
 const plan = (id: PlanId): PlanView => plans.find((x) => x.id === id)!;
 let seeded = false;
 /** A computer nobody has logged in on. */

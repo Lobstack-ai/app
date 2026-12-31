@@ -1,0 +1,14 @@
+{
+  "id": "coach",
+  "version": "1.0.0",
+  "name": "Coach",
+  "sub": "Code",
+  "line": "Improves your other Astac agents, once a week",
+  "about": "Every Friday Coach looks at how your Astac agents did. For the one with the most trouble it writes a better version, tries it on work already done, and asks you only if it would have gone better and nothing would have gone worse. When you keep saying no to an agent, it asks to read those requests, so it can learn why.",
+  "needs": [
+    "A model",
+    "Other Astac agents, with their past runs kept"
+  ],
+  "doesnt": "It can’t give an agent anything new to do, and it can’t send anything",
+  "settings": []
+}

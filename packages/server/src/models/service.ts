@@ -500,6 +500,18 @@ export class ModelsService {
     return !bot.routing && !p.heavy && p.primary === DEFAULT_MODEL_POLICY.primary && p.light === DEFAULT_MODEL_POLICY.light;
   }
 
+  /**
+   * Logged in to Lobstack, and nobody has chosen a default: that is Astacor
+   * (Brandon, 2026-12-30). Not where it would move an agent's work onto a
+   * smaller model: an order saved when this computer came before Lobstack.
+   */
+  private async astacorFirst(snap?: PaySnapshot): Promise<boolean> {
+    if (this.s.default || this.o.hereOnly() || (!this.s.used && this.o.base().engine !== 'lobstack')) return false;
+    if (!(await this.o.gatewayOn().catch(() => false))) return false;
+    const { order } = this.s;
+    return order.indexOf('gateway') < order.indexOf('local') || (snap ?? (await this.snapshot())).local.length === 0;
+  }
+
   /** What this agent is set to, as it is stored now. Null: a program or an Astac agent, with no model of its own here. */
   private storedFor(bot: Pick<Bot, 'modelPolicy' | 'runtime' | 'routing'>): string | null {
     const primary = bot.modelPolicy.primary;
@@ -517,6 +529,7 @@ export class ModelsService {
     if (runtime && !isOutsideAgentModel(runtime)) return null;
     const stored = this.storedFor(bot);
     if (stored === null) return null;
+    if (this.untouched(bot) && (await this.astacorFirst())) return this.waysForModel('auto', { runtime, picked: true, ...opts });
     return this.waysForModel(stored, { runtime, ...opts });
   }
 
@@ -525,8 +538,8 @@ export class ModelsService {
     return this.o.base().engine === 'lobstack' && !(await this.o.gatewayOn().catch(() => false));
   }
 
-  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean } = {}): Promise<RunWays | null> {
-    if (!needsPlans(stored) && !this.s.used && !(await this.unpaid())) return null;
+  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean; /** Not an old id left on an agent: this is what is wanted. */ picked?: boolean } = {}): Promise<RunWays | null> {
+    if (!opts.picked && !needsPlans(stored) && !this.s.used && !(await this.unpaid())) return null;
     const snap = await this.snapshot();
     let ways = waysFor(stored, snap).filter((w) => (this.refused.get(w.key) ?? 0) <= this.now);
     if (opts.runtime) ways = programFirst(opts.runtime, ways);
@@ -685,8 +698,9 @@ export class ModelsService {
   }
 
   /** The default as a row. Before anybody sets one: what every new agent is made with. */
-  private defaultId(snap: PaySnapshot): string {
+  private async defaultId(snap: PaySnapshot): Promise<string> {
     if (this.s.default) return this.s.default;
+    if (await this.astacorFirst(snap)) return 'auto';
     /* An install that runs on this computer answers with the model it has, whatever the agent names. */
     if (!this.s.used && this.o.base().engine === 'local' && snap.local[0]) return `local:${snap.local[0].name}`;
     const made = modelChoiceId(readStoredModel(DEFAULT_MODEL_POLICY.primary)!);
@@ -699,7 +713,7 @@ export class ModelsService {
     this.lookAround(store);
     const snap = await this.snapshot(PAGE_WAIT_MS);
     const plans = await this.planViews(snap);
-    const fallback = this.defaultId(snap);
+    const fallback = await this.defaultId(snap);
     const bots = store.bots.list();
     const agents: Record<Id, string> = {};
     for (const b of bots) {

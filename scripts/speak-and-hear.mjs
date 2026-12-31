@@ -78,7 +78,8 @@ const listenIn = (stand) => `(() => {
   };
   return true;
 })()`;
-const SAID = /jobs finished overnight/i;
+/* It wrote "free jobs" with the smallest model. */
+const SAID = /three jobs finished overnight/i;
 
 /** Has it read something. Gives back the sound, as a WAV file somebody can be made to say again. */
 export async function speak({ page, say, shot = async () => undefined, stand = false }) {

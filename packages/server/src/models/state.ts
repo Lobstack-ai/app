@@ -62,7 +62,8 @@ export interface SellerRecord {
   planName?: string | null;
 }
 
-export const DEFAULT_ORDER: readonly PayWay[] = ['plans', 'local', 'gateway'];
+/** Lobstack before a model on this computer, as for a model somebody picks: they logged in to it, and the one here is smaller. Orders saved before 2026-12-31 keep theirs. */
+export const DEFAULT_ORDER: readonly PayWay[] = ['plans', 'gateway', 'local'];
 const WAYS: readonly PayWay[] = ['plans', 'credits', 'local', 'gateway'];
 
 export const monthOf = (ms: number): string => new Date(ms).toISOString().slice(0, 7);

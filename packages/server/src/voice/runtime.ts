@@ -11,7 +11,8 @@ import {
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { VoiceInstallFailed, voiceDir } from './model.js';
+import { VoiceInstallFailed } from './download.js';
+import { voiceDir } from './model.js';
 import { findInTar } from './tar.js';
 
 /**

@@ -16,6 +16,24 @@ export function AstacCardBody({ detail }: { detail: string }): JSX.Element {
       {card.about.map((line, i) => (
         <p key={i}>{line}</p>
       ))}
+      {card.team.length > 0 ? (
+        <div className="apr-astac__past" role="group" aria-label="What each one can do">
+          <p className="apr-astac__count">What Each One Can Do</p>
+          {card.team.map((m, i) => (
+            <p key={m.name}>
+              {i === 0 ? `${m.name}, who you talk to` : m.name}: {[m.can, m.asks ? `Asks first: ${m.asks}` : ''].filter(Boolean).join('. ')}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {card.tested ? <p>{card.tested}</p> : null}
+      {card.learned ? (
+        <div className="apr-astac__past" role="group" aria-label="What it learned">
+          <p className="apr-astac__count">What It Learned</p>
+          <p>{card.learned.words}</p>
+          <p>Its own words, from {card.learned.from} you declined</p>
+        </div>
+      ) : null}
       {card.past ? (
         <div className="apr-astac__past" role="group" aria-label="On past runs">
           <p className="apr-astac__count">{card.past.count}</p>
