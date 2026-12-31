@@ -107,6 +107,10 @@ What a rule can't see:
 - **Clicks and typing** on a web page or the person's screen. Those have their own approvals.
 - **Money moved inside an app**, such as a refund in PayPal, when the rule is about `pay`. A rule about that app sees it, and it always asks.
 
+## Jobs an agent keeps repeating
+
+`packages/server/src/repeats.ts` finds jobs that an ordinary agent has done three times or more with the same steps, from the app's own record. It asks no model. A program written for one can be tried on what those runs really got back, with nothing real happening: the same, different, or it can't be told. There is no screen for it yet.
+
 ## In the code
 
 - `packages/runtime/src/astac/` runs programs. `language.ts` wraps the language's WebAssembly build, `hands.ts` maps each action to the app's tools, and `apps.ts` matches connected apps, `runFile.ts` keeps a run on disk while it goes, and `engine.ts` is the loop.
