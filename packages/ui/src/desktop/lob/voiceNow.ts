@@ -144,9 +144,18 @@ async function listen(): Promise<void> {
 }
 /** Ready for the next words: it listens again by itself, unless you hold Space to talk. */
 function again(): void {
-  if (!now || now.stage === 'think' || now.stage === 'wait') return;
+  if (now?.stage === 'wait') return forAnswer();
+  if (!now || now.stage === 'think') return;
   set({ stage: 'listen' });
   if (now.mode === 'free') void listen();
+}
+
+/** A card is waiting for a yes or a no: it goes on listening for one, however long nothing is said. */
+function forAnswer(): void {
+  if (now?.stage !== 'wait' || !answering || now.mode !== 'free') return;
+  void listen().then(() => {
+    if (answering && now?.stage === 'listen') set({ stage: 'wait' });
+  });
 }
 
 async function finish(): Promise<void> {
@@ -278,9 +287,11 @@ export const voice = {
     again();
   },
   retry: (): void => void listen(),
+  /** They stopped talking. `untilPause` says so in a window; a test says so itself. */
+  heardPause: (): Promise<void> => finish(),
   asks(fn: ((yes: boolean) => void) | null): void {
     answering = fn;
-    if (now?.stage === 'wait' && fn && now.mode === 'free') void listen().then(() => set({ stage: 'wait' }));
+    forAnswer();
   },
   /** After a card was answered: the agent carries on. */
   went: (): void => set({ stage: 'think' }),
