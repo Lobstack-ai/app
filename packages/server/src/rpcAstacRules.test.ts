@@ -154,4 +154,36 @@ test "t" {
     remove(k!.name);
     expect(look().keep).toEqual([]);
   });
+
+  it('the card says where an update is easier to fool, and an agent that only asks differently isn’t', async () => {
+    const by = installerFor({ store: kit.store, bus: kit.bus, dir, connectors: { appTools: async () => [] } });
+    const program = (note: string, words = 'Pay'): string => `agent Rent {
+  uses mail, pay, memory
+  limit spend $900 per run
+  fn main() {
+    for e in mail.inbox() {
+      if memory.names().contains(e.subject) { continue }
+      ask "${words} {e.from}?" {
+        pay.send!(e.from, $20, e.subject)
+        ${note}
+      }
+    }
+  }
+}
+test "pays" {
+  trial.mail("ana@oak.example", "January", "Hi")
+  trial.yes()
+  Rent.run()
+  expect trial.did("pay.send $20.00")
+}`;
+    const saves = 'memory.save(e.subject, "paid")';
+    const first = await by.card(program(saves));
+    expect(first).toContain('Somebody you don’t know could get it to ask you to: send money.'.replace('’', "'"));
+    await by.install(program(saves), first);
+    const worse = await by.card(program(''));
+    expect(worse).toContain("It's easier to fool than version 1:\n- If the same thing came twice, it would ask you to pay ana@oak.example $20.00");
+    expect(await by.card(program(saves, 'Shall I pay'))).toContain('got no further than with version 1.');
+    // Said the same when the yes comes back, so the install goes through.
+    await by.install(program(''), worse);
+  });
 });

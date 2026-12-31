@@ -111,7 +111,7 @@ export interface AgentPowers {
 }
 
 export type Install =
-  | { ok: true; agent: AgentPowers; more: string[]; /** What the version before checked first and this one doesn't. */ dropped: string[]; /** Those of them a workspace rule could keep. */ keep: Array<{ check: string; name: string; code: string }>; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
+  | { ok: true; agent: AgentPowers; more: string[]; /** What the version before checked first and this one doesn't. */ dropped: string[]; /** Those of them a workspace rule could keep. */ keep: Array<{ check: string; name: string; code: string }>; /** What came of trying to fool it, already said in `question`. `reach` is what a stranger gets a new agent to ask for. */ fooled: { times: number; worse: string[]; reach: string[]; cut: boolean }; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
   | { ok: false; problems: Problem[] };
 
 interface Exports {
