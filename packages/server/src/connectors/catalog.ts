@@ -1381,7 +1381,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     transport: 'http',
     url: 'https://gmailmcp.googleapis.com/mcp/v1self',
     fields: [],
-    sampleTools: ['search_threads', 'get_thread', 'create_draft', 'send_message', 'reply', 'label_thread'],
+    // This address has no tool that sends: Google's `/mcp/v1` does, and asks through a form this app can't show yet.
+    sampleTools: ['search_threads', 'get_thread', 'create_draft', 'update_draft', 'label_thread', 'trash_thread'],
     category: 'calendar',
     auth: 'signin',
     status: 'requested',

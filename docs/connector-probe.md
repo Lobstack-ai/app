@@ -593,7 +593,8 @@ logs in at the company, and that's all. Read from each server's own metadata (no
 X charges the app's owner for every post read or written. Google's three servers left preview
 (developers.google.com/workspace/guides/configure-mcp-servers). They list their tools to anybody, so a check asks
 Google's own API instead. Shopify's lists its tools to anybody too. `https://gmailmcp.googleapis.com/mcp/v1self` is
-the address for a client that can't show Google's own confirmation; sending asks in Lobstack.
+the address for a client that can't show Google's own confirmation: it has 25 tools and none that sends, replies or
+forwards (read 2026-12-31), so Gmail drafts and the person sends.
 
 **Saying it is not doing it.** Dropbox and Shopify list `client_id_metadata_document_supported: true` as well, and both
 refused the live page: Dropbox with `unknown_client_id`, Shopify with `unauthorized_client`, the same as they answer an
