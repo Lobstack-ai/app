@@ -8,7 +8,7 @@ import { G, p } from '../../p.js';
 import { Btn, Link } from '../../parts.js';
 import { AppAgents, AppAsks, AppTools, Connection } from './AppPart.js';
 import { fits, gb, skillText, useLine, type Listing } from './listings.js';
-import { ActButton, Blk, Card, Face, Sec, tintOf, type Act } from './parts.js';
+import { ActButton, Blk, Cards, Face, Sec, tintOf, type Act } from './parts.js';
 import { canRate, RateIt, useStars } from './Ratings.js';
 import { WallThumb } from '../../Wall.js';
 import { ProgramWords } from './Programs.js';
@@ -258,11 +258,7 @@ export function ItemPage({
       </div>
       {like.length > 0 ? (
         <Sec title={l.ours && l.shelf !== 'apps' ? 'More from Lobstack' : 'You Might Also Like'}>
-          <div className={p('st-grid')}>
-            {like.map((x) => (
-              <Card key={x.id} l={x} act={actOf(x)} onOpen={() => onOpen(x.id)} />
-            ))}
-          </div>
+          <Cards list={like} act={actOf} onOpen={onOpen} />
         </Sec>
       ) : null}
     </div>
