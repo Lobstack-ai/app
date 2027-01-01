@@ -38,6 +38,7 @@ export const OAUTH_PROVIDERS = [
   'salesloft',
   'hootsuite',
   'x',
+  'dropbox',
 ] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
@@ -78,6 +79,7 @@ export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = 
   salesloft: 'salesloft',
   hootsuite: 'hootsuite',
   x: 'x',
+  dropbox: 'dropbox',
 };
 
 /** The relay provider for a connector kind, or null when the relay has none. */

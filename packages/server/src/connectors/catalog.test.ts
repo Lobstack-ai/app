@@ -27,7 +27,7 @@ const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 const NO_BRAND = new Set(['filesystem', 'http-mcp', 'stdio-mcp']);
 
 /** Nobody new can log in to these today, so they are kept for the day that changes and never shown. */
-const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'whatsapp', 'zoominfo'];
+const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'shopify', 'whatsapp', 'zoominfo'];
 
 describe('the connector library', () => {
   it('asks nobody to make an app or fetch a client ID: a person logs in, and that’s all', () => {
@@ -40,7 +40,7 @@ describe('the connector library', () => {
   it('shows a waiting app only once Lobstack has its own at that company, and never sends a person through another service', () => {
     const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
     // The relay can already log people in to these; the app shows each as soon as its key is in.
-    const ready = ['asana', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
+    const ready = ['asana', 'dropbox', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
     for (const k of ready) {
       expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
       expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
@@ -53,7 +53,7 @@ describe('the connector library', () => {
   });
 
   it('logs in to the ones that read who we are at an address, with nothing registered', () => {
-    expect(CONNECTOR_CATALOG.filter((e) => e.clientDoc).map((e) => e.kind).sort()).toEqual(['dropbox', 'shopify', 'vercel', 'zendesk']);
+    expect(CONNECTOR_CATALOG.filter((e) => e.clientDoc).map((e) => e.kind).sort()).toEqual(['vercel', 'zendesk']);
     for (const e of CONNECTOR_CATALOG.filter((x) => x.clientDoc)) expect(e, e.kind).toMatchObject({ auth: 'signin', transport: 'http', status: 'available' });
   });
 

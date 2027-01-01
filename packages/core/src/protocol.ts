@@ -3284,8 +3284,6 @@ export interface ConnectorCatalogEntry {
    * document can name.
    */
   clientDoc?: true;
-  /** Added to the log-in page's address: Dropbox gives a lasting log-in only when asked (`token_access_type=offline`). */
-  authorize?: Readonly<Record<string, string>>;
   /**
    * Built into every bot now, so there is nothing to add: the Browser. Also
    * `legacy` (never offered, old rows still open and run); the app marks such
