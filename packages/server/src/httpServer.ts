@@ -651,3 +651,22 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   });
   res.end(payload);
 }
+
+/**
+ * Stop answering, and be finished.
+ *
+ * `close()` lets go of the connections that are idle when it is called and
+ * waits for the rest. One with a request on it at that moment stays open, and
+ * whoever holds it can go on asking: something that looked at /healthz twice a
+ * second kept the service running after its window had gone, 2026-12-31.
+ * So what was being answered gets a moment to finish, and then they are cut.
+ */
+export function closeHttpServer(http: Server, graceMs = 300): Promise<void> {
+  return new Promise((done) => {
+    const cut = setTimeout(() => http.closeAllConnections(), graceMs);
+    http.close(() => {
+      clearTimeout(cut);
+      done();
+    });
+  });
+}

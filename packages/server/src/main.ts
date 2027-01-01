@@ -40,7 +40,7 @@ import { FirstAnswerService, funnelUrl } from './firstAnswer.js';
 import { AgentRecordsService } from './agentRecords.js';
 import { AgentNamesService } from './agentNames.js';
 import { NexShareService } from './nexShare.js';
-import { createHttpServer } from './httpServer.js';
+import { closeHttpServer, createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
 import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
@@ -1320,7 +1320,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await webBrowser.close().catch(() => undefined);
     await server.close();
     await outsideDoor?.close().catch(() => undefined);
-    await new Promise<void>((done) => http.close(() => done()));
+    await closeHttpServer(http);
     // Every workspace, not the active one: they have all been running.
     mcpSignIn.stopAll();
     phoneRelay.stop();
