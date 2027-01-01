@@ -32,13 +32,14 @@ export const OAUTH_PROVIDERS = [
   'hubspot',
   'asana',
   'zoom',
-  'gong',
   'meta-ads',
   'salesforce',
-  'salesloft',
-  'hootsuite',
   'x',
   'dropbox',
+  'quickbooks',
+  'facebook-pages',
+  'instagram',
+  'ebay',
 ] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
@@ -73,13 +74,15 @@ export const RELAY_PROVIDER_FOR_KIND: Readonly<Record<string, OAuthProvider>> = 
   hubspot: 'hubspot',
   asana: 'asana',
   zoom: 'zoom',
-  gong: 'gong',
   'meta-ads': 'meta-ads',
   salesforce: 'salesforce',
-  salesloft: 'salesloft',
-  hootsuite: 'hootsuite',
   x: 'x',
   dropbox: 'dropbox',
+  // These have no server a new app may log in to, so ours calls their API with the log-in.
+  quickbooks: 'quickbooks',
+  'facebook-pages': 'facebook-pages',
+  instagram: 'instagram',
+  ebay: 'ebay',
 };
 
 /** The relay provider for a connector kind, or null when the relay has none. */
@@ -113,6 +116,12 @@ export interface RelayToken {
   team_name?: string;
   /** Notion: the workspace the integration was added to. */
   workspace_name?: string;
+  /** QuickBooks: the company the person chose. */
+  realm_id?: string;
+  /** QuickBooks: it is a practice company. */
+  sandbox?: boolean;
+  /** Salesforce: the customer's own address, where its API answers. */
+  instance_url?: string;
 }
 
 export type RelayPoll =

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { needsRefresh, readStoredOAuth, refreshStoredOAuth, type StoredOAuth } from './mcpAuth.js';
+import { McpPool } from '@harness/runtime';
+import { connectorSpec, validateConnectorConfig } from './manager.js';
+import { endSignIn, needsRefresh, readStoredOAuth, refreshStoredOAuth, type StoredOAuth } from './mcpAuth.js';
 import { fieldsForToken, relayOAuth } from './signIn.js';
 
 /*
@@ -35,6 +37,41 @@ describe('relay sign-ins', () => {
     const f = await fieldsForToken('canva', { access_token: 'a', refresh_token: 'r', expires_in: 14400 });
     expect(readStoredOAuth(f.secrets)?.relayProvider).toBe('canva');
     expect(JSON.parse(relayOAuth({ access_token: 'a' })).relayProvider).toBeUndefined();
+  });
+
+  it('keep which QuickBooks company it is through a renewal, locked away with the token', async () => {
+    const f = await fieldsForToken('quickbooks', { access_token: 'qb_old', refresh_token: 'qb_r', expires_in: 3600, realm_id: '9130357992', sandbox: true });
+    expect(f.config).toEqual({});
+    const r = await refreshStoredOAuth(readStoredOAuth(f.secrets)!, { fetch: relay(200, { token: { access_token: 'qb_new', refresh_token: 'qb_r2', expires_in: 3600 } }).fetch, relayOrigin: ORIGIN });
+    expect(r.ok && r.oauth).toMatchObject({ company: '9130357992', sandbox: true, tokens: { access_token: 'qb_new', refresh_token: 'qb_r2' } });
+    const spec = connectorSpec('quickbooks', {}, { mcpOAuth: JSON.stringify(r.oauth) })!;
+    expect(spec.env).toEqual({ LOBSTACK_LOGIN_TOKEN: 'qb_new', LOBSTACK_LOGIN_COMPANY: '9130357992', LOBSTACK_LOGIN_SANDBOX: '1' });
+    expect(JSON.stringify(spec.args)).not.toMatch(/qb_new|9130357992/);
+    expect(validateConnectorConfig('quickbooks', {}, { mcpOAuth: relayOAuth({ access_token: 'a', expires_in: 3600 }, 'quickbooks') })).toMatch(/which company/);
+  });
+
+  it('start our own server for each company that has none, with its tools', async () => {
+    for (const kind of ['quickbooks', 'ebay', 'facebook-pages', 'instagram', 'salesforce'] as const) {
+      const { secrets } = await fieldsForToken(kind, { access_token: 'a', expires_in: 3600, ...(kind === 'salesforce' ? { instance_url: 'https://acme.my.salesforce.com' } : { realm_id: '9130357992' }) });
+      expect(validateConnectorConfig(kind, {}, secrets), kind).toBeNull();
+      const pool = await McpPool.connect([connectorSpec(kind, {}, secrets)!], undefined, { timeoutMs: 30_000 });
+      try {
+        expect(pool.status()[0], kind).toMatchObject({ connected: true });
+        expect(pool.tools().length, kind).toBeGreaterThanOrEqual(5);
+      } finally {
+        await pool.close();
+      }
+    }
+  }, 60_000);
+
+  it('are ended at the company too when somebody disconnects, where it asks for that', async () => {
+    const r = relay(200, { ok: true });
+    const of = (relayProvider: string): StoredOAuth => stored({ relayProvider, tokens: { access_token: 'a', token_type: 'Bearer', refresh_token: 'the-refresh' } });
+    expect(await endSignIn(of('quickbooks'), ORIGIN, r.fetch)).toBe(true);
+    expect(r.calls).toEqual([{ url: `${ORIGIN}/api/oauth/quickbooks/revoke`, body: JSON.stringify({ refresh_token: 'the-refresh' }) }]);
+    expect(await endSignIn(of('canva'), ORIGIN, r.fetch)).toBe(false);
+    expect(await endSignIn(of('ebay'), ORIGIN, (async () => Promise.reject(new Error('down'))) as unknown as typeof fetch)).toBe(false);
+    expect(r.calls).toHaveLength(1);
   });
 
   it('are due for renewal near expiry only when they know their provider', () => {
@@ -82,4 +119,3 @@ describe('relay sign-ins', () => {
     expect(old.ok).toBe(false);
   });
 });
-

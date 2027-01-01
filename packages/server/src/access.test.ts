@@ -463,6 +463,17 @@ describe('people from Settings', () => {
 });
 
 describe('wrong tokens are slowed down', () => {
+  it('does not wait for a window that is gone without a goodbye', async () => {
+    const quiet = new WebSocket(`ws://127.0.0.1:${w.port}/?token=${encodeURIComponent(OWNER_TOKEN)}`);
+    await new Promise((ok, no) => (quiet.on('open', ok), quiet.on('error', no)));
+    /* It reads nothing more, so it never answers that the connection is closing. */
+    quiet.pause();
+    const began = Date.now();
+    await w.server.close();
+    expect(Date.now() - began).toBeLessThan(5_000);
+    quiet.terminate();
+  });
+
   it('locks an address out on the socket after too many wrong tokens, right token included', async () => {
     const limiter = new AuthLimiter({ maxFailures: 3, baseLockoutMs: 60_000 });
     const http = createHttpServer({ version: '0', isReady: () => true });

@@ -346,21 +346,28 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
   {
     "kind": "salesforce",
     "label": "Salesforce",
-    "blurb": "Accounts, contacts, opportunities and cases in Salesforce, through Salesforce’s own hosted server.",
-    "transport": "http",
+    "blurb": "Accounts, contacts, leads, opportunities and cases in your Salesforce.",
+    "transport": "stdio",
     "fields": [],
-    "sampleTools": [],
+    "sampleTools": [
+      "salesforce_company",
+      "salesforce_search",
+      "salesforce_query",
+      "salesforce_fields",
+      "salesforce_create",
+      "salesforce_update"
+    ],
     "category": "crm",
     "auth": "signin",
     "status": "requested",
+    "blocker": "lobstack-app",
+    "pendingNote": "Lobstack’s own Salesforce app isn’t switched on yet.",
     "useCases": [
       "sales",
       "support"
     ],
-    "risk": "reads",
+    "risk": "writes",
     "tier": "standard",
-    "blocker": "lobstack-app",
-    "pendingNote": "Salesforce’s hosted server signs in only through an app each company sets up in its own Salesforce org. Waiting on Lobstack to let you use your own Salesforce app.",
     "examples": [
       "Which opportunities are set to close this month?",
       "List the open cases for Acme, newest first",
@@ -879,13 +886,14 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     "kind": "quickbooks",
     "label": "QuickBooks",
     "blurb": "Profit and loss, cash flow, invoices and transactions in QuickBooks Online.",
-    "transport": "http",
-    "url": "https://mcp.quickbooks.intuit.com/mcp",
+    "transport": "stdio",
     "fields": [],
     "sampleTools": [
-      "profit-loss-quickbooks-account",
-      "cash-flow-quickbooks-account",
-      "company-info"
+      "quickbooks_company",
+      "quickbooks_profit_and_loss",
+      "quickbooks_cash_flow",
+      "quickbooks_invoices",
+      "quickbooks_transactions"
     ],
     "category": "banking",
     "auth": "signin",
@@ -893,11 +901,10 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     "useCases": [
       "finance"
     ],
-    "risk": "money",
-    "money": true,
+    "risk": "reads",
     "tier": "standard",
-    "blocker": "vendor",
-    "pendingNote": "Intuit registers only partners it has configured, and has no configuration for Lobstack yet. Waiting on Intuit to add Lobstack as a partner.",
+    "blocker": "lobstack-app",
+    "pendingNote": "It only reads. Lobstack’s own QuickBooks app isn’t switched on yet.",
     "examples": [
       "What was our profit last quarter?",
       "Which invoices are more than 30 days overdue?",
@@ -1108,11 +1115,18 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
   {
     "kind": "instagram",
     "label": "Instagram",
-    "blurb": "Your Instagram business or creator account: posts, insights and publishing, through Meta’s own server.",
-    "transport": "http",
-    "url": "https://mcp.facebook.com/instagram",
+    "blurb": "Your Instagram business or creator account: posts, comments, results and publishing.",
+    "transport": "stdio",
     "fields": [],
-    "sampleTools": [],
+    "sampleTools": [
+      "instagram_account",
+      "instagram_posts",
+      "instagram_post_results",
+      "instagram_account_results",
+      "instagram_comments",
+      "instagram_reply_to_comment",
+      "instagram_publish"
+    ],
     "category": "social",
     "auth": "signin",
     "status": "requested",
@@ -1122,12 +1136,12 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     ],
     "risk": "publishes",
     "tier": "standard",
-    "blocker": "vendor",
-    "pendingNote": "Meta lets only approved apps sign in to its Instagram server, and refuses Lobstack’s today. Waiting on Meta’s approval.",
+    "blocker": "lobstack-app",
+    "pendingNote": "Lobstack’s own Instagram app isn’t switched on yet.",
     "examples": [
       "Which of my posts did best this month?",
       "Draft a caption for this photo",
-      "How many followers did I gain this week?"
+      "How many people saw my posts this week?"
     ]
   },
   {
@@ -1310,34 +1324,6 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
       "Which variables does the Production environment have?",
       "List my 1Password Environments",
       "Which .env files are mounted from 1Password here?"
-    ]
-  },
-  {
-    "kind": "gong",
-    "label": "Gong",
-    "blurb": "Call recordings, transcripts and deal activity from Gong.",
-    "transport": "http",
-    "url": "https://mcp.gong.io/mcp",
-    "fields": [],
-    "sampleTools": [
-      "list_calls",
-      "get_call_transcript",
-      "search_calls"
-    ],
-    "category": "crm",
-    "auth": "signin",
-    "status": "requested",
-    "useCases": [
-      "sales"
-    ],
-    "risk": "reads",
-    "tier": "standard",
-    "blocker": "lobstack-app",
-    "pendingNote": "Gong will not issue a client without a client secret, which a desktop app cannot keep. Waiting on Lobstack’s Gong app, signed in through lobstack.ai.",
-    "examples": [
-      "What objections came up on this week’s calls?",
-      "Summarise the last call with Acme",
-      "Which deals had no call in two weeks?"
     ]
   },
   {

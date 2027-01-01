@@ -585,9 +585,10 @@ logs in at the company, and that's all. Read from each server's own metadata (no
 | Way in | Apps | What it needs |
 |---|---|---|
 | Our description at an address (a client ID metadata document) | Vercel, Zendesk | `https://www.lobstack.ai/oauth/client-metadata.json`, live since 2026-12-31. Vercel's page then says "Lobstack". Zendesk asks a person to log in before it reads the page, so it is not proven. Zendesk's is at `https://<company>.zendesk.com/mcp`, and its admin turns it on (early access). |
-| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads, Salesforce, Salesloft, Hootsuite, X, Dropbox | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
-| Lobstack's own app, and our side still to build | QuickBooks, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. |
+| Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Meta Ads, X, Dropbox | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
+| Lobstack's own app, and our own server calling the company's API | QuickBooks, Salesforce, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. Salesforce's stopped taking new outside apps: each customer registers every agent in its Headless Toolkit App and copies the keys, and older apps stop on December 8, 2027. Ours runs on the person's computer (`server/src/builtin/rest.ts`, `quickbooks.ts`, `salesforce.ts`, `meta.ts`, `ebay.ts`), so what it reads never passes through lobstack.ai, which only makes and renews the log-in. QuickBooks reads only. Not proven with a real account yet. |
 | Already open | Scrap.io, Robinhood | Robinhood has one permission that includes trading, so it is a money connector: every trade asks. |
+| Taken out, 2026-12-31 (Brandon) | Gong, Salesloft, Hootsuite | Gong charges $1,500 a year to review an app. Nobody had ever been able to connect any of the three. |
 | Not shown | Shopify, Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | They pick who gets in, or their log-in doesn't open. |
 
 X charges the app's owner for every post read or written. Google's three servers left preview

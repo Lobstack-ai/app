@@ -470,7 +470,7 @@ connectors any more: every agent has them. See [Web access](#web-access).
 25 more are listed as coming and cannot be added yet, each saying what it waits
 on: Gmail, Google Calendar, Google Drive, Figma's hosted server, Vercel,
 Dropbox, Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay,
-Shopify, Scrap.io, ZoomInfo, HubSpot, Robinhood, Gong, Salesloft, QuickBooks,
+Shopify, Scrap.io, ZoomInfo, HubSpot, Robinhood, QuickBooks,
 Salesforce, Zendesk, Asana and pen.dev. Which vendors accept a sign-in from an app
 like this one was checked live, not read off a page: [`docs/connector-probe.md`](connector-probe.md)
 has the results and `scripts/probe-mcp-servers.mjs` re-runs them.

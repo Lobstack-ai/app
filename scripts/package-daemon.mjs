@@ -468,6 +468,9 @@ async function main() {
   step('Resources');
   cpSync(join(ROOT, 'product.config.json'), join(OUT, 'product.config.json'));
   ok('product.config.json');
+  /* What the page after a log-in is drawn with (server connectors/arrival.ts). The window has its own copies, which the daemon can't see. */
+  for (const name of ['marks', 'fonts/familjen-grotesk-latin.woff2', 'desktop/drift-light.webp', 'desktop/drift-dark.webp']) cpSync(join(ROOT, 'packages/ui/public', name), join(OUT, 'arrival', name), { recursive: true });
+  ok('arrival', bytes(dirSize(join(OUT, 'arrival'))));
 
   /*
    * The browser DRIVER ships in every build; a browser does not.

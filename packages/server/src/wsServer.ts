@@ -437,9 +437,15 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
       new Promise<void>((done) => {
         unsubscribe();
         if (sweep) clearInterval(sweep);
-        for (const socket of sockets) socket.close();
+        const open = [...sockets];
+        for (const socket of open) socket.close();
         sockets.clear();
-        wss.close(() => done());
+        /* A window that is gone without a goodbye would otherwise be waited for, 30 seconds of it. */
+        const cut = setTimeout(() => open.forEach((socket) => socket.terminate()), 300);
+        wss.close(() => {
+          clearTimeout(cut);
+          done();
+        });
       }),
   });
 

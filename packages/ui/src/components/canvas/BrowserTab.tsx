@@ -28,6 +28,7 @@ import { glyphFor, isNavigation, shortAgo, type StepGlyph } from './browserSteps
 import { browserHelp, timeLeft, useHelpRequest } from './browserHelp.js';
 import { STAGE_PAD, STEPS_UNDER_H, chooseLayout, viewChanged, viewFor, type Area, type BrowserLayout } from './browserView.js';
 import './browser.css';
+import { selectOnFocus } from '../../lib/selectOnFocus.js';
 
 /*
  * A bot's browser, live, in a canvas tab (E8.1, B1-B3).
@@ -669,8 +670,7 @@ function Address({ url, editable, onGo }: { url: string; editable: boolean; onGo
         onFocus={(e) => {
           setFocus(true);
           setDraft(url);
-          const el = e.currentTarget;
-          requestAnimationFrame(() => el.select());
+          selectOnFocus(e.currentTarget);
         }}
         onBlur={() => {
           setFocus(false);

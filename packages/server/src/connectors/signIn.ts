@@ -65,6 +65,19 @@ export function relayOrigin(fromProduct: string | null, env = process.env.HARNES
   return fromProduct;
 }
 
+/**
+ * Apps whose keys are on lobstack.ai and that stay off here until they are safe to use.
+ *
+ * QuickBooks: Intuit's terms (in force 2026-12-12) let a customer's books reach
+ * an AI company only when it has agreed in writing to Intuit's limits. Nothing
+ * here keeps them from a person's own ChatGPT or Claude plan yet, in the run
+ * itself, in the side jobs or in what one agent tells another. Take it out of
+ * this set when that is built. `LOBSTACK_TRY=quickbooks` is for our own test
+ * with Intuit's made-up company.
+ */
+const HELD: ReadonlySet<OAuthProvider> = new Set<OAuthProvider>(['quickbooks']);
+const offered = (p: OAuthProvider): boolean => !HELD.has(p) || (process.env.LOBSTACK_TRY ?? '').split(',').includes(p);
+
 export class RelaySignIn {
   private readonly pending = new Map<string, Pending>();
   private cached: { at: number; providers: OAuthProvider[] } | null = null;
@@ -95,7 +108,7 @@ export class RelaySignIn {
         signal: AbortSignal.timeout(5000),
       });
       const body = res.ok ? ((await res.json()) as { providers?: unknown }) : {};
-      const list = Array.isArray(body.providers) ? body.providers.filter((p): p is OAuthProvider => typeof p === 'string' && isOAuthProvider(p)) : [];
+      const list = Array.isArray(body.providers) ? body.providers.filter((p): p is OAuthProvider => typeof p === 'string' && isOAuthProvider(p) && offered(p)) : [];
       this.cached = { at: this.now(), providers: list };
       return list;
     } catch {
@@ -216,7 +229,7 @@ export async function fieldsForToken(
      * (mcpAuth.ts `refreshThroughRelay`), named by `relayProvider`.
      */
     default:
-      // Everyone else has a hosted MCP server that takes the token as it is.
+      // Everyone else has a hosted MCP server that takes the token as it is, or an API ours calls with it (builtin/rest.ts).
       return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token, kind) } };
   }
 }
@@ -230,7 +243,15 @@ export function relayOAuth(token: RelayToken, relayProvider?: OAuthProvider, now
     ...(typeof token.expires_in === 'number' ? { expires_in: token.expires_in } : {}),
     ...(token.scope ? { scope: token.scope } : {}),
   };
-  return writeStoredOAuth({ v: 1, via: 'relay', ...(relayProvider ? { relayProvider } : {}), tokens, expiresAt: expiresAtFor(tokens, now) });
+  return writeStoredOAuth({
+    v: 1,
+    via: 'relay',
+    ...(relayProvider ? { relayProvider } : {}),
+    tokens,
+    expiresAt: expiresAtFor(tokens, now),
+    ...(token.realm_id ?? token.instance_url ? { company: token.realm_id ?? token.instance_url } : {}),
+    ...(token.sandbox ? { sandbox: true as const } : {}),
+  });
 }
 
 /** Linear takes a personal key bare and an OAuth token as `Bearer`. */

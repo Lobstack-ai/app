@@ -4,6 +4,7 @@ import { G, p } from '../p.js';
 import { stage } from '../parts.js';
 import type { Web } from './useWeb.js';
 import { shortAddress, siteOf } from './webText.js';
+import { selectOnFocus } from '../../lib/selectOnFocus.js';
 
 /** The row under the tabs: back and forward, the address, passwords and downloads, and the bookmarks under it. */
 
@@ -130,8 +131,7 @@ export function Address({ url, value, how = 'ok', readOnly = false, zoom, onZoom
           autoCapitalize="off"
           onFocus={(e) => {
             onFocus();
-            const el = e.currentTarget;
-            requestAnimationFrame(() => el.select());
+            selectOnFocus(e.currentTarget);
           }}
           onBlur={onBlur}
           onChange={(e) => onChange(e.target.value)}

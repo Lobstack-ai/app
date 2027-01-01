@@ -371,11 +371,9 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'zoom',
   'x',
   'meta-ads',
-  'instagram',
   'whatsapp',
   'shopify', // lists its tools to anybody since 2026-12; an ended log-in shows when it can't be renewed
   'zendesk',
-  'salesforce',
   // The third batch: each answered an unauthenticated `initialize` with 401 (Hunter: and a made-up key too).
   'apollo',
   'clay',
@@ -410,8 +408,6 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'greenhouse',
   'contentful',
   'wordpress',
-  'gong',
-  'salesloft',
   'gitlab-hosted',
   'alchemy-hosted',
   // 2026-10-22: each answered an unauthenticated `initialize` with 401 + WWW-Authenticate (docs/connector-probe.md, team batch).
@@ -431,7 +427,6 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'jotform',
   'mailchimp',
   'klaviyo',
-  'hootsuite',
   'close',
   'help-scout',
   'pandadoc',
@@ -525,6 +520,25 @@ async function checkService(
 /* Step 3: the MCP server itself                                       */
 /* ------------------------------------------------------------------ */
 
+type FirstRead = { ok: boolean; text: string } | 'skipped' | { note: string };
+/** One of our own servers' smallest read, and the name on the account when it gives one. */
+function firstRead(name: string, service: string, field: string | null, args: Record<string, unknown> = {}): (pool: CheckPool) => Promise<FirstRead> {
+  return async (pool) => {
+    const tool = pool.tools().find((t) => t.tool === name);
+    if (!tool || !tool.readOnly) return 'skipped';
+    const r = await pool.callReadOnly(tool.wireName, args);
+    if (!r.ok) return r;
+    let who = '';
+    try {
+      const v = field ? (JSON.parse(r.text) as Record<string, unknown>)[field] : null;
+      if (typeof v === 'string') who = v.slice(0, 80);
+    } catch {
+      /* the name is a nicety */
+    }
+    return { note: who ? `Logged in to ${service} as ${who}.` : `${service} accepted the log-in.` };
+  };
+}
+
 /**
  * For the databases, the server is the only thing that holds a driver, so the
  * credential is proven through it -- by a request that cannot change anything.
@@ -559,12 +573,14 @@ const SERVER_READS: Record<
     unverified: 'CDP’s server lists its tools with any key, so this does not prove yours works; the first real call will.',
   }),
   /*
-   * QuickBooks answers `initialize` with no token at all (probed 2026-10-21),
-   * as AWS does, so the handshake proves the server is there and nothing more.
+   * Our own servers for these start with any token, so the check makes the
+   * smallest read there is: whose account it is.
    */
-  quickbooks: async () => ({
-    unverified: 'QuickBooks answers without a sign-in, so this does not prove yours works; the first real call will.',
-  }),
+  quickbooks: firstRead('quickbooks_company', 'QuickBooks', 'name'),
+  salesforce: firstRead('salesforce_company', 'Salesforce', 'name'),
+  ebay: firstRead('ebay_conversations', 'eBay', null, { limit: 1 }),
+  'facebook-pages': firstRead('facebook_pages', 'Facebook', null),
+  instagram: firstRead('instagram_account', 'Instagram', 'username'),
   /*
    * The x402 Bazaar is open. The handshake and the tool list are the whole
    * check, and there is no credential to prove.
@@ -602,7 +618,7 @@ const SERVER_READS: Record<
 };
 
 /** Who refused, when a SERVER_READS read fails: a database, unless said otherwise. */
-const SERVER_READ_SUBJECT: Record<string, string> = { '1password-vault': '1Password' };
+const SERVER_READ_SUBJECT: Record<string, string> = { '1password-vault': '1Password', quickbooks: 'QuickBooks', salesforce: 'Salesforce', ebay: 'eBay', 'facebook-pages': 'Facebook', instagram: 'Instagram' };
 
 const defaultConnect = async (spec: McpServerSpec, timeoutMs: number): Promise<CheckPool> =>
   McpPool.connect([spec], undefined, { timeoutMs });

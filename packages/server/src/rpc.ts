@@ -2008,7 +2008,10 @@ export const handlers: HandlerMap = {
 
   'connector.remove': async (p, deps) => {
     const connector = deps.store.connectors.require(p.connectorId);
-    if (connector.credentialRef) await deps.vault.remove(connector.credentialRef);
+    if (connector.credentialRef) {
+      await deps.connectors.endSignIn(connector.credentialRef).catch(() => undefined);
+      await deps.vault.remove(connector.credentialRef);
+    }
     // Detach it from every bot, or a bot keeps pointing at a connector that
     // no longer exists and silently starts without it on every run.
     for (const bot of deps.store.bots.list({ includeArchived: true })) {

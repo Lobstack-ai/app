@@ -98,6 +98,10 @@ export interface StoredOAuth {
   signedOut?: boolean;
   /** Why the last renewal failed, for the connector's own message. */
   refreshError?: string;
+  /** Which of the person's companies this is, kept here so it is locked away with the token. QuickBooks' number for it, Salesforce's address. */
+  company?: string;
+  /** QuickBooks: a practice company. */
+  sandbox?: true;
 }
 
 function remember(tokens: OAuthTokens | undefined): void {
@@ -315,6 +319,30 @@ async function refreshThroughRelay(
     ? `${body.error ?? 'refused'}: the service no longer accepts it`
     : `lobstack.ai could not renew it just now (${body.error ?? `HTTP ${status}`})`;
   return { ok: false, permanent, message, oauth: { ...oauth, refreshError: message, ...(permanent ? { signedOut: true } : {}) } };
+}
+
+/** Companies that ask for a log-in to be ended with them when somebody disconnects. */
+const ENDED_THERE = new Set(['quickbooks', 'ebay', 'salesforce']);
+
+/**
+ * Disconnected: tell the company too, through lobstack.ai, which holds the
+ * secret that takes. The token is gone from this computer either way, so a
+ * company that can't be reached never stops anybody disconnecting.
+ */
+export async function endSignIn(oauth: StoredOAuth, origin: string | null, doFetch: FetchLike = fetch): Promise<boolean> {
+  const token = oauth.tokens.refresh_token;
+  if (!origin || !token || oauth.via !== 'relay' || !oauth.relayProvider || !ENDED_THERE.has(oauth.relayProvider)) return false;
+  try {
+    const res = await doFetch(`${origin}/api/oauth/${encodeURIComponent(oauth.relayProvider)}/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: token }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -760,4 +788,4 @@ export class McpSignIn {
 }
 
 /** The page the browser ends on (arrival.ts). */
-export const callbackHtml = (page: CallbackPage, uiDir?: string | null): string => arrivalHtml({ title: page.title, message: page.message, ok: page.status < 300, company: page.company ?? null }, uiDir);
+export const callbackHtml = (page: CallbackPage): string => arrivalHtml({ title: page.title, message: page.message, ok: page.status < 300, company: page.company ?? null });
