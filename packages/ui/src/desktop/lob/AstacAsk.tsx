@@ -20,6 +20,19 @@ export function AstacAsk({ detail, approvalId, bare = false }: { /** Without the
     <div className="lob-astac">
       {asked && !bare ? <div className={p(asked === first ? 'apr-x' : 'sm muted')}>{asked === first ? asked : asked.replace(/\.$/, '')}</div> : null}
       {card.less.length > 0 ? <Less checks={card.less} approvalId={approvalId} /> : null}
+      {card.fooled ? (
+        <div className={p('pbk-sum')} role="group" aria-label={card.fooled.worse ? 'Easier to fool than before' : 'Tried against a stranger'}>
+          <b>{card.fooled.worse ? 'Easier to Fool Than Before' : 'Tried Against a Stranger'}</b>
+          {card.fooled.lines.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+          {card.fooled.notes.map((line, i) => (
+            <p key={i} className={p('muted')}>
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
       {card.team.length > 0 ? (
         <div className={p('pbk-sum')}>
           <b>What Each One Can Do</b>

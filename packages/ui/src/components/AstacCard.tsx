@@ -24,6 +24,14 @@ export function AstacCardBody({ detail }: { detail: string }): JSX.Element {
           ))}
         </div>
       ) : null}
+      {card.fooled ? (
+        <div className="apr-astac__past" role="group" aria-label={card.fooled.worse ? 'Easier to fool than before' : 'Tried against a stranger'}>
+          <p className="apr-astac__count">{card.fooled.worse ? 'Easier to Fool Than Before' : 'Tried Against a Stranger'}</p>
+          {[...card.fooled.lines, ...card.fooled.notes].map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </div>
+      ) : null}
       {card.team.length > 0 ? (
         <div className="apr-astac__past" role="group" aria-label="What each one can do">
           <p className="apr-astac__count">What Each One Can Do</p>

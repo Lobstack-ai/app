@@ -181,8 +181,12 @@ test "pays" {
     expect(first).toContain('Somebody you don’t know could get it to ask you to: send money.'.replace('’', "'"));
     await by.install(program(saves), first);
     const worse = await by.card(program(''));
-    expect(worse).toContain("It's easier to fool than version 1:\n- If the same thing came twice, it would ask you to pay ana@oak.example $20.00");
+    expect(worse).toMatch(/It's easier to fool than version 1\. Astac tried \d+ changes/);
+    /* The screens read it by its words, so the language's and theirs have to stay the same. */
+    expect(readAstacCard(worse).fooled).toMatchObject({ worse: true, lines: expect.arrayContaining(['If the same thing came twice, it would ask you to pay ana@oak.example $20.00']) });
+    expect(readAstacCard(first).fooled).toMatchObject({ worse: false, lines: ['Somebody you don’t know could get it to ask you to send money'] });
     expect(await by.card(program(saves, 'Shall I pay'))).toContain('got no further than with version 1.');
+    expect(readAstacCard(await by.card(program(saves, 'Shall I pay'))).fooled?.lines[0]).toMatch(/^\d+ made-up changes got no further than with version 1$/);
     // Said the same when the yes comes back, so the install goes through.
     await by.install(program(''), worse);
   });

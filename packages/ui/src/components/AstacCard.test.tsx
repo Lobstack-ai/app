@@ -82,6 +82,15 @@ describe('a request to install an Astac agent', () => {
     expect(desk).toContain('Change Chaser from version 2?');
     expect(desk).toContain('wants to change an agent');
   });
+
+  it('says on every screen where a version is easier to fool', async () => {
+    const { inbox, desk, phone } = await shown(null, "Change Chaser from version 2? Coach wrote it, and 6 lines are different.\nIt's easier to fool than version 2. Astac tried 22 changes to what it reads, and only this version did this:\n- If the same thing came twice, it would ask you to pay Ana");
+    for (const html of [inbox, desk, phone]) {
+      expect(html).toContain('Easier to Fool Than Before');
+      expect(html).toContain('If the same thing came twice, it would ask you to pay Ana');
+      expect(html).toContain('Astac tried 22 made-up changes');
+    }
+  });
 });
 
 describe('several a program asks about at once', () => {
