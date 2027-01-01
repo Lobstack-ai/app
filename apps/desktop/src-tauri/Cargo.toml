@@ -1,7 +1,7 @@
 [package]
 name = "harness-desktop"
 version = "0.14.1"
-description = "Lobstack — the computer where AI does the work and asks first"
+description = "Lobstack — the computer where AI does the work"
 license = "Apache-2.0"
 edition = "2021"
 rust-version = "1.90"
