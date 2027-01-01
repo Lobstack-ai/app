@@ -123,6 +123,13 @@ If one isn't installed, Lobstack offers to set it up from the conversation, and 
 your browser or the app's own terminal. Lobstack never sees or stores those passwords.
 How it works, and the safety model, are in [docs/outside-agents.md](docs/outside-agents.md).
 
+### Or write one in Astac
+
+[Astac](https://github.com/Lobstack-ai/astac) is our open source language for agents, and version 0.11
+comes with LobstackOS. A program can't send, pay or delete until you say yes, and before you install one,
+Astac tries to fool it and tells you what a stranger could get it to ask for. Ask any agent to write
+you one, or read [the docs](https://www.lobstack.ai/docs/astac).
+
 ### Or use a Lobstack agent from another app
 
 It works the other way too. Claude Code, Codex, OpenClaw, Cursor or any MCP app running in your
