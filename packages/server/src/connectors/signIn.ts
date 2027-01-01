@@ -65,6 +65,19 @@ export function relayOrigin(fromProduct: string | null, env = process.env.HARNES
   return fromProduct;
 }
 
+/**
+ * Apps whose keys are on lobstack.ai and that stay off here until they are safe to use.
+ *
+ * QuickBooks: Intuit's terms (in force 2026-12-12) let a customer's books reach
+ * an AI company only when it has agreed in writing to Intuit's limits. Nothing
+ * here keeps them from a person's own ChatGPT or Claude plan yet, in the run
+ * itself, in the side jobs or in what one agent tells another. Take it out of
+ * this set when that is built. `LOBSTACK_TRY=quickbooks` is for our own test
+ * with Intuit's made-up company.
+ */
+const HELD: ReadonlySet<OAuthProvider> = new Set<OAuthProvider>(['quickbooks']);
+const offered = (p: OAuthProvider): boolean => !HELD.has(p) || (process.env.LOBSTACK_TRY ?? '').split(',').includes(p);
+
 export class RelaySignIn {
   private readonly pending = new Map<string, Pending>();
   private cached: { at: number; providers: OAuthProvider[] } | null = null;
@@ -95,7 +108,7 @@ export class RelaySignIn {
         signal: AbortSignal.timeout(5000),
       });
       const body = res.ok ? ((await res.json()) as { providers?: unknown }) : {};
-      const list = Array.isArray(body.providers) ? body.providers.filter((p): p is OAuthProvider => typeof p === 'string' && isOAuthProvider(p)) : [];
+      const list = Array.isArray(body.providers) ? body.providers.filter((p): p is OAuthProvider => typeof p === 'string' && isOAuthProvider(p) && offered(p)) : [];
       this.cached = { at: this.now(), providers: list };
       return list;
     } catch {

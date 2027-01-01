@@ -118,6 +118,14 @@ describe('one-click sign-in through the relay', () => {
     expect(await new RelaySignIn({ relay: null }).providers()).toEqual([]);
   });
 
+  it('keeps QuickBooks off though its keys are in, until books can’t reach an AI company without an agreement', async () => {
+    const at = () => new RelaySignIn({ relay: 'https://relay.test', fetch: (async () => new Response(JSON.stringify({ providers: ['gmail', 'quickbooks', 'salesforce'] }), { headers: { 'content-type': 'application/json' } })) as typeof fetch });
+    expect(await at().providers()).toEqual(['gmail', 'salesforce']);
+    vi.stubEnv('LOBSTACK_TRY', 'quickbooks');
+    expect(await at().providers()).toEqual(['gmail', 'quickbooks', 'salesforce']);
+    vi.unstubAllEnvs();
+  });
+
   it('accepts an https relay, or plain http only on this machine', () => {
     expect(relayOrigin('https://www.lobstack.ai', '')).toBe('https://www.lobstack.ai');
     expect(relayOrigin('https://www.lobstack.ai', 'http://127.0.0.1:3000/')).toBe('http://127.0.0.1:3000');
