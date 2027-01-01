@@ -374,7 +374,6 @@ export const HANDSHAKE_CHECKED_KINDS = [
   'whatsapp',
   'shopify', // lists its tools to anybody since 2026-12; an ended log-in shows when it can't be renewed
   'zendesk',
-  'salesforce',
   // The third batch: each answered an unauthenticated `initialize` with 401 (Hunter: and a made-up key too).
   'apollo',
   'clay',
@@ -581,6 +580,7 @@ const SERVER_READS: Record<
    * smallest read there is: whose account it is.
    */
   quickbooks: firstRead('quickbooks_company', 'QuickBooks', 'name'),
+  salesforce: firstRead('salesforce_company', 'Salesforce', 'name'),
   ebay: firstRead('ebay_conversations', 'eBay', null, { limit: 1 }),
   'facebook-pages': firstRead('facebook_pages', 'Facebook', null),
   instagram: firstRead('instagram_account', 'Instagram', 'username'),
@@ -621,7 +621,7 @@ const SERVER_READS: Record<
 };
 
 /** Who refused, when a SERVER_READS read fails: a database, unless said otherwise. */
-const SERVER_READ_SUBJECT: Record<string, string> = { '1password-vault': '1Password', quickbooks: 'QuickBooks', ebay: 'eBay', 'facebook-pages': 'Facebook', instagram: 'Instagram' };
+const SERVER_READ_SUBJECT: Record<string, string> = { '1password-vault': '1Password', quickbooks: 'QuickBooks', salesforce: 'Salesforce', ebay: 'eBay', 'facebook-pages': 'Facebook', instagram: 'Instagram' };
 
 const defaultConnect = async (spec: McpServerSpec, timeoutMs: number): Promise<CheckPool> =>
   McpPool.connect([spec], undefined, { timeoutMs });

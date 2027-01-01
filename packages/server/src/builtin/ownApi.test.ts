@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ebayTools } from './ebay.js';
 import { facebookPagesTools, instagramTools } from './meta.js';
 import { quickBooksTools, reportLines } from './quickbooks.js';
+import { salesforceTools } from './salesforce.js';
 import { callTool } from './server.js';
 import type { BuiltinTool, HttpOptions } from './tool.js';
 
@@ -37,24 +38,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const ACME = 'https://acme.my.salesforce.com';
+
 describe('every connector that calls an API itself', () => {
   const all = (http: HttpOptions): Record<string, BuiltinTool[]> => ({
     quickbooks: quickBooksTools({ token: TOKEN, company: '9130357992', http }),
     ebay: ebayTools({ token: TOKEN, http }),
     facebook: facebookPagesTools({ token: TOKEN, http }),
     instagram: instagramTools({ token: TOKEN, http }),
+    salesforce: salesforceTools({ token: TOKEN, address: ACME, http }),
   });
 
   it('asks a person before anything that other people see, and nothing else', () => {
     const asks = Object.values(all(fake(() => json({})))).flat().filter((t) => !t.readOnly).map((t) => t.name);
-    expect(asks.sort()).toEqual(['ebay_send_message', 'facebook_publish_post', 'facebook_reply_to_comment', 'instagram_publish', 'instagram_reply_to_comment']);
+    expect(asks.sort()).toEqual(['ebay_send_message', 'facebook_publish_post', 'facebook_reply_to_comment', 'instagram_publish', 'instagram_reply_to_comment', 'salesforce_create', 'salesforce_update']);
   });
 
   it('never shows the token, whatever the company says back', async () => {
     for (const status of [400, 401, 403, 429, 500]) {
       const http = fake(() => json({ error: { message: `bad ${TOKEN}`, code: 1 }, errors: [{ message: `bad ${TOKEN}` }], Fault: { Error: [{ Message: `bad ${TOKEN}`, code: '9' }] } }, status));
       const t = all(http);
-      for (const [tools, name] of [[t.quickbooks, 'quickbooks_company'], [t.ebay, 'ebay_orders'], [t.facebook, 'facebook_pages'], [t.instagram, 'instagram_account']] as const) {
+      for (const [tools, name] of [[t.quickbooks, 'quickbooks_company'], [t.ebay, 'ebay_orders'], [t.facebook, 'facebook_pages'], [t.instagram, 'instagram_account'], [t.salesforce, 'salesforce_company']] as const) {
         const r = await run(tools!, name);
         expect(r.failed, `${name} ${status}`).toBe(true);
         expect(r.text, `${name} ${status}`).not.toContain(TOKEN);
@@ -213,5 +217,39 @@ describe('Instagram', () => {
     const http = fake(() => json({}));
     for (const a of [{}, { image_url: 'https://x.test/a.jpg', video_url: 'https://x.test/a.mp4' }, { image_url: 'http://x.test/a.jpg' }, { image_url: 'https://x.test/a.jpg', caption: 'x'.repeat(2201) }]) expect((await run(instagramTools({ token: TOKEN, http, wait }), 'instagram_publish', a)).failed).toBe(true);
     expect(http.sent).toHaveLength(0);
+  });
+});
+
+describe('Salesforce', () => {
+  it('sends the log-in to the customer’s own address and nowhere else', async () => {
+    const http = fake(() => json({ records: [{ attributes: { type: 'Organization' }, Name: 'Acme', OrganizationType: 'Developer Edition', IsSandbox: false }] }));
+    expect(JSON.parse((await run(salesforceTools({ token: TOKEN, address: ACME, http }), 'salesforce_company')).text)).toEqual({ name: 'Acme', edition: 'Developer Edition' });
+    expect(http.sent[0]!.url.origin).toBe(ACME);
+    for (const address of ['', 'http://acme.my.salesforce.com', 'https://salesforce.com.evil.test', `${ACME}/x`, 'https://acme.my.salesforce.com@evil.test']) expect(() => salesforceTools({ token: TOKEN, address, http }), address).toThrow();
+  });
+
+  it('asks a question only as a question', async () => {
+    const http = fake(() => json({ totalSize: 3, records: [{ attributes: {}, Name: 'Big deal', Amount: 5, Account: { attributes: {}, Name: 'Acme' }, Description: null }] }));
+    const tools = salesforceTools({ token: TOKEN, address: ACME, http });
+    for (const soql of ['DELETE FROM Account', 'update x', "SELECT Id FROM Account FOR UPDATE", 'SELECT Id FROM Account\nfor  view']) expect((await run(tools, 'salesforce_query', { soql })).failed, soql).toBe(true);
+    expect(http.sent).toHaveLength(0);
+    const r = await run(tools, 'salesforce_query', { soql: "SELECT Name FROM Opportunity WHERE Name = 'Gift for update'" });
+    expect(JSON.parse(r.text)).toEqual({ showing: 1, of: 3, records: [{ Name: 'Big deal', Amount: 5, Account: { Name: 'Acme' } }] });
+    expect(method(http.sent[0]!)).toBe('GET');
+  });
+
+  it('looks for a word as it was typed', async () => {
+    const http = fake(() => json({ searchRecords: [{ attributes: { type: 'Lead' }, Name: 'Dana' }] }));
+    expect((await run(salesforceTools({ token: TOKEN, address: ACME, http }), 'salesforce_search', { words: 'a* OR "b"' })).text).toContain('"kind": "Lead"');
+    expect(JSON.parse(http.sent[0]!.body).q).toBe('a\\* OR \\"b\\"');
+  });
+
+  it('changes the one record it was given, and only plain fields', async () => {
+    const http = fake(() => new Response(null, { status: 204 }));
+    const tools = salesforceTools({ token: TOKEN, address: ACME, http });
+    for (const bad of [{ kind: 'Case/../x', record_id: '500000000000001', fields: { A: 1 } }, { kind: 'Case', record_id: '5', fields: { A: 1 } }, { kind: 'Case', record_id: '500000000000001', fields: {} }, { kind: 'Case', record_id: '500000000000001', fields: { Owner: { Name: 'x' } } }]) expect((await run(tools, 'salesforce_update', bad)).failed).toBe(true);
+    expect(http.sent).toHaveLength(0);
+    expect((await run(tools, 'salesforce_update', { kind: 'Case', record_id: '500000000000001', fields: { Status: 'Closed' } })).failed).toBe(false);
+    expect([method(http.sent[0]!), http.sent[0]!.url.pathname, http.sent[0]!.body]).toEqual(['PATCH', '/services/data/v62.0/sobjects/Case/500000000000001', '{"Status":"Closed"}']);
   });
 });

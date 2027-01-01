@@ -51,8 +51,8 @@ describe('relay sign-ins', () => {
   });
 
   it('start our own server for each company that has none, with its tools', async () => {
-    for (const kind of ['quickbooks', 'ebay', 'facebook-pages', 'instagram'] as const) {
-      const { secrets } = await fieldsForToken(kind, { access_token: 'a', expires_in: 3600, realm_id: '9130357992' });
+    for (const kind of ['quickbooks', 'ebay', 'facebook-pages', 'instagram', 'salesforce'] as const) {
+      const { secrets } = await fieldsForToken(kind, { access_token: 'a', expires_in: 3600, ...(kind === 'salesforce' ? { instance_url: 'https://acme.my.salesforce.com' } : { realm_id: '9130357992' }) });
       expect(validateConnectorConfig(kind, {}, secrets), kind).toBeNull();
       const pool = await McpPool.connect([connectorSpec(kind, {}, secrets)!], undefined, { timeoutMs: 30_000 });
       try {

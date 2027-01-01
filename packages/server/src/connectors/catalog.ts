@@ -2815,11 +2815,11 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'salesforce',
     label: 'Salesforce',
-    blurb: 'Accounts, contacts, opportunities and cases in Salesforce, through Salesforce’s own hosted server.',
-    transport: 'http',
-    url: 'https://api.salesforce.com/platform/mcp/v1/platform/sobject-all',
+    blurb: 'Accounts, contacts, leads, opportunities and cases in your Salesforce.',
+    // Its own server would have each customer register us and copy keys, so ours asks its API (builtin/salesforce.ts).
+    transport: 'stdio',
     fields: [],
-    sampleTools: [],
+    sampleTools: ['salesforce_company', 'salesforce_search', 'salesforce_query', 'salesforce_fields', 'salesforce_create', 'salesforce_update'],
     category: 'crm',
     auth: 'signin',
     status: 'requested',

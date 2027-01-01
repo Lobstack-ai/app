@@ -7,6 +7,7 @@
  *   node builtin-server.mjs --server=discord        DISCORD_BOT_TOKEN
  *   node builtin-server.mjs --server=onepassword    OP_SERVICE_ACCOUNT_TOKEN, LOBSTACK_ONEPASSWORD_WRITES
  *   node builtin-server.mjs --server=quickbooks     LOBSTACK_LOGIN_TOKEN, LOBSTACK_LOGIN_COMPANY, LOBSTACK_LOGIN_SANDBOX
+ *   node builtin-server.mjs --server=salesforce     LOBSTACK_LOGIN_TOKEN, LOBSTACK_LOGIN_COMPANY (the customer's address)
  *   node builtin-server.mjs --server=ebay           LOBSTACK_LOGIN_TOKEN (and facebook-pages, instagram)
  *
  * Spawned by the daemon for the watch-only wallets and the Telegram and
@@ -27,10 +28,11 @@ import { discordTools, telegramTools } from './messaging.js';
 import { facebookPagesTools, instagramTools } from './meta.js';
 import { onePasswordTools, sdkClient, sdkGeneratePassword, wrapOnePasswordErrors } from './onepassword.js';
 import { quickBooksTools } from './quickbooks.js';
+import { salesforceTools } from './salesforce.js';
 import { ToolError, defaultHttp, type BuiltinTool, type HttpOptions } from './tool.js';
 import { evmWalletTools, parseWatchedAddresses, solanaWalletTools } from './wallet.js';
 
-export const BUILTIN_SERVERS = ['evm-wallet', 'solana-wallet', 'telegram', 'discord', 'onepassword', 'quickbooks', 'ebay', 'facebook-pages', 'instagram'] as const;
+export const BUILTIN_SERVERS = ['evm-wallet', 'solana-wallet', 'telegram', 'discord', 'onepassword', 'quickbooks', 'ebay', 'facebook-pages', 'instagram', 'salesforce'] as const;
 export type BuiltinServerName = (typeof BUILTIN_SERVERS)[number];
 
 /** The tools one built-in server offers, from its name and environment. Throws a sentence on bad config. */
@@ -72,10 +74,12 @@ export function toolsFor(
     case 'quickbooks':
     case 'ebay':
     case 'facebook-pages':
-    case 'instagram': {
+    case 'instagram':
+    case 'salesforce': {
       const token = env.LOBSTACK_LOGIN_TOKEN?.trim();
       if (!token) throw new Error('LOBSTACK_LOGIN_TOKEN is not set.');
       if (server === 'quickbooks') return quickBooksTools({ token, company: env.LOBSTACK_LOGIN_COMPANY?.trim() ?? '', sandbox: env.LOBSTACK_LOGIN_SANDBOX === '1', http });
+      if (server === 'salesforce') return salesforceTools({ token, address: env.LOBSTACK_LOGIN_COMPANY?.trim() ?? '', http });
       if (server === 'ebay') return ebayTools({ token, http });
       return server === 'instagram' ? instagramTools({ token, http }) : facebookPagesTools({ token, http });
     }

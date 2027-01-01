@@ -98,7 +98,7 @@ export interface StoredOAuth {
   signedOut?: boolean;
   /** Why the last renewal failed, for the connector's own message. */
   refreshError?: string;
-  /** QuickBooks: which of the person's companies this is, kept here so it is locked away with the token. */
+  /** Which of the person's companies this is, kept here so it is locked away with the token. QuickBooks' number for it, Salesforce's address. */
   company?: string;
   /** QuickBooks: a practice company. */
   sandbox?: true;
@@ -322,7 +322,7 @@ async function refreshThroughRelay(
 }
 
 /** Companies that ask for a log-in to be ended with them when somebody disconnects. */
-const ENDED_THERE = new Set(['quickbooks', 'ebay']);
+const ENDED_THERE = new Set(['quickbooks', 'ebay', 'salesforce']);
 
 /**
  * Disconnected: tell the company too, through lobstack.ai, which holds the

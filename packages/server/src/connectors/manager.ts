@@ -533,12 +533,12 @@ function botTokenRecipe(server: 'telegram' | 'discord'): Recipe {
  * person's log-in: our own server calls it (builtin/quickbooks.ts, ebay.ts,
  * meta.ts). The token is renewed before the run, as a hosted one is.
  */
-function ownApiRecipe(server: 'quickbooks' | 'ebay' | 'facebook-pages' | 'instagram'): Recipe {
+function ownApiRecipe(server: 'quickbooks' | 'ebay' | 'facebook-pages' | 'instagram' | 'salesforce'): Recipe {
   const label = (): string => catalogEntry(server)?.label ?? server;
   return {
     validate: (_c, s) => {
       const oauth = readStoredOAuth(s);
-      if (oauth && server === 'quickbooks' && !oauth.company) return `${label()} didn’t say which company to use. Press Log in again.`;
+      if (oauth && (server === 'quickbooks' || server === 'salesforce') && !oauth.company) return `${label()} didn’t say which company to use. Press Log in again.`;
       return signInProblem(oauth, label());
     },
     toSpec: (name, _c, s) => {
@@ -1203,12 +1203,11 @@ const RECIPES: Record<string, Recipe> = {
     },
   },
   /*
-   * Salesforce logs in through Lobstack's own packaged app, which each company's
-   * admin installs once: its hosted servers refuse registration. The local DX server (@salesforce/mcp) was
-   * tried and dropped: its first npx start installs ~600 MB, which did not
-   * finish within 10 minutes on the Windows check, so a first connect fails.
+   * Salesforce's ordinary API (builtin/salesforce.ts). Its hosted servers stopped taking new outside apps
+   * (read 2026-12-31): each customer would register us there and copy our keys. The local DX server
+   * (@salesforce/mcp) was tried and dropped: its first start installs ~600 MB.
    */
-  salesforce: hostedRecipe('salesforce'),
+  salesforce: ownApiRecipe('salesforce'),
   zendesk: hostedRecipe('zendesk'),
   asana: hostedRecipe('asana'),
   clickup: hostedRecipe('clickup'),

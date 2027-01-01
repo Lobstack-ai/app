@@ -346,21 +346,28 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
   {
     "kind": "salesforce",
     "label": "Salesforce",
-    "blurb": "Accounts, contacts, opportunities and cases in Salesforce, through Salesforce’s own hosted server.",
-    "transport": "http",
+    "blurb": "Accounts, contacts, leads, opportunities and cases in your Salesforce.",
+    "transport": "stdio",
     "fields": [],
-    "sampleTools": [],
+    "sampleTools": [
+      "salesforce_company",
+      "salesforce_search",
+      "salesforce_query",
+      "salesforce_fields",
+      "salesforce_create",
+      "salesforce_update"
+    ],
     "category": "crm",
     "auth": "signin",
     "status": "requested",
+    "blocker": "lobstack-app",
+    "pendingNote": "Lobstack’s own Salesforce app isn’t switched on yet.",
     "useCases": [
       "sales",
       "support"
     ],
-    "risk": "reads",
+    "risk": "writes",
     "tier": "standard",
-    "blocker": "lobstack-app",
-    "pendingNote": "Salesforce’s hosted server signs in only through an app each company sets up in its own Salesforce org. Waiting on Lobstack to let you use your own Salesforce app.",
     "examples": [
       "Which opportunities are set to close this month?",
       "List the open cases for Acme, newest first",

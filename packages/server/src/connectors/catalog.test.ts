@@ -41,14 +41,14 @@ describe('the connector library', () => {
   it('shows a waiting app only once Lobstack has its own at that company, and never sends a person through another service', () => {
     const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
     // The relay can already log people in to these; the app shows each as soon as its key is in.
-    const ready = ['asana', 'dropbox', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
+    const ready = ['asana', 'dropbox', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesloft', 'x', 'zoom'];
     for (const k of ready) expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
     // Their own servers let nobody new in, or don't exist: Lobstack's own server calls their API.
-    const ours = ['ebay', 'facebook-pages', 'instagram', 'quickbooks'];
+    const ours = ['ebay', 'facebook-pages', 'instagram', 'quickbooks', 'salesforce'];
     for (const k of ours) {
       const e = catalogEntry(k)!;
       expect(e, k).toMatchObject({ auth: 'signin', transport: 'stdio' });
-      const offered = toolsFor(k, { LOBSTACK_LOGIN_TOKEN: 't', LOBSTACK_LOGIN_COMPANY: '123456' }).map((t) => t.name);
+      const offered = toolsFor(k, { LOBSTACK_LOGIN_TOKEN: 't', LOBSTACK_LOGIN_COMPANY: k === 'salesforce' ? 'https://acme.my.salesforce.com' : '123456' }).map((t) => t.name);
       expect(e.sampleTools, k).toEqual(offered);
     }
     for (const k of [...ready, ...ours]) expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
@@ -95,8 +95,8 @@ describe('the connector library', () => {
   });
 
   it('gives every hosted sign-in its https address', () => {
-    // The four ours calls itself have none (`ownApiRecipe`).
-    for (const e of CONNECTOR_CATALOG.filter((x) => x.auth === 'signin' && !['quickbooks', 'ebay', 'facebook-pages', 'instagram'].includes(x.kind))) {
+    // The five ours calls itself have none (`ownApiRecipe`).
+    for (const e of CONNECTOR_CATALOG.filter((x) => x.auth === 'signin' && !['quickbooks', 'ebay', 'facebook-pages', 'instagram', 'salesforce'].includes(x.kind))) {
       expect(e.transport, e.kind).toBe('http');
       expect(e.url, e.kind).toMatch(/^https:\/\//);
     }

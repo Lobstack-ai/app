@@ -236,7 +236,7 @@ export function relayOAuth(token: RelayToken, relayProvider?: OAuthProvider, now
     ...(relayProvider ? { relayProvider } : {}),
     tokens,
     expiresAt: expiresAtFor(tokens, now),
-    ...(token.realm_id ? { company: token.realm_id } : {}),
+    ...(token.realm_id ?? token.instance_url ? { company: token.realm_id ?? token.instance_url } : {}),
     ...(token.sandbox ? { sandbox: true as const } : {}),
   });
 }

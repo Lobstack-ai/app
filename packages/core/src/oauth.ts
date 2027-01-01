@@ -126,6 +126,8 @@ export interface RelayToken {
   realm_id?: string;
   /** QuickBooks: it is a practice company. */
   sandbox?: boolean;
+  /** Salesforce: the customer's own address, where its API answers. */
+  instance_url?: string;
 }
 
 export type RelayPoll =
