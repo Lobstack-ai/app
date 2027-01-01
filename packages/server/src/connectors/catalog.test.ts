@@ -352,7 +352,6 @@ describe('connectors that can move money', () => {
       'mercury',
       'meta-ads',
       'paypal',
-      'quickbooks',
       'ramp',
       'robinhood',
       'square',

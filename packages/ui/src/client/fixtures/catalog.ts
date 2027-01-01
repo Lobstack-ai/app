@@ -901,11 +901,10 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     "useCases": [
       "finance"
     ],
-    "risk": "money",
-    "money": true,
+    "risk": "reads",
     "tier": "standard",
     "blocker": "lobstack-app",
-    "pendingNote": "Lobstack’s own QuickBooks app isn’t switched on yet.",
+    "pendingNote": "It only reads. Lobstack’s own QuickBooks app isn’t switched on yet.",
     "examples": [
       "What was our profit last quarter?",
       "Which invoices are more than 30 days overdue?",
