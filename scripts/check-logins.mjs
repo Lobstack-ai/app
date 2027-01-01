@@ -80,18 +80,23 @@ async function look(app) {
   const at = about?.authorization_servers?.[0] ?? new URL('/', app.url).href;
   const desk = await discoverAuthorizationServerMetadata(at, { fetchFn: ask }).catch(() => null);
   if (!desk) throw new Broken(`It no longer says where to log in (${new URL(at).host})`);
-  if (!desk.registration_endpoint) throw new Broken('It no longer lets new apps register');
+  /* An app that reads who we are at an address has no desk to ask. It says so, and our page has to be there. */
+  const reads = Boolean(app.clientDoc);
+  if (reads && !desk.client_id_metadata_document_supported) throw new Broken('It no longer reads who an app is at an address');
+  if (!reads && !desk.registration_endpoint) throw new Broken('It no longer lets new apps register');
   if (desk.code_challenge_methods_supported && !desk.code_challenge_methods_supported.includes('S256')) throw new Broken('It no longer lists the kind of proof Lobstack uses');
   if (new URL(desk.authorization_endpoint).protocol !== 'https:') throw new Broken('Its log-in page isn’t secure');
 
-  const form = await reached('The desk that registers apps', desk.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{' });
+  const us = 'https://www.lobstack.ai/oauth/client-metadata.json';
+  const form = reads ? await reached('Our own description', us) : await reached('The desk that registers apps', desk.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{' });
   drop(form);
   /* A 500 is a desk that fell over the form it was handed (Jotform's says 502), which takes a desk. */
+  if (reads && !form.ok) throw new Broken(`Our own description answers ${form.status}`);
   if ([401, 403, 404, 405, 410].includes(form.status)) throw new Broken(`It turns new apps away: ${form.status}`);
 
   const page = new URL(desk.authorization_endpoint);
   const back = app.redirect === 'https' ? 'https://www.lobstack.ai/oauth/mcp/callback' : 'http://127.0.0.1:8787/oauth/mcp/callback';
-  for (const [k, v] of Object.entries({ response_type: 'code', client_id: 'lobstack-nightly-check', redirect_uri: back, code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', state: 'p'.repeat(43), resource: about?.resource ?? app.url })) page.searchParams.set(k, v);
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: reads ? us : 'lobstack-nightly-check', redirect_uri: back, code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', state: 'p'.repeat(43), resource: about?.resource ?? app.url })) page.searchParams.set(k, v);
   let on = page;
   let res;
   for (let hop = 0; hop < 6; hop += 1) {
@@ -106,7 +111,7 @@ async function look(app) {
   const knows = res.status >= 400 && /client/i.test((await res.text().catch(() => '')).slice(0, 5_000));
   drop(res);
   if (!knows && [404, 410, 502, 503, 504].includes(res.status)) throw new Broken(`Its log-in page answers ${res.status} (${on.host})`);
-  return `desk ${form.status}, page ${res.status} at ${on.host}`;
+  return `${reads ? 'reads our description' : `desk ${form.status}`}, page ${res.status} at ${on.host}`;
 }
 
 /** Three tries, minutes apart in the night run: a company restarting something is not news. */
@@ -138,7 +143,10 @@ async function plan(app) {
 
 /** Marked coming soon for a fault this can see for itself, so it can see that go away too. */
 const WATCHED = new Set(['hootsuite', 'read-ai']);
-const apps = CONNECTOR_CATALOG.filter((c) => (THROUGH_US.has(c.kind) || (c.auth === 'signin' && c.url)) && (c.status === 'available' || WATCHED.has(c.kind)) && (!only || only.includes(c.kind)));
+/** Each of Zendesk's customers has an address of its own. Its own help desk stands for them. */
+const EXAMPLE = { zendesk: 'support' };
+const apps = CONNECTOR_CATALOG.filter((c) => (THROUGH_US.has(c.kind) || (c.auth === 'signin' && c.url)) && (c.status === 'available' || WATCHED.has(c.kind)) && (!only || only.includes(c.kind)))
+  .map((c) => (EXAMPLE[c.kind] ? { ...c, url: c.url.replace(/\{\w+\}/, EXAMPLE[c.kind]) } : c));
 const results = [];
 const queue = [...apps, ...PLAN_PAGES.filter((p) => !only || only.includes(p.kind))];
 await Promise.all(
