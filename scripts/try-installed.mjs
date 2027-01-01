@@ -452,10 +452,15 @@ async function openLinux() {
   if (!existsSync(PROGRAM)) throw new Error('The package put no program there');
   session = (await drive('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: PROGRAM, args: [] } } } })).sessionId;
 }
-async function quitLinux() {
+/** `before`: a release up to 0.14.1, whose service can stay running after its window has gone. It is stopped here; this version has to stop by itself. */
+async function quitLinux({ before = false } = {}) {
   await drive('DELETE', `/session/${session}`).catch(() => undefined);
   session = null;
   run('pkill', ['-x', basename(PROGRAM)], { may: true });
+  if (before) {
+    await wait(3_000);
+    run('pkill', ['-f', 'daemon\\.mjs'], { may: true });
+  }
   await down();
 }
 
@@ -524,7 +529,7 @@ async function linuxApp() {
   writeFileSync(join(NEW, 'kept.txt'), 'something of theirs');
 
   console.log('\nUpdated');
-  await quitLinux();
+  await quitLinux({ before: true });
   asRoot('dpkg', ['-i', deb]);
   seen = usable();
   await openLinux();
