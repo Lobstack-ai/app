@@ -79,19 +79,17 @@ const DEV_ICONS = {
  * Some multi-colour marks carry a near-black part meant to flip on dark
  * backgrounds: AWS's "aws" lettering is #252F3E beside the orange smile, and
  * AWS publishes it white on dark. For these, only the dark parts inherit the
- * tile's ink; the brand colours stay. Scrap.io and Salesloft are the same
+ * tile's ink; the brand colours stay. Scrap.io is the same
  * case: their sites' white-on-dark logos turn the near-black part white. So are
  * Jotform's corner and Whimsical's outline.
  */
-const INHERIT_DARK_PARTS = new Set(['aws', 'scrapio', 'salesloft', 'jotform', 'whimsical']);
+const INHERIT_DARK_PARTS = new Set(['aws', 'scrapio', 'jotform', 'whimsical']);
 
 /*
- * A one-colour mark that only reads as dark by the luminance test below, and
- * whose vendor shows it in that colour on dark backgrounds too. Gong's purple
- * (#7121DB) sits just under the cut-off, and gong.io's dark header keeps the
- * mark purple, so it keeps its fill rather than taking the tile's ink. So does fal's pink (#EC0648).
+ * Marks dark enough to read as ink by the test below, whose vendor shows them
+ * in that colour on dark backgrounds too.
  */
-const KEEP_OWN_COLOUR = new Set(['gong', 'fal']);
+const KEEP_OWN_COLOUR = new Set(['fal']);
 
 /** Connector kind -> simple-icons export, for brands developer-icons lacks. */
 const SIMPLE_ICONS = {
@@ -153,7 +151,6 @@ const SIMPLE_ICONS = {
   coda: 'siCoda',
   lucid: 'siLucid',
   mailchimp: 'siMailchimp',
-  hootsuite: 'siHootsuite',
   'help-scout': 'siHelpscout',
   wix: 'siWix',
   framer: 'siFramer',

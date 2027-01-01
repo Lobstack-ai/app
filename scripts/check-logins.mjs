@@ -25,7 +25,7 @@
  *
  * What it can't see: a page that only breaks for an app that is registered, or
  * after somebody logs in. `probe-mcp-servers.mjs --register` looks further, by
- * hand. Two apps marked "coming soon" for a fault it can see are asked too, so
+ * hand. One app marked "coming soon" for a fault it can see is asked too, so
  * it says when one is mended.
  */
 import { writeFileSync } from 'node:fs';
@@ -142,7 +142,7 @@ async function plan(app) {
 }
 
 /** Marked coming soon for a fault this can see for itself, so it can see that go away too. */
-const WATCHED = new Set(['hootsuite', 'read-ai']);
+const WATCHED = new Set(['read-ai']);
 /** Each of Zendesk's customers has an address of its own. Its own help desk stands for them. */
 const EXAMPLE = { zendesk: 'support' };
 const apps = CONNECTOR_CATALOG.filter((c) => (THROUGH_US.has(c.kind) || (c.auth === 'signin' && c.url)) && (c.status === 'available' || WATCHED.has(c.kind)) && (!only || only.includes(c.kind)))

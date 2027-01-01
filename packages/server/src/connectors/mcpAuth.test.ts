@@ -859,9 +859,9 @@ describe('a service lobstack.ai has an app for', () => {
     const asked = async (kind: string) => (await w.call<Array<{ kind: string; status: string}>>('connector.catalog')).find((e) => e.kind === kind)!;
     try {
       expect(await asked('gmail')).toMatchObject({ status: 'requested' });
-      on = ['gmail', 'gong'];
+      on = ['gmail', 'zoom'];
       expect((await asked('gmail')).status).toBe('available');
-      expect((await asked('gong')).status).toBe('available');
+      expect((await asked('zoom')).status).toBe('available');
       expect(await asked('google-drive')).toMatchObject({ status: 'requested' });
     } finally {
       await closeWorld(w);

@@ -1328,34 +1328,6 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     ]
   },
   {
-    "kind": "gong",
-    "label": "Gong",
-    "blurb": "Call recordings, transcripts and deal activity from Gong.",
-    "transport": "http",
-    "url": "https://mcp.gong.io/mcp",
-    "fields": [],
-    "sampleTools": [
-      "list_calls",
-      "get_call_transcript",
-      "search_calls"
-    ],
-    "category": "crm",
-    "auth": "signin",
-    "status": "requested",
-    "useCases": [
-      "sales"
-    ],
-    "risk": "reads",
-    "tier": "standard",
-    "blocker": "lobstack-app",
-    "pendingNote": "Gong will not issue a client without a client secret, which a desktop app cannot keep. Waiting on Lobstack’s Gong app, signed in through lobstack.ai.",
-    "examples": [
-      "What objections came up on this week’s calls?",
-      "Summarise the last call with Acme",
-      "Which deals had no call in two weeks?"
-    ]
-  },
-  {
     "kind": "fireflies",
     "label": "Fireflies",
     "blurb": "Your meeting transcripts and summaries from Fireflies.",

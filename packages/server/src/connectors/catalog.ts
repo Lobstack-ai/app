@@ -2710,50 +2710,6 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
   },
   {
-    kind: 'gong',
-    label: 'Gong',
-    blurb: 'Call recordings, transcripts and deal activity from Gong.',
-    transport: 'http',
-    url: 'https://mcp.gong.io/mcp',
-    fields: [],
-    sampleTools: ['list_calls', 'get_call_transcript', 'search_calls'],
-    category: 'crm',
-    auth: 'signin',
-    status: 'requested',
-    blocker: 'lobstack-app',
-    pendingNote: 'Lobstack’s own Gong app isn’t switched on yet.',
-    useCases: ['sales'],
-    risk: 'reads',
-    tier: 'standard',
-    examples: [
-      'What objections came up on this week’s calls?',
-      'Summarise the last call with Acme',
-      'Which deals had no call in two weeks?',
-    ],
-  },
-  {
-    kind: 'salesloft',
-    label: 'Salesloft',
-    blurb: 'Cadences, people, calls and deal activity from Salesloft.',
-    transport: 'http',
-    url: 'https://mcp.salesloft.com/mcp',
-    fields: [],
-    sampleTools: ['person_by_id', 'conversation_by_id', 'opportunity_by_id', 'current_user'],
-    category: 'crm',
-    auth: 'signin',
-    status: 'requested',
-    useCases: ['sales'],
-    risk: 'reads',
-    tier: 'specialist',
-    blocker: 'lobstack-app',
-    pendingNote: 'Lobstack’s own Salesloft app isn’t switched on yet.',
-    examples: [
-      'Which cadences have the best reply rate?',
-      'Summarise my last conversation with Dana',
-      'What is open on the Acme opportunity?',
-    ],
-  },
-  {
     kind: 'quickbooks',
     label: 'QuickBooks',
     blurb: 'Profit and loss, cash flow, invoices and transactions in QuickBooks Online.',
@@ -2793,7 +2749,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
    *   (`https://mcp.asana.com/v2/mcp`; V1 at /sse shut down 2026-08-05). No
    *   dynamic registration -- "clients must still pre-register to get a client
    *   id and client secret" -- so it waits on Lobstack's own Asana MCP app,
-   *   signed in through the relay, as HubSpot and Gong do. Tool names from
+   *   signed in through the relay, as HubSpot does. Tool names from
    *   developers.asana.com/docs/mcp-tools-reference.
    * - Salesforce: the Salesforce DX MCP Server, Salesforce's own
    *   (`@salesforce/mcp`, github.com/salesforcecli/mcp, npm 0.30.15), on this
@@ -3228,31 +3184,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'Draft a campaign for customers who bought twice',
     ],
   },
-  // developer.hootsuite.com/ai-mcp/perch.md. Perch saves drafts and never publishes, so this is not `publishes`.
   // 2026-12-30: its registration address answered 403 to every try, from two networks (docs/connector-probe.md).
-  {
-    kind: 'hootsuite',
-    label: 'Hootsuite',
-    blurb:
-      'Draft posts and check results across your social accounts in Hootsuite. It saves drafts only; you publish them.',
-    transport: 'http',
-    url: 'https://mcp.hootsuite.com/perch',
-    fields: [],
-    sampleTools: ['get_social_profiles', 'list_drafts', 'create_draft', 'update_draft', 'query_analytics'],
-    category: 'social',
-    auth: 'signin',
-    status: 'requested',
-    useCases: ['marketing', 'content'],
-    risk: 'writes',
-    tier: 'standard',
-    blocker: 'lobstack-app',
-    pendingNote: 'Lobstack’s own Hootsuite app isn’t switched on yet.',
-    examples: [
-      'Draft a post about our sale for every account',
-      'What’s planned on the calendar for next week?',
-      'Which posts did best last month?',
-    ],
-  },
   // developer.close.com/mcp and /mcp/tools. Scopes leave out `mcp.write_destructive`, which holds send_email, send_sms,
   // update_opportunity and every delete.
   {

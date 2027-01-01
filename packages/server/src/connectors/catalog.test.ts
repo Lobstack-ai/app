@@ -41,7 +41,7 @@ describe('the connector library', () => {
   it('shows a waiting app only once Lobstack has its own at that company, and never sends a person through another service', () => {
     const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
     // The relay can already log people in to these; the app shows each as soon as its key is in.
-    const ready = ['asana', 'dropbox', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesloft', 'x', 'zoom'];
+    const ready = ['asana', 'dropbox', 'gmail', 'google-calendar', 'google-drive', 'hubspot', 'meta-ads', 'x', 'zoom'];
     for (const k of ready) expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
     // Their own servers let nobody new in, or don't exist: Lobstack's own server calls their API.
     const ours = ['ebay', 'facebook-pages', 'instagram', 'quickbooks', 'salesforce'];
@@ -658,7 +658,7 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
   });
 
   it('says “Log in” and “agents” in everything a person reads', () => {
-    for (const kind of [...LOG_IN, 'read-ai', 'hootsuite', 'coda', 'huggingface', 'kiwi']) {
+    for (const kind of [...LOG_IN, 'read-ai', 'coda', 'huggingface', 'kiwi']) {
       const e = catalogEntry(kind)!;
       const words = [e.blurb, ...e.examples, ...e.fields.flatMap((f) => [f.label, f.help ?? '', f.link?.label ?? ''])].join(' ');
       expect(words, kind).not.toMatch(/\bsign(ed|ing)?[ -]?in\b|\bbots?\b/i);
@@ -692,10 +692,9 @@ describe('the store batch: thirty apps through their own hosted servers', () => 
     expect(catalogEntry('close')?.scopes).toEqual(['mcp.read', 'mcp.write_safe', 'offline_access']);
   });
 
-  it('asks before every change on Wix and Framer, which can publish, and not on Hootsuite, which only drafts', () => {
+  it('asks before every change on Wix and Framer, which can publish', () => {
     expect(publishesPublicly('wix')).toBe(true);
     expect(publishesPublicly('framer')).toBe(true);
-    expect(catalogEntry('hootsuite')?.risk).toBe('writes');
   });
 
   it('opens Kiwi.com with no credential, and only its flight search', () => {
