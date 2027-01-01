@@ -78,7 +78,7 @@
     "copyright": "\u00a9 2026 Lobstack",
     "category": "DeveloperTool",
     "homepage": "https://www.lobstack.ai/download",
-    "shortDescription": "The computer where AI does the work and asks first.",
+    "shortDescription": "The computer where AI does the work.",
     "longDescription": "Lobstack is a desktop app for running and managing AI agents: a workspace with skills, connectors and a shared history, talking to models through the Lobstack Gateway or your own provider key."
   }
 }
