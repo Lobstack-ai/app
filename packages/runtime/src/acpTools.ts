@@ -204,7 +204,7 @@ export class ToolGate {
    * `starting` is told once the call is allowed and about to happen, unless it only reads.
    */
   /** `starting` is told once it is allowed and about to happen. Words back from it are why it shouldn't go ahead after all. */
-  async run(name: string, rawArgs: unknown, starting?: (args: unknown) => string | void, opts: { mustAsk?: boolean } = {}): Promise<GateRun> {
+  async run(name: string, rawArgs: unknown, starting?: (args: unknown) => string | void, opts: { mustAsk?: boolean; /** Called once a person or a rule has said yes: it goes ahead when this gives true, and is dropped when it doesn't. */ hold?: () => Promise<boolean> } = {}): Promise<GateRun> {
     const { spec, emit } = this.session;
     const id = `${this.idPrefix}_${++this.seq}`;
     const text = (t: string, isError = false, raw: unknown = t): GateRun => ({ text: t, ok: !isError, raw });
@@ -269,12 +269,17 @@ export class ToolGate {
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {
         emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: 'denied', notRun: true });
         const feedback = decision?.decision === 'deny' ? decision.feedback : undefined;
-        return { ...text(deniedText(decision), true), denied: feedback ?? '' };
+        return { ...text(deniedText(decision), true), denied: feedback ?? '', ...(feedback && decision?.decision === 'deny' && decision.by === 'person' ? { said: feedback } : {}) };
       }
       const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
       parsed = withEdits(parsed, edits);
       /* Its words changed after it was shown, so there is no "as shown" to hold the tool to. */
       shown = edits ? undefined : { detail: body.detail };
+      if (opts.hold && !(await opts.hold())) {
+        const off = 'It was allowed, and then it wasn’t needed.';
+        emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: off, notRun: true });
+        return text(off, true);
+      }
     }
 
     const stop = readOnly ? undefined : starting?.(parsed);
@@ -329,6 +334,8 @@ export interface GateRun {
   raw: unknown;
   /** Set when a person or a rule said no; their reason, or empty. */
   denied?: string;
+  /** What a person typed with their no. Never a rule's reason. */
+  said?: string;
   /** Set in a dry run: nothing was really done. */
   simulated?: boolean;
 }

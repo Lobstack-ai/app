@@ -143,7 +143,7 @@
  },
  {
   "id": "bin-counter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Bin Counter",
   "sub": "Code",
   "line": "Compares what the camera counts with your stock list",
@@ -200,7 +200,7 @@
  },
  {
   "id": "cash-guard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Cash Guard",
   "sub": "Finance",
   "line": "Checks every bill before you’re asked to pay it",
@@ -236,7 +236,7 @@
  },
  {
   "id": "coach",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Coach",
   "sub": "Code",
   "line": "Improves your other Astac agents, once a week",
@@ -265,7 +265,7 @@
  },
  {
   "id": "collections-desk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Collections Desk",
   "sub": "Finance",
   "line": "Reminds people about late invoices, kindly first",
@@ -552,7 +552,7 @@
  },
  {
   "id": "fleet-morning",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Fleet Morning",
   "sub": "Code",
   "line": "A short report each morning of which robots need a person",

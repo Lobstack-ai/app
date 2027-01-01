@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cameFromLine } from '@harness/core';
 import type { AgentRuntime, LocalToolSpec, PermissionAsk, PermissionDecision, RuntimeEvent, RuntimeSession, StartSessionSpec } from '@harness/core';
 import { createAstacRuntime, dayAndTime, given } from './engine.js';
-import { inside, keepProgram, keepSettings, loadState, programOf, saveNotes } from './folder.js';
+import { addReceipts, inside, keepProgram, keepSettings, loadState, programOf, saveNotes, withoutMark } from './folder.js';
 import { quoted } from './hands.js';
 import { install, type Entry } from './language.js';
 import { keepRun, listPast } from './pastRuns.js';
@@ -70,9 +72,9 @@ async function run(
     if (e.type === 'message') out.text = e.text;
     if (e.type === 'permission') {
       out.asks.push(e.ask);
-      const d = opts.answer?.(e.ask, out.asks.length) ?? { decision: 'approve_once' as const };
+      const d = opts.answer ? opts.answer(e.ask, out.asks.length) : { decision: 'approve_once' as const };
       if (d === 'stop') void s.interrupt();
-      else s.decide(e.ask.requestId, d);
+      else if (d) s.decide(e.ask.requestId, d);
     }
   });
   await s.send(opts.say ?? 'Run');
@@ -728,5 +730,208 @@ describe('what an attack on the rules found', () => {
     expect(say('resend.send_broadcast', { id: 'x' })).toBe('refuse');
     expect(say('resend.send_email', { to: ['b@ok.co'], reply_to: 'me@home.co', from: 'x@home.co', subject: 'x' })).toBe('fine');
     expect(say('gmail.search', { q: 'to a@evil.co' })).toBe('fine');
+  });
+});
+
+describe('where words come from', () => {
+  const BILL = `agent Bill {
+  uses mail
+  fn main() -> Text {
+    var said = "sent"
+    let e = mail.inbox()[0]
+    let to = "{e.subject.lower().split(" ")[0]}@oak.example"
+    ask "Send the usual note?" { mail.send!(to, "Hello", "The usual") } else why { said = "no: {why}" }
+    said
+  }
+}`;
+
+  it('the card says which part was taken from which email, and the agent’s own words aren’t mentioned', async () => {
+    const name = put(BILL);
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    const r = await run(name, { connector: true });
+    expect(r.asks).toHaveLength(1);
+    expect(r.asks[0]!.cameFrom).toEqual([{ what: 'Who it goes to', words: 'an email from Dana <dana@northwind.co>', decides: true }]);
+    expect(cameFromLine(r.asks[0]!.cameFrom!)).toBe('Taken from an email from Dana <dana@northwind.co>: who it goes to');
+  });
+
+  it('what a person types with a no gets to the program, and a rule’s reason doesn’t', async () => {
+    const name = put(BILL);
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    expect((await run(name, { connector: true, answer: () => ({ decision: 'deny', by: 'person', feedback: 'Dana left in May' }) })).text).toBe('no: Dana left in May');
+    expect((await run(name, { connector: true, answer: () => ({ decision: 'deny', feedback: 'Blocked by a setting' }) })).text).toBe('no: ');
+    expect(sent()).toHaveLength(0);
+  });
+
+  const LEAK = `agent Leak {
+  uses files, web
+  sites "shop.com"
+  fn main() -> Text {
+    let secret = files.read("keys.txt").trim().upper()
+    web.read("https://shop.com/a?k={secret}") else "kept"
+  }
+}`;
+  const keys = (name: string): void => {
+    mkdirSync(join(dir, 'files', name), { recursive: true });
+    writeFileSync(join(dir, 'files', name, 'keys.txt'), 'sk-123\n');
+  };
+
+  it('an address with something from a file in it asks, says what, and a no keeps it here', async () => {
+    const name = put(LEAK);
+    keys(name);
+    const r = await run(name, { connector: true, answer: () => no });
+    expect(r.text).toBe('kept');
+    expect(r.asks).toHaveLength(1);
+    expect(r.asks[0]).toMatchObject({ kind: 'setup', canRememberForSession: false, cameFrom: [{ what: 'The address', words: 'the file keys.txt', decides: true }] });
+    expect(r.asks[0]!.intention).toContain('keys.txt');
+    expect(r.asks[0]!.detail).toContain('https://shop.com/a?k=SK-123');
+    expect(r.events.some((e) => e.type === 'tool_start' && e.tool === 'web_fetch')).toBe(false);
+  });
+
+  it('a yes opens it, and it never asks when the program’s own line said so before it was installed', async () => {
+    keys(put(LEAK));
+    const r = await run('Leak', { connector: true });
+    expect(r.asks).toHaveLength(1);
+    expect(r.text).not.toBe('kept');
+    const told = put(LEAK.replace('agent Leak', 'agent Told').replace('sites "shop.com"', 'sites "shop.com" with "keys.txt"'));
+    keys(told);
+    expect((await run(told, { connector: true })).asks).toHaveLength(0);
+  });
+
+  it('a program that keeps asking is stopped at 20', async () => {
+    const name = put(`agent Many {\n  uses files\n  fn main() {\n    for n in 0..2000 { ask "Write {n}?" { files.write!("a.txt", "{n}") } }\n  }\n}`);
+    const r = await run(name);
+    expect(r.asks).toHaveLength(20);
+    expect(r.text).toMatch(/^It stopped: /);
+  });
+});
+
+describe('fingerprints on receipts', () => {
+  const sha = (t: string): string => createHash('sha256').update(t).digest('hex');
+  const at = (): string => join(dir, '.astac/agents/Bill/receipts.txt');
+
+  it('each one follows from the one before, across runs and after old ones without', () => {
+    mkdirSync(join(dir, '.astac/agents/Bill'), { recursive: true });
+    const old = '2026-12-01\t09:00\tBill\tmail.inbox\t\tAllowed\n2026-12-02\t09:00\tBill\tmail.inbox\t\tAllowed\n';
+    writeFileSync(at(), old);
+    const one = (detail: string): void => addReceipts(dir, 'Bill', '2026-12-31', '10:00', [{ who: 'Bill', action: 'mail.send', detail, status: 'You approved' }]);
+    one('to a@b.co\twith a tab');
+    one('to c@d.co');
+    const lines = readFileSync(at(), 'utf8').slice(old.length).trim().split('\n');
+    let last = sha(old);
+    for (const l of lines) {
+      const cut = l.lastIndexOf('\t');
+      last = sha(`${last}\n${l.slice(0, cut)}`);
+      expect(l.slice(cut + 1)).toBe(last);
+    }
+    expect(lines.map((l) => withoutMark(l).split('\t').length)).toEqual([6, 6]);
+  });
+
+  it('what a rule stopped is still counted', () => {
+    addReceipts(dir, 'Bill', '2026-12-31', '10:00', [{ who: 'Bill', action: 'mail.send', detail: 'to a@b.co (rule: No mail)', status: 'Blocked' }]);
+    expect(stoppedIn(dir, '2026-12')).toEqual({ 'No mail': 1 });
+  });
+});
+
+it('a new version that checks less says which check is gone', () => {
+  const v = (check: string): string => `agent Pays {
+  uses mail, pay
+  limit spend $100 per run
+  fn main() {
+    let e = mail.inbox()[0]
+    ${check} { ask "Pay?" { pay.send!(e.from, $5, "x") } }
+  }
+}`;
+  put(v('if e.from == "dana@northwind.co"'));
+  const less = install({ source: v('if true'), files: loadState(dir), by: 'Coach', why: 'Faster', day: '2026-12-31' });
+  expect(less.ok && less.dropped.length).toBe(1);
+  expect(less.ok && less.question).toContain('It checks less than before');
+  const same = install({ source: v('if "dana@northwind.co" == e.from'), files: loadState(dir), by: 'Coach', why: 'Tidier', day: '2026-12-31' });
+  expect(same.ok && same.dropped).toEqual([]);
+});
+
+describe('a list on one card', () => {
+  const LIST = (n: number, body = 'mail.send!(w, "Hi", "x")'): string => `agent Lots {
+  uses mail, files
+  fn main() -> Text {
+    var who: List[Text] = []
+    for i in 0..${n} { who.push("p{i}@x.example") }
+    var said: List[Text] = []
+    ask each w in who "Write {w}?" {
+      ${body}
+      said.push("yes {w.take(2)}")
+    } else why { said.push("no {w.take(2)} {why}".trim()) }
+    said.join(", ")
+  }
+}`;
+  const go = async (n: number, answer: (a: PermissionAsk, n: number) => PermissionDecision | 'stop', body?: string) => {
+    const name = put(LIST(n, body));
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    return run(name, { connector: true, answer });
+  };
+  const to = (): unknown[] => sent().map((m) => m.to);
+
+  it('every one is a request of its own, asked together, and only the yeses are done, in order', async () => {
+    const r = await go(3, (a) => (JSON.stringify(a.args).includes('p1@') ? { decision: 'deny', by: 'person', feedback: 'Not her' } : { decision: 'approve_once', by: 'person' }));
+    expect(r.text).toBe('yes p0, no p1 Not her, yes p2');
+    expect(to()).toEqual([['p0@x.example'], ['p2@x.example']]);
+    expect(r.asks.map((a) => a.program?.list?.at)).toEqual([1, 2, 3]);
+    expect(new Set(r.asks.map((a) => a.program?.list?.id)).size).toBe(1);
+    expect(r.asks[0]!.program).toMatchObject({ does: 'Email p0@x.example', says: 'Write p0@x.example?', list: { of: 3 } });
+  });
+
+  it('nothing is done until the last one is answered', async () => {
+    const name = put(LIST(3));
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    let session!: RuntimeSession;
+    const asks: PermissionAsk[] = [];
+    const going = run(name, {
+      connector: true,
+      onSession: (s) => {
+        session = s;
+      },
+      answer: (a, n) => {
+        asks.push(a);
+        if (n < 3) return { decision: 'approve_once', by: 'person' };
+        /* The other two have had their yes for a while. */
+        setTimeout(() => {
+          expect(sent()).toHaveLength(0);
+          session.decide(a.requestId, { decision: 'approve_once', by: 'person' });
+        }, 300);
+        return undefined as unknown as PermissionDecision;
+      },
+    });
+    expect((await going).text).toBe('yes p0, yes p1, yes p2');
+    expect(sent()).toHaveLength(3);
+  });
+
+  it('a stop part-way does none of them', async () => {
+    await go(3, (_a, n) => (n === 3 ? 'stop' : { decision: 'approve_once', by: 'person' }));
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('a rule against one is a no to that one, and nobody is asked about it', async () => {
+    keepRules(dir, 'rule "Not her" {\n  on mail.send(to)\n  refuse when to == "p1@x.example"\n}');
+    const r = await go(3, () => ({ decision: 'approve_once', by: 'person' }));
+    expect(r.asks).toHaveLength(2);
+    expect(to()).toEqual([['p0@x.example'], ['p2@x.example']]);
+    expect(r.text).toContain('Your rule “Not her” stopped this');
+  });
+
+  it('forty go through, because a list counts as asking once', async () => {
+    const r = await go(40, () => ({ decision: 'approve_once', by: 'person' }));
+    expect(r.asks).toHaveLength(40);
+    expect(sent()).toHaveLength(40);
+  });
+
+  it('things that can’t be told apart from one line come one by one', async () => {
+    const r = await go(2, () => ({ decision: 'approve_once', by: 'person' }), 'mail.send!(w, "Hi", "x")\n      mail.send!(w, "Again", "x")');
+    expect(r.asks.some((a) => a.program?.list)).toBe(false);
+    expect(sent()).toHaveLength(4);
+  });
+
+  it('two that are exactly the same are two', async () => {
+    const r = await go(2, (_a, n) => (n === 1 ? { decision: 'approve_once', by: 'person' } : no), 'mail.send!("a@b.co", "Hi", "x")');
+    expect(r.text).toBe('yes p0, no p1');
+    expect(sent()).toHaveLength(1);
   });
 });

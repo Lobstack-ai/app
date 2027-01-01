@@ -1,7 +1,8 @@
-import { isAstacInstall, isCheckoutTarget, makeWord, parseLocalFileTarget, parseMakeTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, readMakeDetail, readsDeclinedOf, type Approval, type CheckoutDetail } from '@harness/core';
+import { cameFromLine, isAstacInstall, isCheckoutTarget, makeWord, parseLocalFileTarget, parseMakeTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, readMakeDetail, readsDeclinedOf, type Approval, type CameFrom, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
+import { doingOf, wantsTo, whyOnly, type Part } from '../../lib/programAsk.js';
 import { appName, humanTool, splitToolId } from '../../lib/toolNames.js';
 import type { Glyph } from '../glyphs.js';
 
@@ -28,6 +29,10 @@ export interface Asked {
   warn: 'Can’t be undone' | 'Moves money' | null;
   edit: { subject?: string; body: string } | null;
   checkout: { detail: CheckoutDetail; kind: 'card' | 'bank' } | null;
+  /** A program asks: each part of what a yes does with where it came from, and the program's own words kept apart. */
+  program?: { act: string; parts: Part[]; says: string | null };
+  /** It moves money, whatever `warn` says. */
+  pays?: true;
   /** It wants something on paper: the card shows the page. */
   print?: true;
   /** The whole call, for "Details". */
@@ -90,10 +95,49 @@ function sameWords(title: string, command: string): boolean {
   return t === '' || c.startsWith(t);
 }
 
+/** A program's request leads with exactly what a yes does. What the program says about it comes last, as its own words. */
 export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked {
+  const it = readPlain(a, bot, prompt);
+  const d = doingOf(a);
+  if (!d) return it;
+  const ours = wantsTo(bot, d.act);
+  let parts = d.parts;
+  let why = it.why;
+  if (!ours) {
+    /* An app's own action: its rows are the app's, so each finds where it came from by its name. */
+    const came = ((parseJsonObject(a.detailJson ?? '')?.['cameFrom'] as CameFrom[] | undefined) ?? []).slice();
+    const rows: Array<[string, string]> = [...(it.title && it.title !== a.intention && it.title !== d.title ? [['Title', it.title] as [string, string]] : []), ...it.rows];
+    parts = rows.map(([label, value]) => {
+      const i = came.findIndex((c) => c.what.toLowerCase() === label.toLowerCase());
+      return { label, value, from: i < 0 ? null : `From ${came.splice(i, 1)[0]!.words}` };
+    });
+    const rest = cameFromLine(came);
+    if (rest) why = [rest, ...why];
+  } else if (d.act === 'mail.send') parts = [...parts, ...it.rows.filter(([k]) => !parts.some((x) => x.label === k)).map(([label, value]) => ({ label, value, from: null }))];
+  const pays = d.act === 'pay.send';
+  return {
+    ...it,
+    head: ours ?? it.head,
+    title: d.title,
+    words: ours && it.code === null ? d.words : it.words,
+    /* Its question is under In Its Own Words, once. */
+    why: d.firstTime ? why.filter((w) => !w.startsWith('This address is new')) : why.filter((w) => w !== d.says),
+    /* The rest is under Details: the wallet a name stands for is a different thing from the name. */
+    rows: ours ? it.rows.filter(([k, v]) => !parts.some((x) => x.value === v) && !(k === 'Why' && (v === a.intention || parts.some((x) => x.label === 'Note' && v.endsWith(x.value))))).map(([k, v]) => [pays && k === 'To' ? 'Wallet' : k, v]) : [],
+    amount: null,
+    ...(pays ? { warn: 'Can’t be undone' as const, pays: true as const } : {}),
+    raw: it.raw ?? (pays ? a.detail : null),
+    program: { act: d.act, parts, says: d.says },
+  };
+}
+
+/** "Change Bills from version 2?", as the language puts it (astac workshop.rs). */
+export const CHANGE = /^(Change \w+ from version \d+\?) /;
+
+function readPlain(a: Approval, bot: string, prompt?: string | null): Asked {
   const d = structuredDetail(a) as (ReturnType<typeof structuredDetail> & { edit?: { subject?: string; body: string }; args?: Record<string, unknown> }) | null;
   const readOnly = d?.readOnly === true;
-  const why = [d?.cameAfter, whyLine(prompt), a.state === 'pending' ? alwaysAsksLine(a.detailJson) : null].filter((x): x is string => typeof x === 'string' && x !== '');
+  const why = [whyOnly(a, d?.cameAfter), whyLine(prompt), a.state === 'pending' ? alwaysAsksLine(a.detailJson) : null].filter((x): x is string => typeof x === 'string' && x !== '');
   const base: Asked = {
     icon: 'bolt',
     head: `${bot} needs your yes`,
@@ -246,6 +290,8 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
         return { ...base, icon: 'eye', head: `${bot} wants to read what you said no to`, words: a.detail.replace(/\.$/, ''), warn: null, next: null, yes: `Let It Read ${n ? `${readsDeclinedOf(a)}’s ${n}` : 'This One'}` };
       }
       if (isAstacInstall(a) && /^Install \w+, a team of \d+, built by /.test(a.detail)) return { ...base, icon: 'code', head: `${bot} wants to install a team`, yes: 'Install', next: null };
+      /* The question itself is the title; who wrote it and how much is different go under it. */
+      if (isAstacInstall(a) && CHANGE.test(a.detail)) return { ...base, icon: 'code', head: `${bot} wants to change an agent`, title: CHANGE.exec(a.detail)![1]!, next: null };
       if (isAstacInstall(a)) return { ...base, icon: 'code', head: `${bot} wants to install an agent`, next: null };
       return { ...base, icon: 'gear', head: `${bot} wants to change how it’s set up`, words: a.detail || null };
     case 'read':

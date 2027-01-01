@@ -1,6 +1,6 @@
 {
   "id": "cash-guard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Cash Guard",
   "sub": "Finance",
   "line": "Checks every bill before you’re asked to pay it",

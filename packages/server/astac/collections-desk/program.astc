@@ -28,6 +28,13 @@ fn from_name() -> Text { "{{signed}}" }
 // How many days between two reminders about the same invoice.
 fn gap() -> Int { {{gap}} }
 
+type Reminder {
+  to: Late
+  said: Int
+  subject: Text
+  body: Text
+}
+
 agent CollectionsDesk {
   uses stripe, mail, memory, clock, files, notify
   runs "every weekday at 9:00"
@@ -38,6 +45,7 @@ agent CollectionsDesk {
     var sent = 0
     var calls: List[Text] = []
     var skipped: List[Text] = []
+    var due: List[Reminder] = []
 
     let found = stripe.stripe_api_read("GetInvoices", Invoices { status: "open", limit: 100 })
     for i in found.list("data") {
@@ -61,14 +69,14 @@ agent CollectionsDesk {
         continue
       }
 
-      let subject = subject_for(said, one)
-      let body = body_for(said, one)
-      ask "Send {one.who} reminder {said + 1} of 3 for {one.owed}?" {
-        mail.send!(one.email, subject, body)
-        memory.save("count {one.id}", "{said + 1}")
-        memory.save("last {one.id}", today)
-        sent += 1
-      }
+      due.push(Reminder { to: one, said: said, subject: subject_for(said, one), body: body_for(said, one) })
+    }
+
+    ask each r in due "Send {r.to.who} reminder {r.said + 1} of 3 for {r.to.owed}?" {
+      mail.send!(r.to.email, r.subject, r.body)
+      memory.save("count {r.to.id}", "{r.said + 1}")
+      memory.save("last {r.to.id}", today)
+      sent += 1
     }
 
     for c in calls { notify.tell(c) }

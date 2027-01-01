@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentRuntime, RuntimeEvent } from '@harness/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readAstacCard, type AgentRuntime, type Approval, type RuntimeEvent } from '@harness/core';
 import { astac } from '@harness/runtime';
 import { makeKit, type Kit } from './__fixtures__/triggerKit.js';
 import { astacDir, installerFor } from './astacTools.js';
@@ -120,5 +120,70 @@ describe('the rules there are', () => {
   it('are the owner’s alone', async () => {
     const other = { ...deps, caller: { kind: 'member', name: 'Sam', role: 'member' } } as unknown as RpcDeps;
     for (const m of ['astacRules.get', 'astacRules.write', 'astacRules.look', 'astacRules.set', 'astacRules.remove'] as const) await expect(async () => h[m]({ say: '', code: SIX, name: null } as never, other), m).rejects.toThrow('Only the person who owns');
+  });
+});
+
+describe('a check an update leaves out', () => {
+  const PAYS = (guard: boolean): string => `agent Bills {
+  uses pay, files
+  limit spend $5000 per run
+  fn main() {
+    let due = parse_money(files.read("rent.txt")) else $0
+    ${guard ? 'if due < $500 { ask "Pay the rent?" { pay.send!("Ben", due, "rent") } }' : 'ask "Pay the rent?" { pay.send!("Ben", due, "rent") }'}
+  }
+}
+test "t" {
+  trial.file("rent.txt", "$40")
+  trial.yes()
+  Bills.run()
+}`;
+  it('can be kept as a rule from the card itself, and the yes still goes through after', async () => {
+    const by = installerFor({ store: kit.store, bus: kit.bus, dir, connectors: { appTools: async () => [] } });
+    await by.install(PAYS(true), await by.card(PAYS(true)));
+    const shown = await by.card(PAYS(false));
+    expect(readAstacCard(shown).less).toHaveLength(1);
+    const a = { id: 'apr', state: 'pending', kind: 'setup', target: 'install_astac_program:Bills', detail: shown } as Approval;
+    vi.spyOn(kit.store.approvals, 'get').mockImplementation((id) => (id === a.id ? a : null) as never);
+    const look = () => h['astacRules.keepable']({ approvalId: a.id }, deps) as { keep: Array<{ check: string; name: string; code: string }> };
+    const [k] = look().keep;
+    expect(k!.check).toBe(readAstacCard(shown).less[0]);
+    expect(k!.name).toBe('Never pay $500 or more');
+    expect(set(k!.code)).toMatchObject({ rules: [{ name: k!.name, over: ['Bills'] }] });
+    expect(look().keep).toEqual([]);
+    await by.install(PAYS(false), shown);
+    remove(k!.name);
+    expect(look().keep).toEqual([]);
+  });
+
+  it('the card says where an update is easier to fool, and an agent that only asks differently isn’t', async () => {
+    const by = installerFor({ store: kit.store, bus: kit.bus, dir, connectors: { appTools: async () => [] } });
+    const program = (note: string, words = 'Pay'): string => `agent Rent {
+  uses mail, pay, memory
+  limit spend $900 per run
+  fn main() {
+    for e in mail.inbox() {
+      if memory.names().contains(e.subject) { continue }
+      ask "${words} {e.from}?" {
+        pay.send!(e.from, $20, e.subject)
+        ${note}
+      }
+    }
+  }
+}
+test "pays" {
+  trial.mail("ana@oak.example", "January", "Hi")
+  trial.yes()
+  Rent.run()
+  expect trial.did("pay.send $20.00")
+}`;
+    const saves = 'memory.save(e.subject, "paid")';
+    const first = await by.card(program(saves));
+    expect(first).toContain('Somebody you don’t know could get it to ask you to: send money.'.replace('’', "'"));
+    await by.install(program(saves), first);
+    const worse = await by.card(program(''));
+    expect(worse).toContain("It's easier to fool than version 1:\n- If the same thing came twice, it would ask you to pay ana@oak.example $20.00");
+    expect(await by.card(program(saves, 'Shall I pay'))).toContain('got no further than with version 1.');
+    // Said the same when the yes comes back, so the install goes through.
+    await by.install(program(''), worse);
   });
 });

@@ -35,6 +35,8 @@ export interface HandsDeps {
   model: (question: string, about: string) => Promise<string>;
   /** Something the agent wants the person to read. */
   tell: (text: string) => void;
+  /** Waits between the yes and the doing, for one of several asked about at once. */
+  hold?: () => Promise<boolean>;
   /** Told once something that changes the outside is allowed and about to happen. */
   starting: (act: Act) => void;
   /** Where the workspace keeps its Astac agents. */
@@ -118,7 +120,15 @@ function asSent(act: Act, was: Record<string, unknown>, now: unknown): Act {
 
 /** A tool said no, or it failed: an answer the program can carry on from. */
 class Miss extends Error {}
-class Denied extends Error {}
+class Denied extends Error {
+  constructor(
+    message: string,
+    /** What the person typed with it. */
+    readonly said?: string,
+  ) {
+    super(message);
+  }
+}
 
 export class Hands {
   private seq = 0;
@@ -155,7 +165,7 @@ export class Hands {
       }
       return { ...act, ok: true, value: (await this.act(act)) ?? null };
     } catch (err) {
-      if (err instanceof Denied) return { ...act, denied: true };
+      if (err instanceof Denied) return { ...act, denied: true, ...(err.said ? { why: err.said } : {}) };
       return { ...act, ok: false, error: err instanceof Error ? err.message : String(err), ...(this.rule ? { rule: this.rule } : {}) };
     }
   }
@@ -236,7 +246,7 @@ export class Hands {
   /** A tool of the app's, through the gate. */
   private async gated(name: string, args: Record<string, unknown>): Promise<unknown> {
     const { permanent: _, ...act } = this.doing!;
-    return this.read(await this.d.gate.run(name, args, (now) => this.ruled(act, args, now) ?? this.stale(act, now) ?? this.d.starting(act), this.asks && name !== 'plan_payment' ? { mustAsk: true } : {}));
+    return this.read(await this.d.gate.run(name, args, (now) => this.ruled(act, args, now) ?? this.stale(act, now) ?? this.d.starting(act), { ...(this.asks && name !== 'plan_payment' ? { mustAsk: true } : {}), ...(this.d.hold ? { hold: this.d.hold } : {}) }));
   }
 
   /**
@@ -312,7 +322,7 @@ export class Hands {
     if (!tool) throw new Miss(`${app} isn’t reachable. Check it in Apps, and that ${this.d.name} still has it.`);
     if (fingerprint(tool) !== pin.print) throw new Miss(`${app} has changed how ${action} works since ${this.d.name} was installed, so it wasn’t used. Install ${this.d.name} again to go on.`);
     const { permanent, ...act } = this.doing!;
-    const r = await this.d.gate.run(tool.wireName, args, (now) => this.ruled(act, args, now) ?? this.d.starting(act), { mustAsk: permanent === true });
+    const r = await this.d.gate.run(tool.wireName, args, (now) => this.ruled(act, args, now) ?? this.d.starting(act), { mustAsk: permanent === true, ...(this.d.hold ? { hold: this.d.hold } : {}) });
     const raw = this.read(r);
     if (raw === null) return null; // a dry run
     const said = answer(raw);
@@ -321,7 +331,7 @@ export class Hands {
   }
 
   private read(r: GateRun): unknown {
-    if (r.denied !== undefined) throw new Denied(r.denied);
+    if (r.denied !== undefined) throw new Denied(r.denied, r.said);
     if (!r.ok) throw new Miss(text(r.raw) || r.text);
     if (r.simulated) this.d.onDryRun();
     return r.simulated ? null : r.raw;

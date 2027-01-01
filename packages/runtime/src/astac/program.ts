@@ -42,6 +42,8 @@ export interface ProgramInput {
   time: string;
   give: Record<string, string>;
   files: readonly StateFile[];
+  /** Several questions can go on one card. Not for a run that began before they could. */
+  lists?: boolean;
 }
 
 export interface ProgramOpts {

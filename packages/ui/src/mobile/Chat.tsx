@@ -1,3 +1,4 @@
+import { asCards } from '../lib/programAsk.js';
 import { useEarlier } from '../lib/earlier.js';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { parseHistoryLink, type Approval, type Bot, type Id, type Run } from '@harness/core';
@@ -133,8 +134,8 @@ export function ChatView({ threadId }: { threadId: Id }): JSX.Element {
               <Message id={id} before={i > 0 ? ids[i - 1] : undefined} runs={state.runs} />
             </Fragment>
           ))}
-          {loose.map((a) => (
-            <AskCard key={a.id} approval={a} />
+          {asCards(loose).map((c) => (
+            <AskCard key={c[0]!.id} approval={c[0]!} list={c} />
           ))}
         </div>
       </div>
@@ -276,8 +277,8 @@ function Reply({ id, before, run }: { id: Id; before: Id | undefined; run: Run |
         })}
       </article>
       {extras.under?.(message, run)}
-      {mine.filter((a) => a.state === 'pending').map((a) => (
-        <AskCard key={a.id} approval={a} />
+      {asCards(mine.filter((a) => a.state === 'pending')).map((c) => (
+        <AskCard key={c[0]!.id} approval={c[0]!} list={c} />
       ))}
       {mine.filter((a) => a.decidedBy === 'person' && a.state !== 'pending').map((a) => (
         <Answered key={a.id} approval={a} />

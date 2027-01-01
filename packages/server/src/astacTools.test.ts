@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Bot, LocalToolSpec, PermissionAsk } from '@harness/core';
+import type { Bot, LocalToolSpec, PermissionAsk, ProgramAsk } from '@harness/core';
 import { applyApprovalPolicy, astacProgram, readAstacCard } from '@harness/core';
 import { astac, createMockRuntime } from '@harness/runtime';
 import { makeKit, settle, type Kit } from './__fixtures__/triggerKit.js';
@@ -221,6 +221,76 @@ test "t" { expect Morning.run() == "Left alone" }`;
     await kit.orchestrator.decideApproval(a!.id, 'approve_once');
     expect(await done()).toBe('Replaced');
     expect(readFileSync(list(), 'utf8')).toBe('new');
+  });
+
+  it('the card says what the file was picked by, and what a person types with a no gets to the program', async () => {
+    const source = `agent Morning {
+  uses files
+  fn main() -> Text {
+    let which = files.read("which.txt").trim()
+    ask "Replace the usual list?" {
+      files.write!(which, "new")
+      "Replaced"
+    } else why { "They said: {why}" }
+  }
+}
+test "t" {
+  trial.file("which.txt", "a.txt")
+  trial.no_because("no")
+  expect Morning.run() == "They said: no"
+}`;
+    await install({ program: source, why: 'x' });
+    writeFileSync(join(astac.filesDir(dir, 'Morning'), 'which.txt'), 'list.txt\n');
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(morning().id, 'Morning').id, botId: morning().id, title: 't' });
+    void kit.orchestrator.startRun({ threadId: thread.id, botId: morning().id, prompt: 'go' });
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    const [a] = kit.store.approvals.listPending();
+    expect(a!.intention).toBe('Replace the usual list?');
+    expect(JSON.parse(a!.detailJson!)).toMatchObject({
+      cameAfter: 'Taken from the file which.txt: which file',
+      cameFrom: [{ what: 'Which file', words: 'the file which.txt', decides: true }],
+    });
+    await kit.orchestrator.decideApproval(a!.id, 'deny', 'Not that list');
+    expect(await done()).toBe('They said: Not that list');
+    expect(existsSync(list())).toBe(false);
+  });
+
+  it('a list is a request for each, marked as one card, and nothing is done until the last is answered', async () => {
+    const source = `agent Morning {
+  uses files
+  fn main() -> Text {
+    var n = 0
+    ask each f in files.list(".").filter(x => x.ends_with(".tmp")) "Delete {f}?" {
+      files.delete!(f)
+      n += 1
+    }
+    "{n} deleted"
+  }
+}
+test "t" {
+  trial.file("a.tmp", "x")
+  trial.yes()
+  expect Morning.run() == "1 deleted"
+}`;
+    await install({ program: source, why: 'x' });
+    const at = (f: string): string => join(astac.filesDir(dir, 'Morning'), f);
+    for (const f of ['a.tmp', 'b.tmp', 'c.tmp']) writeFileSync(at(f), 'x');
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(morning().id, 'Morning').id, botId: morning().id, title: 't' });
+    void kit.orchestrator.startRun({ threadId: thread.id, botId: morning().id, prompt: 'go' });
+    for (let i = 0; i < 200 && kit.store.approvals.listPending().length < 3; i += 1) await settle(20);
+    const all = kit.store.approvals.listPending().sort((a, b) => a.intention.localeCompare(b.intention));
+    const programs = all.map((a) => (JSON.parse(a.detailJson!) as { program: ProgramAsk }).program);
+    expect(programs.map((x) => [x.does, x.says, x.act, x.list!.at, x.list!.of])).toEqual(['a', 'b', 'c'].map((f, i) => [`Delete ${f}.tmp`, `Delete ${f}.tmp?`, { do: 'files.delete', args: [`${f}.tmp`] }, i + 1, 3]));
+    expect(new Set(programs.map((x) => x.list!.id)).size).toBe(1);
+    await kit.orchestrator.decideApproval(all[0]!.id, 'approve_once');
+    await kit.orchestrator.decideApproval(all[1]!.id, 'deny');
+    await settle(200);
+    expect(existsSync(at('a.tmp'))).toBe(true);
+    await kit.orchestrator.decideApproval(all[2]!.id, 'approve_once');
+    expect(await done()).toBe('2 deleted');
+    expect(['a.tmp', 'b.tmp', 'c.tmp'].map((f) => existsSync(at(f)))).toEqual([false, true, false]);
+    // A receipt each: every one is its own row, with its own answer.
+    expect(all.map((a) => kit.store.approvals.get(a.id)!.state)).toEqual(['granted', 'denied', 'granted']);
   });
 
   it('waits across a restart: the same run, the same terms, one card, and it happens once', async () => {
@@ -706,9 +776,9 @@ test "t" { expect 1 == 1 }`;
     await install({ program: trips, why: 'x' });
     await once(['Ana.tmp'], () => true);
     const receipts = readFileSync(join(dir, '.astac', 'agents', 'Morning', 'receipts.txt'), 'utf8').trim().split('\n');
-    const stops = receipts.filter((l) => l.endsWith('\tStopped'));
+    const stops = receipts.filter((l) => l.split('\t')[5] === 'Stopped');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatch(/\tMorning\trun\tline 5\tStopped$/);
+    expect(stops[0]).toMatch(/\tMorning\trun\tline 5\tStopped\t[0-9a-f]{64}$/);
     expect(kit.orchestrator.pastRuns(morning().id).runs.map((r) => r.end)).toEqual(['stopped']);
     expect(await card({ program: LIST(), why: 'x' })).toContain('Would finish, where it stopped before');
   }, 60_000);

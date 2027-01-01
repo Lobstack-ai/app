@@ -23,8 +23,10 @@ import { renderMarkdown } from '../../lib/markdown.js';
 import { openPage } from '../../lib/openUrl.js';
 import { G, p } from '../p.js';
 import { Btn, Link, type MenuRow } from '../parts.js';
-import { Answered, ApprovalCard } from './Approval.js';
-import { JobCard, Parts, Question, SetupCard, TookIt, Turns } from './Cards.js';
+import { asCards } from '../../lib/programAsk.js';
+import { Repeats } from './Repeats.js';
+import { Answered, AskCards } from './Approval.js';
+import { JobCard, Parts, Question, TookIt, Turns } from './Cards.js';
 import { FirstAnswer } from './FirstAnswer.js';
 import { Fold, tellFold } from './Fold.js';
 import { Given, Made } from './FileTile.js';
@@ -84,6 +86,7 @@ export const Turn = memo(function Turn({ id, run, detail, approvals, goesOn = fa
       <Theirs message={message} run={run} detail={detail} approvals={approvals} goesOn={goesOn} newest={newest} />
       {run ? <SecureCards runId={run.id} calls={detail?.toolCalls ?? NO_CALLS} /> : null}
       <Asks approvals={approvals} />
+      {newest && run?.status === 'done' ? <Repeats key={run.id} runId={run.id} /> : null}
     </>
   );
 });
@@ -275,6 +278,20 @@ function Trouble({ run, detail, name }: { run: Run; detail: RunDetail | undefine
   const actions = useActions();
   const failed = [...(detail?.steps ?? [])].reverse().find((s) => s.kind === 'error' || detail?.toolCalls.find((c) => c.stepId === s.id)?.ok === false);
   const again = (): void => void (failed ? actions.resumeFromStep(run.id, failed.id) : run.prompt ? actions.send(run.prompt, run.botId) : undefined);
+  /* The language's own words (astac interp.rs): it kept asking, and a person who is asked all day stops reading. */
+  const asked = /\basked you (\d+) times, which is its limit/.exec(run.error ?? '')?.[1];
+  if (asked) {
+    return (
+      <div className={p('card')} role="alert">
+        <b className={p('apr-t')}>{name} was stopped</b>
+        <div>It asked you {asked} times in one run, which is its limit. Nothing more was done</div>
+        <div className={p('row g8')} style={{ marginTop: 14 }}>
+          <Btn onClick={() => actions.setView({ kind: 'run', runId: run.id })}>See What It Asked</Btn>
+          <Btn onClick={() => void actions.updateBot(run.botId, { paused: true }).then(() => actions.store.toast('info', `${name} is paused. It takes no job until you resume it`, { label: 'Undo', run: () => void actions.updateBot(run.botId, { paused: false }) }))}>Pause {name}</Btn>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       <p className="lob-err" role="alert">
@@ -319,13 +336,14 @@ function Asks({ approvals }: { approvals: readonly Approval[] }): JSX.Element | 
   const open = approvals.filter((a) => !settled(a));
   if (open.length === 0) return null;
   /* One at a time: the oldest is what it is waiting on. */
-  const shown = all ? open : open.slice(0, 1);
+  const cards = asCards(open);
+  const shown = all ? open : cards[0]!;
   return (
     <>
-      {shown.map((a) => (setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} />))}
-      {open.length > 1 ? (
+      <AskCards list={shown} />
+      {cards.length > 1 ? (
         <Btn kind="ghost" className="lob-more" aria-expanded={all} onClick={(e) => (tellFold(e.currentTarget), setAll(!all))}>
-          {all ? 'Show One at a Time' : `${open.length - 1} More ${open.length === 2 ? 'Needs' : 'Need'} Your Yes`}
+          {all ? 'Show One at a Time' : `${cards.length - 1} More ${cards.length === 2 ? 'Needs' : 'Need'} Your Yes`}
         </Btn>
       ) : null}
     </>

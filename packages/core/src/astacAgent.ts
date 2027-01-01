@@ -6,6 +6,8 @@
  * outside agent is, by the agent's runtime: `astac:<Name>`, the program's name.
  */
 
+import type { CameFrom } from './runtime.js';
+
 export const ASTAC_PREFIX = 'astac:';
 
 /** A program's name, as the language writes one: a capital, then letters, digits or `_`. */
@@ -92,6 +94,40 @@ export type AstacRuleDraft =
   /** `ask`: something it needs to know first. `code`: what was tried, for somebody who would rather fix it. */
   | { ok: false; ask: string | null; problem: string | null; code: string | null };
 
+/** A job an agent has done the same way again and again, which a program could do. */
+export interface RepeatOffer {
+  runId: string;
+  botId: string;
+  times: number;
+  /** In order: "list invoices in Stripe". */
+  steps: string[];
+}
+/** The program for it, tried on those runs. Nothing is installed. */
+export type RepeatMade =
+  | {
+      ok: true;
+      name: string;
+      program: string;
+      /** What installing it would let it do, as every install card says it. */
+      card: string;
+      runs: number;
+      same: number;
+      different: number;
+      unknown: number;
+      differs: string[];
+      /** What one run of the agent's costs and takes, in the middle of them. */
+      usd: number;
+      seconds: number;
+    }
+  | { ok: false; problem: string };
+
+/** A check an update leaves out, as the rule that would keep it for every agent. */
+export interface AstacKeep {
+  check: string;
+  name: string;
+  code: string;
+}
+
 /** What an agent that improves others may read of what the person said no to. Off until they say so. */
 export interface DeclinedChoice {
   on: boolean;
@@ -136,6 +172,8 @@ const UNSEEN = ' never saw the newest ';
 /** What an install card says, in its parts. The text itself is what the person's yes is held to. */
 export interface AstacCard {
   about: string[];
+  /** What the version before checked first and this one doesn't. */
+  less: string[];
   /** A team, one by one, in the order it is told: the one people talk to is first. */
   team: Array<{ name: string; can: string; asks: string }>;
   /** How a team was tested. */
@@ -150,6 +188,7 @@ export function astacCardText(about: readonly string[], past: string | null, pro
   return [...about, ...(past ? [past] : [])].join('\n\n') + PROGRAM + program;
 }
 
+const LESS = 'It checks less than before:';
 const EACH = 'What each one can do alone:';
 const ONE = /^- ([A-Z]\w*): /;
 const ASKS = 'Asks first: ';
@@ -170,7 +209,7 @@ const WHY = /^\w+ says why: "(.*)"$/;
 const READ = /^Before writing this, \w+ read (\d+ requests?) you said no to\.$/;
 
 /** The language's lines, with a team and what was learned taken out of them. Every line ends up in one place or another. */
-function sorted(lines: string[]): Pick<AstacCard, 'about' | 'team' | 'tested' | 'learned'> {
+function sorted(lines: string[]): Pick<AstacCard, 'about' | 'less' | 'team' | 'tested' | 'learned'> {
   let about = [...lines];
   let team: AstacCard['team'] = [];
   let tested: string | null = null;
@@ -194,7 +233,35 @@ function sorted(lines: string[]): Pick<AstacCard, 'about' | 'team' | 'tested' | 
     learned = { words, from: READ.exec(about[read]!)![1]! };
     about.splice(read - 1, 2);
   }
-  return { about, team, tested, learned };
+  let less: string[] = [];
+  const from = about.indexOf(LESS);
+  if (from > 0) {
+    let end = from + 1;
+    while (about[end]?.startsWith('- ')) end += 1;
+    less = about.slice(from + 1, end).map((l) => l.slice(2));
+    about.splice(from, end - from);
+  }
+  return { about, less, team, tested, learned };
+}
+
+const OVER = /^Your rules over what it does: “(.*)”\.$/;
+
+/**
+ * Whether a card says the same as the one the person read, or the same with
+ * more of their own rules over it. A rule made from the card itself, while it
+ * waits, can only hold the agent tighter.
+ */
+export function sameOrTighter(shown: string, now: string): boolean {
+  const part = (card: string): { rest: string; rules: string[] } => {
+    const at = card.indexOf(PROGRAM);
+    const head = at < 0 ? card : card.slice(0, at);
+    const lines = head.split('\n\n');
+    const over = lines.findIndex((l) => OVER.test(l));
+    const rules = over < 0 ? [] : OVER.exec(lines[over]!)![1]!.split('”, “');
+    return { rest: lines.filter((_, i) => i !== over).join('\n\n') + card.slice(head.length), rules };
+  };
+  const [a, b] = [part(shown), part(now)];
+  return a.rest === b.rest && a.rules.every((r) => b.rules.includes(r));
 }
 
 export function readAstacCard(detail: string): AstacCard {
@@ -210,4 +277,21 @@ export function readAstacCard(detail: string): AstacCard {
     past: tried ? { count: tried[0]!, unseen, changes: tried.slice(unseen ? 2 : 1) } : null,
     program: at < 0 ? '' : detail.slice(at + PROGRAM.length),
   };
+}
+
+/**
+ * Where the parts of a request came from, as the one line a card has for it:
+ * "Taken from an email from ana@oak.example: who gets it, how much". What is
+ * only said comes up when nothing that decides anything was taken. Null when
+ * the program wrote all of it.
+ */
+export function cameFromLine(parts: readonly CameFrom[]): string | null {
+  const said = parts.some((p) => p.decides) ? parts.filter((p) => p.decides) : parts;
+  const by = new Map<string, string[]>();
+  for (const p of said) {
+    const what = p.what.charAt(0).toLowerCase() + p.what.slice(1);
+    const list = by.get(p.words) ?? [];
+    if (!list.includes(what)) by.set(p.words, [...list, what]);
+  }
+  return by.size ? [...by].map(([words, what]) => `Taken from ${words}: ${what.join(', ')}`).join('. ') : null;
 }

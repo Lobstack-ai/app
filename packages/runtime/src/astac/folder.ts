@@ -11,6 +11,7 @@
  * the install card. A run saves its notes and never a program.
  */
 
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { AppPin } from './apps.js';
@@ -125,8 +126,27 @@ export function addReceipts(dir: string, name: string, day: string, time: string
   // eslint-disable-next-line no-control-regex
   const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f]/g, ' ');
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  appendFileSync(file, receipts.map((r) => `${[day, time, r.who, r.action, r.detail, r.status].map(line).join('\t')}\n`).join(''), { mode: 0o600 });
+  const kept = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  /* The first line with a fingerprint stands for the ones from before there were any, too. */
+  let last = MARKED.exec(kept.trimEnd().split('\n').at(-1)!)?.[1] ?? (kept ? sha256(kept) : '');
+  const lines = receipts.map((r) => {
+    const l = [day, time, r.who, r.action, r.detail, r.status].map(line).join('\t');
+    last = mark(last, l);
+    return `${l}\t${last}\n`;
+  });
+  appendFileSync(file, lines.join(''), { mode: 0o600 });
 }
+
+/**
+ * Each receipt ends in a fingerprint of itself and of the one before it, the
+ * way the `astac` command writes them (its src/seal.rs), so one that is
+ * changed, moved or taken out shows. `astac receipts` checks the same file.
+ */
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const mark = (before: string, line: string): string => sha256(`${before}\n${line}`);
+const MARKED = /\t([0-9a-f]{64})$/;
+/** A receipt without its fingerprint. */
+export const withoutMark = (line: string): string => line.replace(MARKED, '');
 
 function allSettings(dir: string): Record<string, AstacSettings> {
   const file = join(dir, 'settings.json');

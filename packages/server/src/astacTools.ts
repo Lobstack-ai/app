@@ -19,7 +19,7 @@
 
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ASTAC_INSTALL, astacCardText, astacProgram, astacRuntime, ErrorCodes, ProtocolError, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
+import { ASTAC_INSTALL, astacCardText, sameOrTighter, astacProgram, astacRuntime, ErrorCodes, ProtocolError, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import { canHelp } from './astacHelper.js';
@@ -296,7 +296,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       handler: async (args, shown) => {
         const asked = read(args);
         /* The version it replaces, or its powers against it, may have changed while the card was up. */
-        if (!shown || shown.detail !== (await card(asked))) throw new Error('Something changed while this was waiting, so it wasn’t installed. Ask again.');
+        if (!shown || !sameOrTighter(shown.detail, await card(asked))) throw new Error('Something changed while this was waiting, so it wasn’t installed. Ask again.');
         return installAgent(ctx, asked, await consider(asked, true));
       },
     },

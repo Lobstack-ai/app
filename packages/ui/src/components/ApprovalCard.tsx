@@ -1,6 +1,6 @@
 import { G } from '../desktop/p.js';
 import { useEffect, useRef, useState } from 'react';
-import { amountsDiffer, approveRefusal, isAstacInstall, parseMakeTarget, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
+import { amountsDiffer, approveRefusal, isAstacInstall, parseMakeTarget, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CameFrom, type ProgramAsk, type CheckoutDetail } from '@harness/core';
 import { AstacCardBody } from './AstacCard.js';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
@@ -54,6 +54,9 @@ interface ApprovalDetail {
   secrets?: Array<{ name: string; first: boolean }>;
   /** Where the request came from, when the run had read outside content first (core taint.ts): one plain line. */
   cameAfter?: string;
+  /** A program's request: exactly what a yes does, and where its parts came from. */
+  program?: ProgramAsk;
+  cameFrom?: CameFrom[];
   /** Asked because of the always-ask rule (core hardAsks.ts): `delete`, `send` or `irreversible`. */
   hard?: string;
   [key: string]: unknown;
@@ -109,6 +112,8 @@ const HEADER_KEYS = new Set([
   'publishes',
   // Said once, under the heading, as a sentence.
   'cameAfter',
+  'cameFrom',
+  'program',
   'hard',
 ]);
 

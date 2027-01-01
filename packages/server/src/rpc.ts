@@ -184,6 +184,7 @@ import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { astacAboutHandlers } from './rpcAstacAbout.js';
 import { astacRulesHandlers } from './rpcAstacRules.js';
+import { repeatsHandlers } from './rpcRepeats.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { setupHandlers } from './rpcSetup.js';
 import { mailHandlers } from './rpcMail.js';
@@ -812,6 +813,7 @@ export const handlers: HandlerMap = {
   ...reportHandlers,
   ...astacAboutHandlers,
   ...astacRulesHandlers,
+  ...repeatsHandlers,
   ...setupHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,

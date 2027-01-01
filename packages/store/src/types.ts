@@ -1323,6 +1323,8 @@ export interface PaymentRepo {
   byTxHash(txHash: string): ChainPayment | null;
   listByBot(botId: Id, limit?: number): ChainPayment[];
   listSince(botId: Id, sinceIso: string): ChainPayment[];
+  /** Whether any agent here has paid this address, apart from the one payment named. */
+  paidBefore(payTo: string, except: Id): boolean;
   listByRun(runId: Id): ChainPayment[];
 }
 

@@ -13,6 +13,9 @@ import { readLock, useLock } from '../machine.js';
 import { G, p } from '../p.js';
 import { Btn, Link, Pick } from '../parts.js';
 import { AstacAsk } from './AstacAsk.js';
+import { asCards, doingOf, listTitle, listYes, notDone, rowOf, wantsTo, type Doing, type Part } from '../../lib/programAsk.js';
+import { SetupCard } from './Cards.js';
+import { setupAskOf } from '../../components/SetupCard.js';
 import { readAsk, type Asked } from './asks.js';
 import { Fold } from './Fold.js';
 import { pinPad } from './PinPad.js';
@@ -77,7 +80,7 @@ export function answered(list: readonly Approval[], did: (a: Approval) => string
   const said = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
-const didOf = (a: Approval): string => (a.kind === 'shell' ? commandWords(a.intention) : a.intention);
+const didOf = (a: Approval): string => (a.kind === 'shell' ? commandWords(a.intention) : (doingOf(a)?.title ?? a.intention));
 
 /** To the rule itself, in Settings. */
 function SeeTheRule({ name, onGo }: { name: string; onGo?: () => void }): JSX.Element {
@@ -218,12 +221,12 @@ function Editable({ text, on, label, className, onText }: { text: string; on: bo
   );
 }
 
-function Spend({ approval }: { approval: Approval }): JSX.Element | null {
+function Spend({ approval, usd }: { approval: Approval; /** The whole of a list. */ usd?: number }): JSX.Element | null {
   const state = useAppState();
   const bot = botById(state, approval.botId);
   const pays = paymentOnCard(approval);
   if (!bot || !pays) return null;
-  const line = spendLimitLine({ botName: bot.name, budgetUsd: bot.budgetUsd, monthUsd: monthSoFar(state, bot.id), amountUsd: pays.amountUsd });
+  const line = spendLimitLine({ botName: bot.name, budgetUsd: bot.budgetUsd, monthUsd: monthSoFar(state, bot.id), amountUsd: usd ?? pays.amountUsd });
   if (!line) return null;
   return (
     <div className={p('frow')}>
@@ -241,6 +244,245 @@ export function sayWhy(actions: Actions, a: Approval, name: string): void {
       void actions.openThread(a.threadId).then(() => queueComposerFill(`Not “${a.intention.length > 90 ? `${a.intention.slice(0, 88)}…` : a.intention}”, because `));
     },
   });
+}
+
+/** Each part of what a yes does, and under it where it came from. */
+function Parts({ parts, editing = false, subject, onSubject }: { parts: readonly Part[]; editing?: boolean; subject?: string | undefined; onSubject?: (t: string) => void }): JSX.Element | null {
+  if (parts.length === 0) return null;
+  return (
+    <div className="lob-parts">
+      {parts.map((x, i) => (
+        <div key={i}>
+          <span className={p('muted')}>{x.label}</span>
+          <span>
+            {x.label === 'Subject' && onSubject ? <Editable className="lob-sub" label="Subject" text={subject ?? x.value} on={editing} onText={onSubject} /> : <span>{x.value}</span>}
+            {x.from ? <small className={p('muted')}>{x.from}</small> : null}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const OwnWords = ({ says }: { says: string }): JSX.Element => (
+  <div className="lob-itsown">
+    <b>In Its Own Words</b>
+    <div>“{says}”</div>
+  </div>
+);
+
+/** How long an empty box waits before the no goes on its own. */
+const NO_WAIT_MS = 45_000;
+
+/**
+ * After a no. The program carries on the moment it hears, so the no is held
+ * here until there is a reason with it or the person moves on: closing the
+ * page, or leaving it, sends it without one. Nothing is done meanwhile.
+ */
+function SaidNo({ act, name, label, wrong, id, onSend }: { act: string; name: string; label: string; wrong: string | null; id: string; onSend: (why: string) => Promise<string | null> }): JSX.Element {
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const sent = useRef(false);
+  const here = useRef(true);
+  const out = useRef(onSend);
+  out.current = onSend;
+  const go = async (words: string): Promise<void> => {
+    if (sent.current) return;
+    sent.current = true;
+    setBusy(true);
+    /* It didn't go through: the card says so, and it can be tried again. */
+    if (await out.current(words)) {
+      sent.current = false;
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    const leave = (): void => {
+      if (!sent.current) {
+        sent.current = true;
+        void out.current('');
+      }
+    };
+    here.current = true;
+    addEventListener('pagehide', leave);
+    return () => {
+      removeEventListener('pagehide', leave);
+      here.current = false;
+      /* Only when it is really gone: React takes a card down and puts it back while developing. */
+      setTimeout(() => !here.current && leave(), 0);
+    };
+  }, []);
+  useEffect(() => {
+    if (why || wrong) return undefined;
+    const t = setTimeout(() => void go(''), NO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [why, wrong]);
+  return (
+    <div className={p('card apr')} role="group" aria-label={`${notDone(act)}. ${label}`} id={`approval-${id}`} data-approval-id={id} tabIndex={-1}>
+      <div role="status">{notDone(act)}</div>
+      <form
+        className="lob-no"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void go(why.trim());
+        }}
+      >
+        <label htmlFor={`why-${id}`}>Tell {name} why, if you like</label>
+        <input id={`why-${id}`} value={why} maxLength={500} autoComplete="off" autoFocus onChange={(e) => setWhy(e.target.value)} />
+        {wrong ? <Note>{wrong}</Note> : null}
+        <div className={p('row g8')}>
+          <button type="submit" className={p('btn')} disabled={busy || !why.trim()}>
+            Tell It
+          </button>
+          <Btn kind="ghost" disabled={busy} onClick={() => void go('')}>
+            Skip
+          </Btn>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * Several a program asks about at once, on one card. Each is a request of its
+ * own underneath: its own rules, its own yes or no, its own receipt. Nothing
+ * is done until all of them are answered.
+ */
+export function ListCard({ list, away = false, selected = false }: { list: readonly Approval[]; away?: boolean; selected?: boolean }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const lock = useLock();
+  const first = list[0]!;
+  const name = botById(state, first.botId)?.name ?? 'An agent';
+  const items = list.map((a) => ({ a, x: doingOf(a)! }));
+  const all = items.map((i) => i.x);
+  const pays = all.some((x) => x.usd !== null);
+  const pin = pays && lock?.hasPin === true;
+  /* What the person changed. Nobody new is chosen for them. */
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [no, setNo] = useState(false);
+  const on = (i: { a: Approval; x: Doing }): boolean => picked[i.a.id] ?? !i.x.firstTime;
+  const chosen = items.filter(on);
+  const refusal = state.access?.shared && state.access ? approveRefusal(first.startedBy ?? null, state.access.you) : null;
+  useEffect(() => {
+    if (pays) void readLock(actions);
+  }, [actions, pays]);
+  const of = all[0]!.list?.of ?? list.length;
+
+  /** One after another, so a problem with one leaves the rest here to answer. The yeses go first: a PIN that is wrong stops it before anything is said. */
+  const send = async (yes: ReadonlySet<string>, more: Partial<Answer> = {}): Promise<string | null> => {
+    setBusy(true);
+    setSaid(null);
+    let wrong: string | null = null;
+    for (const { a } of [...items].sort((l, r) => Number(yes.has(r.a.id)) - Number(yes.has(l.a.id)))) {
+      const { feedback, ...by } = more;
+      wrong = await answer(actions, yes.has(a.id) ? { approvalId: a.id, decision: 'approve_once', ...by } : { approvalId: a.id, decision: 'deny', ...(feedback ? { feedback } : {}) });
+      if (wrong) break;
+    }
+    setBusy(false);
+    setSaid(wrong);
+    return wrong;
+  };
+  const go = (): void => {
+    if (busy || chosen.length === 0) return;
+    const yes = new Set(chosen.map((i) => i.a.id));
+    if (pin) return pinPad.open({ botId: first.botId, title: listYes(all, chosen.map((i) => i.x)), go: (by) => send(yes, by) });
+    void send(yes);
+  };
+  const title = listTitle(all);
+  if (no) return <SaidNo act={all[0]!.act} name={name} label={title} wrong={said} id={first.id} onSend={(why) => send(new Set(), why ? { feedback: why } : {})} />;
+  const usd = pays ? chosen.reduce((n, i) => n + (i.x.usd ?? 0), 0) : null;
+  const warn = readAsk(first, name).warn;
+  return (
+    <div className={p('card apr', selected && 'bf-at')} role="group" aria-label={`${title}, from ${name}`} id={`approval-${first.id}`} data-approval-id={first.id} data-list="" tabIndex={-1} aria-current={selected || undefined}>
+      <div className={p('apr-h')}>
+        <G i={readAsk(first, name).icon} s={14} />
+        <span>{wantsTo(name, all[0]!.act) ?? `${name} needs your yes`}</span>
+        <SpaceTag threadId={first.threadId} botId={first.botId} />
+      </div>
+      <div className="lob-does">{title}</div>
+      {list.length < of ? <div className={p('sm muted')}>{of - list.length} of {of} answered already. Nothing is done until all are</div> : null}
+      <ul className="lob-list">
+        {items.map((i) => {
+          const row = rowOf(i.x);
+          const at = open === i.a.id;
+          return (
+            <li key={i.a.id}>
+              <div>
+                <input type="checkbox" checked={on(i)} disabled={busy} aria-label={i.x.title} onChange={(e) => setPicked({ ...picked, [i.a.id]: e.target.checked })} />
+                <button type="button" aria-expanded={at} onClick={() => setOpen(at ? null : i.a.id)}>
+                  <span className={p('two grow')}>
+                    <span>{row.who}</span>
+                    {row.from ? <small className={p('muted')}>{row.from}</small> : null}
+                  </span>
+                  {row.end ? <span className={i.x.usd !== null ? p('num') : 'lob-end'}>{row.end}</span> : null}
+                </button>
+              </div>
+              {at ? <All a={i.a} name={name} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+      {usd ? <Spend approval={first} usd={usd} /> : null}
+      {pays ? <SpaceLeft threadId={first.threadId} botId={first.botId} /> : null}
+      {refusal ? <Note>{refusal}</Note> : null}
+      {said ? <Note>{said}</Note> : null}
+      <div className={p('row g8 apr-f')}>
+        <button type="button" className={p('btn gold')} data-act="approve" disabled={busy || refusal !== null || chosen.length === 0} onClick={go}>
+          {pin && chosen.length > 0 ? (
+            <>
+              <G i="key" s={14} />
+              &nbsp;
+            </>
+          ) : null}
+          {listYes(all, chosen.map((i) => i.x))}
+        </button>
+        <Btn kind="ghost" data-act="no" disabled={busy} onClick={() => setNo(true)}>
+          None of Them
+        </Btn>
+        {away ? (
+          <Btn kind="ghost" onClick={() => void actions.openThread(first.threadId)}>
+            Open
+          </Btn>
+        ) : null}
+        {warn ? (
+          <span className={p('warn')}>
+            <G i="warn" s={14} />
+            Can’t be undone
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** One of a list, whole. */
+function All({ a, name }: { a: Approval; name: string }): JSX.Element {
+  const it = readAsk(a, name);
+  return (
+    <div className="lob-one">
+      <Parts parts={[...(it.program?.parts ?? []), ...it.rows.map(([label, value]) => ({ label, value, from: null }))]} />
+      {it.words ? <div className={p('apr-x')}>{it.words}</div> : null}
+      {it.program?.says ? <OwnWords says={it.program.says} /> : null}
+      {it.why.length > 0 ? <div className={p('sm muted')}>{it.why.map((w) => w.replace(/\.$/, '')).join('. ')}</div> : null}
+    </div>
+  );
+}
+
+/** Requests, each as its card. What a program asked about together is one. */
+export function AskCards({ list, away = false, at }: { list: readonly Approval[]; away?: boolean; /** The one the keys are on. */ at?: string | null }): JSX.Element {
+  return (
+    <>
+      {asCards(list).map((c) => {
+        const a = c[0]!;
+        const selected = at !== undefined && at !== null && c.some((x) => x.id === at);
+        return (doingOf(a)?.list?.of ?? 1) > 1 ? <ListCard key={doingOf(a)!.list!.id} list={c} away={away} selected={selected} /> : setupAskOf(a) ? <SetupCard key={a.id} approval={a} /> : <ApprovalCard key={a.id} approval={a} away={away} selected={selected} />;
+      })}
+    </>
+  );
 }
 
 export interface CardProps {
@@ -266,7 +508,9 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
   const name = bot?.name ?? 'An agent';
   const asks = readAsk(a, name, state.liveRuns[a.runId]?.prompt);
   const it: Asked = as ? { ...asks, ...as } : asks;
-  const pays = it.warn === 'Moves money';
+  const pays = it.warn === 'Moves money' || it.pays === true;
+  /* Said no to on this card, and not sent yet: why goes with it. */
+  const [no, setNo] = useState(false);
   const pin = pays && lock?.hasPin === true;
   const [editing, setEditing] = useState(false);
   const [words, setWords] = useState<EditedWords | null>(null);
@@ -320,11 +564,13 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
     if (asWords !== null) return void send('deny', { feedback: `Don’t send it as it was. Use exactly these words instead, then ask me again:\n\n${asWords}` }).then((w) => !w && actions.store.toast('info', `${name} has your words, and asks you again before it goes`));
     const what: Partial<Answer> = { ...(edited ? { edited } : {}), ...(choice ? { choice } : {}) };
     if (pin) {
-      pinPad.open({ botId: a.botId, title: `Pay ${it.rows.find(([k]) => k === 'To')?.[1] ?? ''} ${it.amount ?? ''}`.replace(/\s+/g, ' ').trim(), go: (by) => send('approve_once', { ...what, ...by }) });
+      pinPad.open({ botId: a.botId, title: it.program ? it.title : `Pay ${it.rows.find(([k]) => k === 'To')?.[1] ?? ''} ${it.amount ?? ''}`.replace(/\s+/g, ' ').trim(), go: (by) => send('approve_once', { ...what, ...by }) });
       return;
     }
     void send(always && !edited ? 'approve_for_session' : 'approve_once', what);
   };
+
+  if (no && it.program) return <SaidNo act={it.program.act} name={name} label={it.title} wrong={said} id={a.id} onSend={(why) => send('deny', why ? { feedback: why } : {})} />;
 
   const against = said ? ruleAgainst(said) : null;
   const canEdit = it.edit !== null || (it.words !== null && it.head.includes('sends as you'));
@@ -340,7 +586,9 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         {team && away ? <span className={p('ws-tag clip')}>{displayChannelName(team.name)}</span> : null}
       </div>
       {it.amount ? <div className={p('amt num')}>{it.amount}</div> : null}
-      {pays ? null : isPrint ? (
+      {it.program ? <div className="lob-does">{it.title}</div> : null}
+      {it.program ? <Parts parts={it.program.parts} editing={editing && it.edit?.subject !== undefined} subject={words?.subject} onSubject={(t) => setWords((w) => ({ ...w, subject: t }))} /> : null}
+      {pays || (it.program && !it.words && it.why.length === 0) ? null : isPrint ? (
         <PrintAsked at={paper}>
           <div className={p('apr-t')}>{it.title}</div>
           <div className={p('apr-x')}>{sheet ? `${sheet.count === 1 ? '1 page' : `${sheet.count} pages`}, ${it.words}` : it.words}</div>
@@ -348,9 +596,9 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         </PrintAsked>
       ) : (
         <div className={p('apr-b')}>
-          <Editable className="apr-t" label="Subject" text={words?.subject ?? it.title} on={editing && it.edit?.subject !== undefined} onText={(t) => setWords((w) => ({ ...w, subject: t }))} />
+          {it.program ? null : <Editable className="apr-t" label="Subject" text={words?.subject ?? it.title} on={editing && it.edit?.subject !== undefined} onText={(t) => setWords((w) => ({ ...w, subject: t }))} />}
           {isAstacInstall(a) ? (
-            <AstacAsk detail={a.detail} />
+            <AstacAsk detail={a.detail} approvalId={a.id} />
           ) : (
             <Fold max={220} off={editing}>
           {it.code === 'change' && it.words ? (
@@ -373,7 +621,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
           ) : null}
         </div>
       )}
-      {(all ? it.rows : it.rows.slice(0, pays ? 8 : 5)).map(([k, v], i) => (
+      {(all ? it.rows : it.program ? [] : it.rows.slice(0, pays ? 8 : 5)).map(([k, v], i) => (
         <div key={i} className={p('frow')}>
           <span className={p('muted')}>{k}</span>
           {/* Where money goes is never cut short. */}
@@ -383,6 +631,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
       <Spend approval={a} />
       {pays ? <SpaceLeft threadId={a.threadId} botId={a.botId} /> : null}
       {pays && it.why.length > 0 ? <div className={p('sm muted')} style={{ marginTop: 10 }}>{it.why.join('. ')}</div> : null}
+      {it.program?.says ? <OwnWords says={it.program.says} /> : null}
       {all && it.raw ? <pre className="lob-cmd">{it.raw}</pre> : null}
       {it.checkout?.kind === 'card' && it.checkout.detail.needsCvc ? (
         <div className={p('tr-ed')}>
@@ -452,7 +701,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
             {editing ? (canEdit ? 'Save' : 'Done') : 'Edit'}
           </Btn>
         ) : null}
-        <Btn kind="ghost" data-act="no" disabled={busy} onClick={() => void send('deny').then((w) => !w && sayWhy(actions, a, name))}>
+        <Btn kind="ghost" data-act="no" disabled={busy} onClick={() => (it.program ? setNo(true) : void send('deny').then((w) => !w && sayWhy(actions, a, name)))}>
           Not Now
         </Btn>
         {it.raw || it.rows.length > 5 ? (

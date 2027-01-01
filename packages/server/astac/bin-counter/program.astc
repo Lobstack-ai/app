@@ -86,12 +86,9 @@ agent BinCounter {
     if not files.exists(where) { files.save(where, "Bins, {clock.today()} {clock.time()}\n\n{parts.join("\n\n")}\n") }
     notify.tell("{short.len()} short, {by_hand.len()} to count by hand. It's all in {where}")
 
-    for s in to_order {
-      let left = counts.get(s.item.lower()).sure
-      ask "Order {s.order} × {s.item} from {s.supplier}? The camera counted {left}, and you keep at least {s.least}" {
-        mail.send!(s.supplier, "Order: {s.order} × {s.item}", "Hello,\n\nPlease send us {s.order} × {s.item}.\n\nThank you,\n{{signed}}")
-        memory.save("ordered {s.item.lower()}", clock.today())
-      }
+    ask each s in to_order "Order {s.order} × {s.item} from {s.supplier}? The camera counted {counts.get(s.item.lower()).sure}, and you keep at least {s.least}" {
+      mail.send!(s.supplier, "Order: {s.order} × {s.item}", "Hello,\n\nPlease send us {s.order} × {s.item}.\n\nThank you,\n{{signed}}")
+      memory.save("ordered {s.item.lower()}", clock.today())
     }
     short.len()
   }

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { AgentRuntime, PermissionAsk, StartSessionSpec } from '@harness/core';
 import { fingerprint } from '../../astac/apps.js';
 import { createAstacRuntime } from '../../astac/engine.js';
-import { keepProgram, keepSettings, loadState } from '../../astac/folder.js';
+import { keepProgram, keepSettings, loadState, withoutMark } from '../../astac/folder.js';
 import { install, type Act } from '../../astac/language.js';
 import { TOOLS } from './tools.mjs';
 
@@ -76,12 +76,18 @@ if (start) {
 }
 const name = readFileSync(named, 'utf8');
 
+/** A question on its own card says what a yes opens in its words. */
+const setupActs = (a: PermissionAsk): unknown[] => {
+  const at = a.target === 'web.read' ? a.detail.split('\n\n').at(-1) : /^- Open (\S+)$/m.exec(a.detail)?.[1];
+  return at ? [{ do: 'web.read', args: [at] }] : [];
+};
 /** What a card shows, as the kit reads it: the call itself, or a question on its own. */
 const shown = (a: PermissionAsk): unknown => ({
   ask: a.intention,
-  acts: a.kind === 'setup' ? (a.target === 'web.read' ? [{ do: a.target, args: [a.detail.split('\n\n').at(-1)] }] : []) : [actOf(a.target.split(/[./]/).pop()!, a.args as Record<string, unknown>)],
+  acts: a.kind === 'setup' ? setupActs(a) : [actOf(a.target.split(/[./]/).pop()!, a.args as Record<string, unknown>)],
   all: a.kind !== 'setup' || !a.detail.includes('It may do more than this'),
   stops: null,
+  from: a.cameFrom ?? [],
 });
 
 const runtime = createAstacRuntime({ base: (): AgentRuntime => { throw new Error('No model here.'); }, now: () => new Date(`${now.day}T${now.time}:00Z`) });
@@ -114,13 +120,15 @@ session.on((e) => {
   if (e.type === 'message') text = e.text;
   if (e.type !== 'permission') return;
   /* Only an exact yes approves, as in the app (orchestrator decideApproval). */
-  void ask({ show: shown(e.ask) }).then(({ person }) => session.decide(e.ask.requestId, person === 'yes' ? { decision: 'approve_once', by: 'person' } : { decision: 'deny' }));
+  void ask({ show: shown(e.ask) }).then(({ person, why }) =>
+    session.decide(e.ask.requestId, person === 'yes' ? { decision: 'approve_once', by: 'person' } : { decision: 'deny', by: 'person', ...(typeof why === 'string' && why ? { feedback: why } : {}) }),
+  );
 });
 await session.send('Run');
 
 const receipts = ((): Array<{ action: string; status: string }> => {
   try {
-    return readFileSync(join(dir, '.astac/agents', name, 'receipts.txt'), 'utf8').trim().split('\n').map((l) => l.split('\t')).map((f) => ({ action: f[3] ?? '', status: f.at(-1) ?? '' }));
+    return readFileSync(join(dir, '.astac/agents', name, 'receipts.txt'), 'utf8').trim().split('\n').map((l) => withoutMark(l).split('\t')).map((f) => ({ action: f[3] ?? '', status: f.at(-1) ?? '' }));
   } catch {
     return [];
   }

@@ -1,3 +1,4 @@
+import { doingOf } from '../lib/programAsk.js';
 import { dollarsIn } from '@harness/core';
 import { useEffect, useMemo, useState } from 'react';
 import { botRuntime, MAKER_NAME, makeWord, parseMakeTarget, type Approval, type Bot, type BotWalletView, type DevicesList, type DeviceView, type LedgerRun, type RunSummary, type RunTimeline } from '@harness/core';
@@ -92,6 +93,8 @@ function askShort(a: Approval): string {
 
 /** An approval in the design's words: the sum and the question, or the question alone. */
 export function askOf(a: Approval): { amount: string | null; question: string } {
+  const does = doingOf(a);
+  if (does) return { amount: null, question: does.title };
   return { amount: paymentFacts(a)?.amount ?? null, question: askQuestion(a) };
 }
 

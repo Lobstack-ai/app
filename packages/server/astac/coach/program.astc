@@ -51,7 +51,8 @@ agent Coach {
   fn lesson(who: Text) -> Text {
     var asked: List[Text] = []
     for r in workshop.declined(who) else [] {
-      asked.push("- {r.day}: {r.question} {r.about}")
+      let said = if r.why == "" { "" } else { " They said: {r.why}" }
+      asked.push("- {r.day}: {r.question} {r.about}{said}")
     }
     if asked.is_empty() { return "" }
     model.answer("A person said no to each of these requests from an agent. Say in one or two short sentences what they have in common, and what the agent should do differently. Speak to that person, as \"you\". Don't repeat names, addresses or amounts.", asked.join("\n")) else ""

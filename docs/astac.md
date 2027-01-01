@@ -77,7 +77,25 @@ An agent that improves others can try a version with `workshop.rehearse`. It hea
 
 ## Approvals
 
-When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
+When a program asks, the card leads with exactly what a yes does, worked out from its code: "Pay Ben Oak $40.00". Under each part it says where that part came from, and the program's own question comes last, as its own words. If you say no, you can say why, and the program gets those words. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
+
+When a part was taken from something the program read, the card says from what: "From an email from ana@oak.example". The language follows every value for this, so it is about that request and not about the run. Somebody no agent here has paid before is marked, too.
+
+A program that uses `ask each` shows its whole list on one card, such as "Pay 4 people, $1,072.50 in all". You choose which, and the button always says how many and how much. Somebody you haven't paid before isn't chosen for you. Underneath, each is a request of its own, with its own rules, PIN and receipt, and nothing is done until all of them are answered. A list counts as asking once.
+
+When a new version of an agent checks less than the one you have, its card says which check is gone. If the check is about who or how much, one press keeps it as a rule, and then it holds for every agent.
+
+Before you see a program's install card, Astac tries to fool it. It runs the program's tests again with one thing changed at a time, the way a stranger would change it: another sender, an address that only looks right, an amount a cent past a line in the program, the same bill twice, an empty email, an AI model talked into the opposite answer. For an update, the card says where it's easier to fool than the version you have. For a new agent, it says what somebody you don't know could get it to ask you for. Runs you keep are tried this way too. Coach drops a version that is easier to fool, and Builder fixes what it finds before you see it. It tries these and nothing else, and only what the tests or the kept runs read.
+
+An agent that has done the same job the same way three times offers, once, to make it a program. Trying it uses that agent's own model to write it and runs it against what those past runs really got back, where nothing real happens. It is offered only for jobs done with connected apps and web pages, because a program has a folder of its own and can't reach the agent's files.
+
+An address with something private in it, such as words from a file or an email, asks before it's opened, because opening it tells the website. It doesn't ask when the program's `sites` line says what goes there, which you saw when you installed it.
+
+What you type with a no goes back to the program as words. A program can ask 20 times in a run unless it says otherwise, and after three noes to the same thing for the same person it isn't asked again in that run.
+
+## Receipts
+
+Each receipt ends in a fingerprint of itself and the one before it, so one that is changed or taken out shows. The `astac` command checks them: `astac receipts Ledger --folder <the workspace's astac folder>`. Somebody who can change the file could make all the fingerprints again, so keep the last one somewhere else and give it with `--since`.
 
 ## Rules for every agent
 
@@ -96,6 +114,10 @@ What a rule can't see:
 - **What an outside agent only reads** with its own tools, and what an agent on the Copilot engine only reads with the app's.
 - **Clicks and typing** on a web page or the person's screen. Those have their own approvals.
 - **Money moved inside an app**, such as a refund in PayPal, when the rule is about `pay`. A rule about that app sees it, and it always asks.
+
+## Jobs an agent keeps repeating
+
+`packages/server/src/repeats.ts` finds jobs that an ordinary agent has done three times or more with the same steps, from the app's own record. It asks no model. A program written for one can be tried on what those runs really got back, with nothing real happening: the same, different, or it can't be told. There is no screen for it yet.
 
 ## In the code
 

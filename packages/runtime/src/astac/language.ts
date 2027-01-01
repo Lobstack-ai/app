@@ -9,6 +9,7 @@
  */
 
 import { gunzipSync } from 'node:zlib';
+import type { CameFrom } from '@harness/core';
 import type { DeclaredApp } from './apps.js';
 import { ASTAC_WASM } from './wasm.js';
 
@@ -20,13 +21,20 @@ export interface Act {
   with?: Record<string, unknown>;
 }
 
+/** Which part of an act the program took from something it read, and what that was. */
+export type { CameFrom } from '@harness/core';
+
 /** One thing that happened: what a program is told, and what it is started over from. */
 export type Entry =
   | (Act & { ok: true; value: unknown })
   | (Act & { ok: false; error: string; rule?: string; /** False when the app closed in the middle, so nobody knows whether it happened. */ known?: false })
-  | (Act & { denied: true })
+  | (Act & { denied: true; /** What the person said with it. Not for the program: only its question's own no is. */ why?: string })
   /** `rule`: the workspace's rule that answered, instead of a person. */
-  | { ask: string; yes: boolean; rule?: string; /** What a yes would have done, when the answer was no. */ about?: string[] };
+  | { ask: string; yes: boolean; rule?: string; /** What a yes would have done, when the answer was no. */ about?: string[]; /** What the person said with a no. The program gets it as text. */ why?: string }
+  /** A list, answered on one card: all of it, in order. */
+  | { asks: Array<Extract<Entry, { ask: string }>> }
+  /** A list the app can't put on one card: they come one by one. */
+  | { each: true };
 
 export type StateFile = [path: string, text: string];
 
@@ -47,19 +55,26 @@ interface Ran {
 }
 
 export type Step =
-  | (Ran & { state: 'do'; want: Act; words: string; permanent: boolean; agent: string | null })
+  | (Ran & { state: 'do'; want: Act; words: string; permanent: boolean; agent: string | null; from: CameFrom[] })
   | (Ran & {
       state: 'ask';
       ask: string;
+      /** False when the question is the language's own: an address with something private in it. */
+      own: boolean;
       agent: string | null;
       /** What a yes lets it do, in words: "send money". */
       allows: string[];
       /** Exactly what a yes would do, worked out without doing it. */
-      acts: Array<{ act: Act; words: string }>;
+      acts: Array<{ act: Act; words: string; from: CameFrom[] }>;
       /** Whether `acts` is all of it. */
       all: boolean;
       /** The limit that would stop it even after a yes. */
       stops: string | null;
+    })
+  | (Ran & {
+      state: 'asks';
+      agent: string | null;
+      asks: Array<{ ask: string; allows: string[]; acts: Array<{ act: Act; words: string; from: CameFrom[] }>; all: boolean; stops: string | null }>;
     })
   | (Ran & { state: 'done'; gave: string | null })
   | (Ran & { state: 'stopped'; problem: Problem })
@@ -69,6 +84,8 @@ export interface AgentPowers {
   name: string;
   uses: string[];
   can: string[];
+  /** Connected apps that hear what it read somewhere else. `install` puts them with `can`. */
+  lookups?: string[];
   asksFirst: string[];
   sites: string[];
   /** Agents outside the program it may give a job to, by name. */
@@ -94,7 +111,7 @@ export interface AgentPowers {
 }
 
 export type Install =
-  | { ok: true; agent: AgentPowers; more: string[]; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
+  | { ok: true; agent: AgentPowers; more: string[]; /** What the version before checked first and this one doesn't. */ dropped: string[]; /** Those of them a workspace rule could keep. */ keep: Array<{ check: string; name: string; code: string }>; /** What came of trying to fool it, already said in `question`. `reach` is what a stranger gets a new agent to ask for. */ fooled: { times: number; worse: string[]; reach: string[]; cut: boolean }; new: boolean; question: string; /** The program with its packages inside it: what was checked, and what is kept. */ source: string; files: StateFile[] }
   | { ok: false; problems: Problem[] };
 
 interface Exports {
@@ -151,7 +168,9 @@ function call(input: string): unknown {
  * own program looked at again, so the packages it carries were let in already.
  */
 export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean; kept?: boolean; /** How many things the person said no to `by` read first. */ read?: number }): Install {
-  return call(`install\x01${JSON.stringify(input)}`) as Install;
+  const r = call(`install\x01${JSON.stringify(input)}`) as Install;
+  // Said wherever what it can do is said.
+  return r.ok ? { ...r, agent: { ...r.agent, can: [...r.agent.can, ...(r.agent.lookups ?? [])] } } : r;
 }
 
 /** What the checker, a try-out and a program's own tests say. */
