@@ -216,7 +216,7 @@ export async function fieldsForToken(
      * (mcpAuth.ts `refreshThroughRelay`), named by `relayProvider`.
      */
     default:
-      // Everyone else has a hosted MCP server that takes the token as it is.
+      // Everyone else has a hosted MCP server that takes the token as it is, or an API ours calls with it (builtin/rest.ts).
       return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token, kind) } };
   }
 }
@@ -230,7 +230,15 @@ export function relayOAuth(token: RelayToken, relayProvider?: OAuthProvider, now
     ...(typeof token.expires_in === 'number' ? { expires_in: token.expires_in } : {}),
     ...(token.scope ? { scope: token.scope } : {}),
   };
-  return writeStoredOAuth({ v: 1, via: 'relay', ...(relayProvider ? { relayProvider } : {}), tokens, expiresAt: expiresAtFor(tokens, now) });
+  return writeStoredOAuth({
+    v: 1,
+    via: 'relay',
+    ...(relayProvider ? { relayProvider } : {}),
+    tokens,
+    expiresAt: expiresAtFor(tokens, now),
+    ...(token.realm_id ? { company: token.realm_id } : {}),
+    ...(token.sandbox ? { sandbox: true as const } : {}),
+  });
 }
 
 /** Linear takes a personal key bare and an OAuth token as `Bearer`. */

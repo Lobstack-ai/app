@@ -1,3 +1,4 @@
+import { toolsFor } from '../builtin/server.js';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -27,7 +28,7 @@ const CATEGORY_IDS = CONNECTOR_CATEGORIES.map((c) => c.id);
 const NO_BRAND = new Set(['filesystem', 'http-mcp', 'stdio-mcp']);
 
 /** Nobody new can log in to these today, so they are kept for the day that changes and never shown. */
-const SHUT = ['ebay', 'figma', 'pen-dev', 'read-ai', 'shopify', 'whatsapp', 'zoominfo'];
+const SHUT = ['figma', 'pen-dev', 'read-ai', 'shopify', 'whatsapp', 'zoominfo'];
 
 describe('the connector library', () => {
   it('asks nobody to make an app or fetch a client ID: a person logs in, and that’s all', () => {
@@ -41,12 +42,17 @@ describe('the connector library', () => {
     const waiting = offeredCatalog().filter((e) => e.status === 'requested').map((e) => e.kind);
     // The relay can already log people in to these; the app shows each as soon as its key is in.
     const ready = ['asana', 'dropbox', 'gmail', 'gong', 'google-calendar', 'google-drive', 'hootsuite', 'hubspot', 'meta-ads', 'salesforce', 'salesloft', 'x', 'zoom'];
-    for (const k of ready) {
-      expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
-      expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
+    for (const k of ready) expect(catalogEntry(k)?.url, k).toMatch(/^https:/);
+    // Their own servers let nobody new in, or don't exist: Lobstack's own server calls their API.
+    const ours = ['ebay', 'facebook-pages', 'instagram', 'quickbooks'];
+    for (const k of ours) {
+      const e = catalogEntry(k)!;
+      expect(e, k).toMatchObject({ auth: 'signin', transport: 'stdio' });
+      const offered = toolsFor(k, { LOBSTACK_LOGIN_TOKEN: 't', LOBSTACK_LOGIN_COMPANY: '123456' }).map((t) => t.name);
+      expect(e.sampleTools, k).toEqual(offered);
     }
-    // Their own servers let nobody new in, or don't exist: Lobstack's side is still to build.
-    expect(waiting.filter((k) => !ready.includes(k)).sort()).toEqual(['facebook-pages', 'instagram', 'quickbooks']);
+    for (const k of [...ready, ...ours]) expect(RELAY_PROVIDER_FOR_KIND[k], k).toBe(k);
+    expect(waiting.filter((k) => !ready.includes(k)).sort()).toEqual(ours);
     expect(waiting.filter((k) => ready.includes(k)).sort()).toEqual(ready);
     for (const e of CONNECTOR_CATALOG.filter((x) => x.kind !== 'zapier' && x.kind !== 'make')) expect(`${e.blurb} ${e.pendingNote ?? ''}`, e.kind).not.toMatch(/Zapier/);
     for (const k of SHUT) expect(catalogEntry(k), k).toMatchObject({ legacy: true, status: 'requested' });
@@ -89,10 +95,9 @@ describe('the connector library', () => {
   });
 
   it('gives every hosted sign-in its https address', () => {
-    for (const e of CONNECTOR_CATALOG.filter((x) => x.auth === 'signin')) {
+    // The four ours calls itself have none (`ownApiRecipe`).
+    for (const e of CONNECTOR_CATALOG.filter((x) => x.auth === 'signin' && !['quickbooks', 'ebay', 'facebook-pages', 'instagram'].includes(x.kind))) {
       expect(e.transport, e.kind).toBe('http');
-      // Waiting on a vendor with no server of its own yet (Facebook Pages, eBay): no address to give.
-      if (e.status === 'requested' && !e.url) continue;
       expect(e.url, e.kind).toMatch(/^https:\/\//);
     }
     expect(catalogEntry('figma-desktop')?.url).toBe('http://127.0.0.1:3845/mcp');
@@ -483,7 +488,7 @@ describe('the second batch of recipes', () => {
   });
 
   it('refuses a waiting kind with no server, with its note', () => {
-    for (const kind of ['facebook-pages', 'ebay', 'pen-dev']) {
+    for (const kind of ['pen-dev']) {
       expect(validateConnectorConfig(kind, {}, {}), kind).toBe(catalogEntry(kind)?.pendingNote);
       expect(connectorSpec(kind, {}, {}), kind).toBeNull();
     }

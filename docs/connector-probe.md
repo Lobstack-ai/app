@@ -586,7 +586,7 @@ logs in at the company, and that's all. Read from each server's own metadata (no
 |---|---|---|
 | Our description at an address (a client ID metadata document) | Vercel, Zendesk | `https://www.lobstack.ai/oauth/client-metadata.json`, live since 2026-12-31. Vercel's page then says "Lobstack". Zendesk asks a person to log in before it reads the page, so it is not proven. Zendesk's is at `https://<company>.zendesk.com/mcp`, and its admin turns it on (early access). |
 | Lobstack's own app, through the relay | Gmail, Google Calendar, Google Drive, HubSpot, Asana, Zoom, Gong, Meta Ads, Salesforce, Salesloft, Hootsuite, X, Dropbox | One app per company in Lobstack's name, its two values in the website's environment. Not in the Store until then; it shows as a plain log-in as soon as they are in (`connector.catalog`), with no update. |
-| Lobstack's own app, and our side still to build | QuickBooks, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. |
+| Lobstack's own app, and our own server calling the company's API | QuickBooks, Facebook Pages, Instagram, eBay | Their servers let nobody new in, or don't exist. Ours runs on the person's computer (`server/src/builtin/rest.ts`, `quickbooks.ts`, `meta.ts`, `ebay.ts`), so what it reads never passes through lobstack.ai, which only makes and renews the log-in. QuickBooks reads only. Not proven with a real account yet. |
 | Already open | Scrap.io, Robinhood | Robinhood has one permission that includes trading, so it is a money connector: every trade asks. |
 | Not shown | Shopify, Figma (hosted), WhatsApp Business, pen.dev, Read AI, ZoomInfo | They pick who gets in, or their log-in doesn't open. |
 

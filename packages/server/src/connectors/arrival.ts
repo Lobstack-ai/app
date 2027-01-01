@@ -4,13 +4,16 @@
  * and is going back to (Brandon, 2026-12-30). lobstack.ai has the same page
  * for the apps connected through it (its lib/oauth-relay/pages.ts).
  *
- * No script. The wallpaper, the font and the company's mark are the window's
- * own files, served by the same address; where there is no window (an
- * API-only server) or the page comes from a listener of its own
- * (models/pageLogin.ts), the plain ground stands alone.
+ * No script. The wallpaper, the font and the company's mark are written into
+ * the page. They used to be asked for at the same address, where only a server
+ * with a window of its own has them: in the installed app every company was a
+ * letter on a plain ground (Monid, 2026-12-31). The installed app carries them
+ * in `arrival/` (scripts/package-daemon.mjs).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resourceDir } from '../config.js';
 import { CONNECTOR_CATALOG } from './catalog.js';
 
 export interface Arrival {
@@ -21,15 +24,37 @@ export interface Arrival {
   company?: string | null;
 }
 
-/** What the page may load, wherever it is sent from. */
-export const ARRIVAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'";
+/** Where the pictures are: beside the installed app's daemon, with a server's own window, or in this repository. */
+function picturesDir(): string | null {
+  const packaged = resourceDir();
+  return [packaged && join(packaged, 'arrival'), process.env.HARNESS_UI_DIR, fileURLToPath(new URL('../../../ui/public', import.meta.url))].find((d) => d && existsSync(join(d, 'marks'))) ?? null;
+}
+const kept = new Map<string, string | null>();
+/** One of them, as base64. A page is still a page without it. */
+function bytes(name: string): string | null {
+  let got = kept.get(name);
+  if (got === undefined) {
+    const dir = picturesDir();
+    try {
+      got = dir ? readFileSync(join(dir, name)).toString('base64') : null;
+    } catch {
+      got = null;
+    }
+    kept.set(name, got);
+  }
+  return got;
+}
+const file = (name: string, type: string): string => `url(data:${type};base64,${bytes(name) ?? ''})`;
 
-const STYLE = `
-  @font-face { font-family: Familjen Grotesk; src: url(/fonts/familjen-grotesk-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+/** What the page may load, wherever it is sent from. */
+export const ARRIVAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+
+const style = (): string => `
+  @font-face { font-family: Familjen Grotesk; src: ${file('fonts/familjen-grotesk-latin.woff2', 'font/woff2')} format("woff2"); font-weight: 400 700; font-display: swap; }
   :root { color-scheme: light dark; --ink: #14161d; --soft: #454a5c; --tile: #fff; --edge: rgba(27,36,86,.12); --ok: #2f7a55; --warn: #95651a;
-          --ground: url(/desktop/drift-light.webp) 60% 100% / cover no-repeat, linear-gradient(160deg, #e6ebff, #c3cdf5); }
+          --ground: ${file('desktop/drift-light.webp', 'image/webp')} 60% 100% / cover no-repeat, linear-gradient(160deg, #e6ebff, #c3cdf5); }
   @media (prefers-color-scheme: dark) { :root { --ink: #f3f4f9; --soft: #b3b8ca; --tile: #fff; --edge: rgba(255,255,255,.14); --ok: #7fb894; --warn: #e0b064;
-          --ground: url(/desktop/drift-dark.webp) 60% 100% / cover no-repeat, linear-gradient(200deg, #232c66, #0a0d1c 45%, #05060b); } }
+          --ground: ${file('desktop/drift-dark.webp', 'image/webp')} 60% 100% / cover no-repeat, linear-gradient(200deg, #232c66, #0a0d1c 45%, #05060b); } }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: 48px clamp(24px, 9vw, 144px); background: var(--ground); color: var(--ink);
          font: 17px/1.5 "Familjen Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
@@ -56,19 +81,18 @@ const OK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.6"/></svg>';
 const NO = '<svg viewBox="0 0 16 16"><path d="M8 3.6v5M8 12.2v.1"/></svg>';
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 
-/** The company's mark among the window's files, when it has one. */
-function markFile(company: string, uiDir: string | null | undefined): string | null {
-  if (!uiDir) return null;
-  const kind = CONNECTOR_CATALOG.find((e) => e.label === company)?.kind.replace(/-hosted$/, '') ?? company.toLowerCase();
-  return /^[a-z0-9-]+$/.test(kind) && existsSync(join(uiDir, 'marks', `${kind}.svg`)) ? `/marks/${kind}.svg` : null;
+/** The company's mark, or null when it has none of its own. */
+export function companyMark(company: string): string | null {
+  const kind = CONNECTOR_CATALOG.find((e) => e.label === company)?.kind.replace(/-hosted$/, '') ?? company.toLowerCase().replace(/\s+/g, '');
+  return /^[a-z0-9-]+$/.test(kind) ? bytes(`marks/${kind}.svg`) : null;
 }
 
-export function arrivalHtml(a: Arrival, uiDir?: string | null): string {
+export function arrivalHtml(a: Arrival): string {
   const us = `<div class="tile us">${LOBSTACK}</div>`;
-  const file = a.company ? markFile(a.company, uiDir) : null;
-  const them = a.company ? `<div class="tile">${file ? `<img src="${file}" alt="">` : esc(a.company.charAt(0).toUpperCase())}</div><div class="join"><span>${a.ok ? OK : NO}</span></div>` : '';
+  const mark = a.company ? companyMark(a.company) : null;
+  const them = a.company ? `<div class="tile">${mark ? `<img src="data:image/svg+xml;base64,${mark}" alt="">` : esc(a.company.charAt(0).toUpperCase())}</div><div class="join"><span>${a.ok ? OK : NO}</span></div>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(a.title)}</title><style>${STYLE}</style></head>
+<title>${esc(a.title)}</title><style>${style()}</style></head>
 <body><main><div class="pair ${a.ok ? 'ok' : 'no'}" aria-hidden="true">${them}${us}</div><h1>${esc(a.title)}</h1><p>${esc(a.message)}</p></main></body></html>`;
 }

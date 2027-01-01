@@ -879,13 +879,14 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     "kind": "quickbooks",
     "label": "QuickBooks",
     "blurb": "Profit and loss, cash flow, invoices and transactions in QuickBooks Online.",
-    "transport": "http",
-    "url": "https://mcp.quickbooks.intuit.com/mcp",
+    "transport": "stdio",
     "fields": [],
     "sampleTools": [
-      "profit-loss-quickbooks-account",
-      "cash-flow-quickbooks-account",
-      "company-info"
+      "quickbooks_company",
+      "quickbooks_profit_and_loss",
+      "quickbooks_cash_flow",
+      "quickbooks_invoices",
+      "quickbooks_transactions"
     ],
     "category": "banking",
     "auth": "signin",
@@ -896,8 +897,8 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     "risk": "money",
     "money": true,
     "tier": "standard",
-    "blocker": "vendor",
-    "pendingNote": "Intuit registers only partners it has configured, and has no configuration for Lobstack yet. Waiting on Intuit to add Lobstack as a partner.",
+    "blocker": "lobstack-app",
+    "pendingNote": "Lobstack’s own QuickBooks app isn’t switched on yet.",
     "examples": [
       "What was our profit last quarter?",
       "Which invoices are more than 30 days overdue?",
@@ -1108,11 +1109,18 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
   {
     "kind": "instagram",
     "label": "Instagram",
-    "blurb": "Your Instagram business or creator account: posts, insights and publishing, through Meta’s own server.",
-    "transport": "http",
-    "url": "https://mcp.facebook.com/instagram",
+    "blurb": "Your Instagram business or creator account: posts, comments, results and publishing.",
+    "transport": "stdio",
     "fields": [],
-    "sampleTools": [],
+    "sampleTools": [
+      "instagram_account",
+      "instagram_posts",
+      "instagram_post_results",
+      "instagram_account_results",
+      "instagram_comments",
+      "instagram_reply_to_comment",
+      "instagram_publish"
+    ],
     "category": "social",
     "auth": "signin",
     "status": "requested",
@@ -1122,12 +1130,12 @@ export const MORE_CATALOG: ConnectorCatalogEntry[] = [
     ],
     "risk": "publishes",
     "tier": "standard",
-    "blocker": "vendor",
-    "pendingNote": "Meta lets only approved apps sign in to its Instagram server, and refuses Lobstack’s today. Waiting on Meta’s approval.",
+    "blocker": "lobstack-app",
+    "pendingNote": "Lobstack’s own Instagram app isn’t switched on yet.",
     "examples": [
       "Which of my posts did best this month?",
       "Draft a caption for this photo",
-      "How many followers did I gain this week?"
+      "How many people saw my posts this week?"
     ]
   },
   {

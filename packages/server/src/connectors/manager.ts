@@ -21,6 +21,7 @@ import {
   bearer,
   needsRefresh,
   readStoredOAuth,
+  endSignIn,
   refreshStoredOAuth,
   signInProblem,
   writeStoredOAuth,
@@ -523,6 +524,38 @@ function botTokenRecipe(server: 'telegram' | 'discord'): Recipe {
     toSpec: (name, _c, s) => {
       const { command, args } = builtinServerCommand();
       return { name, transport: 'stdio', own: true, command, args: [...args, `--server=${server}`], env: { [envKey]: (s.botToken ?? '').trim() } };
+    },
+  };
+}
+
+/**
+ * A company with no server for us to log in to, but an API that takes the
+ * person's log-in: our own server calls it (builtin/quickbooks.ts, ebay.ts,
+ * meta.ts). The token is renewed before the run, as a hosted one is.
+ */
+function ownApiRecipe(server: 'quickbooks' | 'ebay' | 'facebook-pages' | 'instagram'): Recipe {
+  const label = (): string => catalogEntry(server)?.label ?? server;
+  return {
+    validate: (_c, s) => {
+      const oauth = readStoredOAuth(s);
+      if (oauth && server === 'quickbooks' && !oauth.company) return `${label()} didn’t say which company to use. Press Log in again.`;
+      return signInProblem(oauth, label());
+    },
+    toSpec: (name, _c, s) => {
+      const oauth = readStoredOAuth(s);
+      const { command, args } = builtinServerCommand();
+      return {
+        name,
+        transport: 'stdio',
+        own: true,
+        command,
+        args: [...args, `--server=${server}`],
+        env: {
+          LOBSTACK_LOGIN_TOKEN: oauth?.tokens.access_token ?? '',
+          ...(oauth?.company ? { LOBSTACK_LOGIN_COMPANY: oauth.company } : {}),
+          ...(oauth?.sandbox ? { LOBSTACK_LOGIN_SANDBOX: '1' } : {}),
+        },
+      };
     },
   };
 }
@@ -1070,7 +1103,7 @@ const RECIPES: Record<string, Recipe> = {
   wordpress: hostedRecipe('wordpress'),
   gong: hostedRecipe('gong'),
   salesloft: hostedRecipe('salesloft'),
-  quickbooks: hostedRecipe('quickbooks'),
+  quickbooks: ownApiRecipe('quickbooks'),
   hubspot: hostedRecipe('hubspot'),
   robinhood: hostedRecipe('robinhood'),
   mercury: hostedRecipe('mercury'),
@@ -1291,11 +1324,11 @@ const RECIPES: Record<string, Recipe> = {
   zoom: hostedRecipe('zoom'),
   x: hostedRecipe('x'),
   'meta-ads': hostedRecipe('meta-ads'),
-  instagram: hostedRecipe('instagram'),
+  instagram: ownApiRecipe('instagram'),
   whatsapp: hostedRecipe('whatsapp'),
   shopify: hostedRecipe('shopify'),
-  'facebook-pages': waitingRecipe('facebook-pages'),
-  ebay: waitingRecipe('ebay'),
+  'facebook-pages': ownApiRecipe('facebook-pages'),
+  ebay: ownApiRecipe('ebay'),
   'pen-dev': waitingRecipe('pen-dev'),
   'http-mcp': {
     validate: (c) => (/^https?:\/\//.test(str(c.url)) ? null : 'A http(s) URL is required.'),
@@ -1437,6 +1470,12 @@ export class ConnectorManager {
    * the tokens for next time; if the old token has lapsed meanwhile, the
    * connector is skipped for this run with the reason.
    */
+  /** Somebody is disconnecting this: end the log-in with the company, where it asks for that. Call it before the vault entry goes. */
+  async endSignIn(credentialRef: string): Promise<void> {
+    const oauth = readStoredOAuth(await this.vault.get(credentialRef));
+    if (oauth) void endSignIn(oauth, relayOrigin(loadProduct().oauthRelay), this.checkDeps.fetch);
+  }
+
   async refreshSignIns(connectorIds: readonly Id[]): Promise<void> {
     await Promise.all(connectorIds.map((id) => this.refreshOne(id)));
   }

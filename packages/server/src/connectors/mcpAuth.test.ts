@@ -16,6 +16,7 @@ import { createHttpServer } from '../httpServer.js';
 import { createLogger, log, setLogger } from '../logger.js';
 import { dispatch, type RpcDeps } from '../rpc.js';
 import { forgetSecretsForRedaction, memoryVault, type SecretVault } from '../vault.js';
+import { CONNECTOR_CATALOG } from './catalog.js';
 import { ConnectorManager } from './manager.js';
 import {
   MCP_CALLBACK_PATH,
@@ -971,14 +972,22 @@ describe('the https hand-back, misconfigured', () => {
 });
 
 describe('the page the browser ends on', () => {
-  it('shows whose page it was, says nothing it was handed as anything but words, and loads only this address’s files', () => {
-    const ui = join(import.meta.dirname, '../../../ui/public');
-    const html = callbackHtml({ status: 200, title: '<b>Linear</b> is connected', message: 'ok', company: 'Linear' }, ui);
-    expect(html).toContain('src="/marks/linear.svg"');
+  it('shows whose page it was, says nothing it was handed as anything but words, and asks nobody for anything', () => {
+    const html = callbackHtml({ status: 200, title: '<b>Linear</b> is connected', message: 'ok', company: 'Linear' });
     expect(html).toContain('&lt;b&gt;Linear');
-    expect(html).not.toMatch(/<script|https?:\/\/(?!www\.w3\.org)/);
-    /* No window here, or a company with no mark: its letter. */
-    expect(callbackHtml({ status: 400, title: 'x', message: 'y', company: 'Linear' })).toContain('<div class="tile">L</div>');
-    expect(callbackHtml({ status: 400, title: 'x', message: 'y', company: '../../etc' }, ui)).toContain('<div class="tile">.</div>');
+    /* All of it is in the page: the installed app has no window to ask (Monid showed an M there, 2026-12-31). */
+    expect(html).not.toMatch(/<script|https?:\/\/|url\((?!data:\w+\/[\w-]+;base64,\w)|src="(?!data:image\/svg\+xml;base64,\w)/);
+    expect(callbackHtml({ status: 400, title: 'x', message: 'y', company: '../../etc' })).toContain('<div class="tile">.</div>');
+  });
+
+  it('shows every app’s own logo, and never a letter for one a person can log in to', () => {
+    const people = [...CONNECTOR_CATALOG.filter((e) => e.auth === 'signin' && !e.legacy).map((e) => e.label), 'OpenRouter', 'Hugging Face'];
+    expect(people.length).toBeGreaterThan(100);
+    for (const company of people) {
+      const html = callbackHtml({ status: 200, title: `${company} is connected`, message: 'ok', company });
+      const kind = CONNECTOR_CATALOG.find((e) => e.label === company)?.kind.replace(/-hosted$/, '') ?? company.toLowerCase().replace(' ', '');
+      const mark = readFileSync(join(import.meta.dirname, `../../../ui/public/marks/${kind}.svg`)).toString('base64');
+      expect(html.includes(`base64,${mark}"`), company).toBe(true);
+    }
   });
 });

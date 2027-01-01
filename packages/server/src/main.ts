@@ -1199,7 +1199,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     speak: (id, frame, end) => speaker.redeem(id, frame, end),
     mcpCallback: async (params) => {
       const page = pageAnswer(params) ?? (await mcpSignIn.callback(params));
-      return { status: page.status, html: callbackHtml(page, config.uiDir) };
+      return { status: page.status, html: callbackHtml(page) };
     },
     clientDocument: () => (away ? clientDocument(new URL(away.callback).origin) : null),
   });
