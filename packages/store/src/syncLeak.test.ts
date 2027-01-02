@@ -44,6 +44,7 @@ const LOCAL_ONLY_TABLES: Record<string, string> = {
   bot_score_day: 'derived scorecards, rebuilt locally',
   bot_table_access: 'data tables do not sync in phase 1',
   bot_wallet: 'spec §3.1: wallets stay local',
+  careful_mark: 'account sync is off for everybody; the marks have to travel with the conversations before it is turned on (server careful.ts)',
   chain_payment: 'spec §3.1: payments stay local',
   computer_action: 'spec §3.1: desktop action audit stays local',
   connector: 'spec §3.1: connector config and credential refs stay local',
