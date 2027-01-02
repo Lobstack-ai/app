@@ -96,7 +96,7 @@ import { brokenNodeReason } from './nodeRuntime.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.14.2';
+const DAEMON_VERSION = '0.14.3';
 
 /**
  * The daemon.
