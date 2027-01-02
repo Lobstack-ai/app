@@ -199,6 +199,7 @@ import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
 import type { ReviewService } from './review.js';
 import type { JobService } from './jobs.js';
+import { Careful } from './careful.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
 import { redact, rememberSecretForRedaction, vaultUpdate, type SecretVault } from './vault.js';
@@ -2022,6 +2023,9 @@ export const handlers: HandlerMap = {
       deps.bus.emit('bot.updated', { bot: updated });
     }
     deps.store.connectors.remove(p.connectorId);
+    if (!deps.store.connectors.list().some((c) => c.kind === connector.kind)) {
+      for (const id of new Careful(deps.store).disconnected(connector.kind)) deps.bus.emit('memory.changed', { scope: 'bot', scopeId: id });
+    }
     return { ok: true };
   },
 

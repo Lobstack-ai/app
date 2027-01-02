@@ -34,9 +34,12 @@
 import { historyLink, type Bot, type Channel, type Id, type LocalToolSpec, type Message, type Thread } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { LEFT_OUT, type CarefulReads } from './careful.js';
 import { redact } from './vault.js';
 
 export interface ChannelToolContext {
+  /** What of other conversations this session may read (careful.ts). Absent: all of it. */
+  careful?: CarefulReads;
   store: Store;
   bus: EventBus;
   bot: Bot;
@@ -163,16 +166,21 @@ export function buildChannelTools(ctx: ChannelToolContext): LocalToolSpec[] {
         const c = channel(a.channel);
         const one = thread(c, a.thread);
         const limit = Math.max(1, Math.min(READ_MAX, Math.floor(Number(a.limit) || 20)));
-        const threads = one ? [one] : [...store.threads.listByChannel(c.id)].sort((x, y) => y.lastActiveAt.localeCompare(x.lastActiveAt));
+        const asked = one ? [one] : [...store.threads.listByChannel(c.id)].sort((x, y) => y.lastActiveAt.localeCompare(x.lastActiveAt));
         const picked: Array<{ m: Message; t: Thread }> = [];
-        for (const t of threads) {
+        let left = false;
+        for (const t of asked) {
           if (picked.length >= limit) break;
+          if (ctx.careful && !ctx.careful.thread(t.id)) {
+            left = true;
+            continue;
+          }
           const said = store.messages.listByThread(t.id).filter((m) => m.bodyMd.trim());
           picked.push(...said.slice(-(limit - picked.length)).map((m) => ({ m, t })));
         }
         picked.sort((x, y) => x.m.createdAt.localeCompare(y.m.createdAt));
-        if (picked.length === 0) return { channel: shown(c), messages: [], note: 'Nothing has been said there yet.' };
-        return { channel: shown(c), messages: picked.map(({ m, t }) => render(m, t)) };
+        if (picked.length === 0) return { channel: shown(c), messages: [], note: left ? LEFT_OUT : 'Nothing has been said there yet.' };
+        return { channel: shown(c), ...(left ? { leftOut: LEFT_OUT } : {}), messages: picked.map(({ m, t }) => render(m, t)) };
       },
     },
 

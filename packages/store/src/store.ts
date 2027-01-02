@@ -39,6 +39,7 @@ import { makeRunRepo } from './repos/runs.js';
 import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeAlarmRepo } from './repos/alarms.js';
+import { makeCarefulRepo } from './repos/careful.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
 import { makeSpaceRepo } from './repos/spaces.js';
 import { makeOutsideAccessRepo } from './repos/outsideAccess.js';
@@ -243,6 +244,7 @@ function storeOver(db: Database.Database, opts: OpenStoreOptions, applied: reado
   const trust = makeTrustRepo(db);
   const grants = makeAutonomyGrantRepo(db);
   const alarms = makeAlarmRepo(db);
+  const careful = makeCarefulRepo(db);
   const folderGrants = makeFolderGrantRepo(db);
   const spaces = makeSpaceRepo(db);
   const outsideAccess = makeOutsideAccessRepo(db);
@@ -409,6 +411,7 @@ function storeOver(db: Database.Database, opts: OpenStoreOptions, applied: reado
     grants,
     folderGrants,
     alarms,
+    careful,
     spaces,
     outsideAccess,
     milestones,

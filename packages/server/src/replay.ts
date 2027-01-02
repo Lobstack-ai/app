@@ -354,6 +354,7 @@ export class ReplayService {
       this.deps.runtime,
       {
         threadId: `replay-judge-${p.run.id}`,
+        alsoFrom: [p.run.threadId],
         bot,
         system: JUDGE_SYSTEM,
         prompt: judgePrompt({ prompt: p.run.prompt, corrections: p.corrections, baseline, candidate, swap }),

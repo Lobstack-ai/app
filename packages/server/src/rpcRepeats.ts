@@ -123,7 +123,7 @@ async function make(deps: RpcDeps, dir: string, job: RepeatedJob): Promise<Repea
   let best: { program: string; card: string; tried: JobTried[] } | null = null;
   let again = '';
   for (let i = 0; i < TRIES; i += 1) {
-    const reply = (await askLightModel(deps.runtime, { threadId: store.channels.dmFor(bot.id, bot.name).id, bot: { ...bot, modelPolicy: { ...bot.modelPolicy, light: bot.modelPolicy.primary } }, system, prompt: base + again }, WRITE_MS, { store, source: 'writing' }))?.trim();
+    const reply = (await askLightModel(deps.runtime, { threadId: store.channels.dmFor(bot.id, bot.name).id, alsoFrom: job.runs.flatMap((id) => store.runs.get(id)?.threadId ?? []), bot: { ...bot, modelPolicy: { ...bot.modelPolicy, light: bot.modelPolicy.primary } }, system, prompt: base + again }, WRITE_MS, { store, source: 'writing' }))?.trim();
     if (!reply) {
       if (best) break;
       return { ok: false, problem: `${bot.name}’s model didn’t answer. Try again in a moment.` };

@@ -46,9 +46,12 @@
 
 import { historyLink, isEditableText, MAX_DOC_BYTES, wrapToolOutput, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';
 import type { Store } from '@harness/store';
+import type { CarefulReads } from './careful.js';
 import { ExtractionFailed, extractableKindFor, runWorker, type ExtractableKind, type Extractor } from './extract.js';
 
 export interface LibraryToolContext {
+  /** What of other conversations this session may read (careful.ts). Absent: all of it. */
+  careful?: CarefulReads;
   store: Store;
   botId: Id;
   threadId: Id;
@@ -187,8 +190,9 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     }
     const attached = store.attachments.listReadable(scope).map((r) => fromAttachment(r.attachment, r.threadId));
     const all = [...[...bySeries.values()].map((s) => fromArtifact(s.artifact, s.threadId, s.ids.size, s.botId)), ...attached];
+    const open = ctx.careful ? all.filter((e) => e.threadId === threadId || ctx.careful!.sees(e.threadId)) : all;
     const here = (e: Entry): number => (e.threadId === threadId ? 0 : 1);
-    return all.sort((a, b) => here(a) - here(b) || b.createdAt.localeCompare(a.createdAt));
+    return open.sort((a, b) => here(a) - here(b) || b.createdAt.localeCompare(a.createdAt));
   }
 
   /**
@@ -430,6 +434,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
           ...(elsewhere(e) ? { from: elsewhere(e) } : {}),
           link: linkTo(e),
         };
+        ctx.careful?.thread(e.threadId);
         const words = await wordsOf(e);
         if ('note' in words) return { ...about, note: words.note };
         const { text } = words;

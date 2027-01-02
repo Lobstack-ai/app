@@ -300,7 +300,7 @@ export class ReviewService {
 
     const answer = await askLightModel(
       this.opts.runtime!,
-      { threadId: runs[0]!.threadId, bot, system: 'You review an AI teammate’s recent work. Reply with JSON only.', prompt: input.prompt },
+      { threadId: runs[0]!.threadId, alsoFrom: runs.map((r) => r.threadId), bot, system: 'You review an AI teammate’s recent work. Reply with JSON only.', prompt: input.prompt },
       MODEL_TIMEOUT_MS,
       { store: this.store, source: 'review' },
       this.opts.life?.signal,

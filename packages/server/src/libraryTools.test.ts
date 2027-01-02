@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Bot, Id, LocalToolSpec } from '@harness/core';
-import { openStore } from '@harness/store';
+import { openStore, type Store } from '@harness/store';
+import { Careful, type CarefulReads } from './careful.js';
 import { markdownToDocx } from './docx.js';
 import { buildLibraryTools, READ_CHUNK_CHARS } from './libraryTools.js';
 
@@ -18,7 +19,7 @@ const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 /* Stand-in content hashes, unique across tests: extracted text is cached by hash, as a real hash allows. */
 let n = 0;
 
-function world() {
+function world(careful?: (store: Store, threadId: Id) => CarefulReads) {
   const store = openStore({ file: ':memory:', workspaceName: 'Lobstack' });
   const bot = store.bots.create({ name: 'Prospecting', role: '', systemPrompt: '' });
   const channel = store.channels.create({ kind: 'channel', name: 'growth', memberBotIds: [bot.id] });
@@ -32,7 +33,7 @@ function world() {
     return store.artifacts.create({ runId: run.id, messageId: message.id, kind: 'file', title, name, mediaType, bytes: data?.length ?? 0, sha256: sha });
   };
   const tools = new Map<string, LocalToolSpec>(
-    buildLibraryTools({ store, botId: bot.id, threadId, readBytes: (sha) => blobs.get(sha) ?? null }).map((t) => [t.name, t]),
+    buildLibraryTools({ ...(careful ? { careful: careful(store, threadId) } : {}), store, botId: bot.id, threadId, readBytes: (sha) => blobs.get(sha) ?? null }).map((t) => [t.name, t]),
   );
   const read = (args: unknown) => tools.get('read_library_file')!.handler(args) as Promise<Record<string, unknown>>;
   const list = (args: unknown = {}) => tools.get('list_library_files')!.handler(args) as Promise<{ files: Array<Record<string, unknown>> }>;
@@ -55,6 +56,28 @@ function postDocument(w: ReturnType<typeof world>) {
   );
   return { md, docx };
 }
+
+describe('a file from a conversation that read Gmail', () => {
+  const made = (may: boolean) => {
+    const w = world((store, t) => new Careful(store).reads(t, may));
+    const there = w.store.threads.create({ channelId: w.channel.id, botId: w.bot.id, title: 'Mail' }).id;
+    const file = w.post(w.bot, there, 'venue.md', 'Venue', 'text/markdown', Buffer.from('Dana: 3,050'));
+    w.store.careful.mark(there, 'gmail');
+    return { w, file };
+  };
+  it('is not there for an AI that may not read it', async () => {
+    const { w, file } = made(false);
+    expect((await w.list()).files).toEqual([]);
+    await expect(w.read({ file: file.id })).rejects.toThrow();
+  });
+  it('marks the conversation it is read in, and only when it is read', async () => {
+    const { w, file } = made(true);
+    expect((await w.list()).files).toHaveLength(1);
+    expect(w.store.careful.apps(w.threadId)).toEqual([]);
+    expect((await w.read({ file: file.id }))['text']).toContain('3,050');
+    expect(w.store.careful.apps(w.threadId)).toEqual(['gmail']);
+  });
+});
 
 describe('read_library_file', () => {
   it('finding nothing says where it looked, and that a shared file may be in a connected app', async () => {

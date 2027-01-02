@@ -47,6 +47,7 @@
 import type {
   AgentRuntime,
   AuthStatus,
+  Id,
   ModelDescriptor,
   RuntimeCapabilities,
   RuntimeEngine,
@@ -58,8 +59,10 @@ import type {
   StartSessionSpec,
 } from '@harness/core';
 
+import { carefulNames, isCarefulApp } from '@harness/core';
 import { MultiplexRuntime, type EngineRoute, type Pause, type Wait } from '@harness/runtime';
 
+import { carefulRefusal, mayReadCareful } from './careful.js';
 import { log } from './logger.js';
 import type { ModelsService } from './models/service.js';
 
@@ -150,11 +153,32 @@ export class RuntimeHost implements AgentRuntime {
   }
 
   async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.router.startSession(this.plans ? await this.plans.sessionModel(spec) : spec);
+    return this.router.startSession(await this.placed(spec));
   }
 
   async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.router.resumeSession(sessionId, this.plans ? await this.plans.sessionModel(spec) : spec);
+    return this.router.resumeSession(sessionId, await this.placed(spec));
+  }
+
+  /** Each open workspace: the apps a conversation of its own has read. */
+  private readonly readers = new Set<(threadId: Id) => readonly string[]>();
+
+  /** A workspace opens; the answer lets go of it when it closes. */
+  watchCareful(apps: (threadId: Id) => readonly string[]): () => void {
+    this.readers.add(apps);
+    return () => void this.readers.delete(apps);
+  }
+
+  /**
+   * The model a session really runs on. Words from Gmail and the like go only
+   * to an AI that may read them (careful.ts), whoever asked for the session.
+   */
+  private async placed(spec: StartSessionSpec): Promise<StartSessionSpec> {
+    const from = [spec.threadId, ...(spec.alsoFrom ?? [])].flatMap((t) => [...this.readers].flatMap((r) => r(t)));
+    const apps = [...new Set([...from, ...spec.mcpServers.map((s) => s.name)])].filter(isCarefulApp);
+    const at = this.plans ? await this.plans.sessionModel(spec, apps.length > 0) : spec;
+    if (apps.length && !mayReadCareful(at.model, this.engine)) throw new Error(carefulRefusal(carefulNames(apps)));
+    return at;
   }
 
   /** To the engine in force; a no-op for one that has nothing to tell (only the Gateway does). */

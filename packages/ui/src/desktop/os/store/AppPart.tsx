@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Bot, Connector, ConnectorCatalogEntry } from '@harness/core';
+import { CAREFUL_NOTE, isCarefulApp, type Bot, type Connector, type ConnectorCatalogEntry } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { readConnector, toolLabel, whoseAccount } from '../../../lib/connector.js';
@@ -18,6 +18,7 @@ export function AppAgents({ connector, name }: { connector: Connector; name: str
   const bots = state.bots.filter((b) => !b.archived);
   return (
     <Blk id="who" title="Who Can Use It" note="Nobody can, until you say so. Changes count from its next message">
+      {isCarefulApp(connector.kind) ? <p className={p('muted')} style={{ margin: '0 0 12px' }}>{CAREFUL_NOTE}</p> : null}
       <div className={p('gl')}>
         {bots.length === 0 ? <div className={p('gl-r muted')}>No agents yet. The first one you make can have it</div> : null}
         {bots.map((b) => {
