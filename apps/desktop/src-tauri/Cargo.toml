@@ -1,6 +1,6 @@
 [package]
 name = "harness-desktop"
-version = "0.14.2"
+version = "0.14.3"
 description = "Lobstack — the computer where AI does the work"
 license = "Apache-2.0"
 edition = "2021"
