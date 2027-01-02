@@ -69,10 +69,10 @@ export function relayOrigin(fromProduct: string | null, env = process.env.HARNES
  * Apps whose keys are on lobstack.ai and that stay off here until they are safe to use.
  *
  * QuickBooks: Intuit's terms (in force 2026-12-12) let a customer's books reach
- * an AI company only when it has agreed in writing to Intuit's limits. Nothing
- * here keeps them from a person's own ChatGPT or Claude plan yet, in the run
- * itself, in the side jobs or in what one agent tells another. Take it out of
- * this set when that is built. `LOBSTACK_TRY=quickbooks` is for our own test
+ * an AI company only when it has agreed in writing to Intuit's limits. They
+ * are kept off a person's own plan now (careful.ts), and it stays here until
+ * Intuit has approved the app and the agreements are in place.
+ * `LOBSTACK_TRY=quickbooks` is for our own test
  * with Intuit's made-up company.
  */
 const HELD: ReadonlySet<OAuthProvider> = new Set<OAuthProvider>(['quickbooks']);

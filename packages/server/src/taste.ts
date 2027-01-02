@@ -118,7 +118,7 @@ export class TasteService {
         if (mine.length >= 4 && threadId) {
           const text = await askLightModel(
             runtime,
-            { threadId, bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
+            { threadId, alsoFrom: mine.flatMap((e) => (e.runId ? (this.store.runs.get(e.runId)?.threadId ?? []) : [])), bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
             MODEL_TIMEOUT_MS,
             { store: this.store, source: 'taste' },
             this.opts.life?.signal,

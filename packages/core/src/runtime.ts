@@ -191,8 +191,10 @@ export interface StartSessionSpec {
    * opens a session has to.
    */
   hold?: () => Promise<void>;
-  /** Our thread id. Carried through for correlation only. */
+  /** Our thread id. For correlation, and for what this conversation has read (server careful.ts). */
   threadId: Id;
+  /** Other conversations whose words are in the prompt, for a side job that reads several (server careful.ts). */
+  alsoFrom?: readonly Id[];
   botId: Id;
   /** Fully composed: base prompt + bot profile + workspace knowledge. */
   systemPrompt: string;

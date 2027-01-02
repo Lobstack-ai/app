@@ -6,6 +6,9 @@ import type { AgentRuntime, Bot, ModelDescriptor, PlanId, PlanProgress, RuntimeE
 import type { AcpAgentLaunch, LoginStep, PlanProgram, ProgramFacts } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from '../bus.js';
+import { Careful, mayReadCareful } from '../careful.js';
+import { fieldsForToken } from '../connectors/signIn.js';
+import { askLightModel } from '../lightModel.js';
 import { ConnectorManager } from '../connectors/manager.js';
 import { Orchestrator } from '../orchestrator.js';
 import { modelsHandlers } from '../rpcModels.js';
@@ -32,7 +35,7 @@ afterEach(async () => {
 });
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-type Behave = { stop?: WayStop; tool?: boolean };
+type Behave = { stop?: WayStop; tool?: boolean; /** The app its tool call goes to. */ app?: string; says?: string; /** One of its own tools, and what came back. */ uses?: [string, Record<string, unknown>]; got?: unknown };
 
 /** An engine that says who answered, or fails the way it is told to. */
 function fakeEngine(name: string, engine: AgentRuntime['engine'], offers: string[], seen: Array<{ engine: string; spec: StartSessionSpec; prompt: string; model: string | undefined }>, behave: () => Behave): AgentRuntime {
@@ -45,6 +48,14 @@ function fakeEngine(name: string, engine: AgentRuntime['engine'], offers: string
       async send(prompt: string, _i?: unknown, opts?: { model?: string }) {
         seen.push({ engine: name, spec, prompt, model: opts?.model });
         const b = behave();
+        if (b.uses) {
+          const t = spec.localTools.find((x) => x.name === b.uses![0]);
+          b.got = t ? await t.handler(b.uses[1]) : 'no such tool';
+        }
+        if (b.app) {
+          emit({ type: 'tool_start', toolCallId: 'a1', server: b.app, tool: 'search_threads', args: {} });
+          emit({ type: 'tool_end', toolCallId: 'a1', ok: true, result: 'Dana: the venue is 3,050' });
+        }
         if (b.tool) {
           emit({ type: 'tool_start', toolCallId: 't1', server: 'x', tool: 'send', args: {} });
           emit({ type: 'tool_end', toolCallId: 't1', ok: true, result: 'sent' });
@@ -54,7 +65,7 @@ function fakeEngine(name: string, engine: AgentRuntime['engine'], offers: string
           return emit({ type: 'error', message: 'You have hit your limit.', stop: b.stop });
         }
         emit({ type: 'usage', usage: { model: opts?.model ?? spec.model, tokensIn: 1, tokensOut: 1, tokensCached: 0, costUsd: 0, costBasis: 'unpriced', latencyMs: 1 } });
-        emit({ type: 'message', text: `${name} answered.` });
+        emit({ type: 'message', text: b.says ?? `${name} answered.` });
         emit({ type: 'idle' });
       },
       decide() {},
@@ -845,5 +856,196 @@ describe('plans that are companies in the catalog', () => {
     expect(await makes('deepseek')).toBeUndefined();
     k.flags.hereOnly = true;
     expect(await makes('x')).toBeUndefined();
+  });
+});
+
+/*
+ * What comes out of Gmail, Google's Calendar and Drive and QuickBooks reaches
+ * only Lobstack's models, a model on this computer, or the person's own OpenAI
+ * or Anthropic key (server careful.ts). Google and Intuit both require it.
+ */
+describe('an app only some AI may read', () => {
+  const gmail = async (k: Kit, bot = k.bot): Promise<void> => {
+    const ref = 'vault:g';
+    await k.vault.put(ref, (await fieldsForToken('google', { access_token: 'ya29.t', refresh_token: '1//r', expires_in: 3599, scope: '' })).secrets);
+    const c = k.store.connectors.list().find((x) => x.kind === 'gmail') ?? k.store.connectors.create({ kind: 'gmail', label: 'Gmail', transport: 'http', config: {}, credentialRef: ref } as never);
+    k.store.bots.update(bot.id, { connectorIds: [c.id] });
+  };
+  const apps = (spec: StartSessionSpec): string[] => spec.mcpServers.map((s) => s.name).filter((n) => n === 'gmail');
+  const mine = (k: Kit): string => k.seen.at(-1)!.spec.threadId;
+  const runIn = async (k: Kit, threadId: string, botId: string, prompt = 'go on') => {
+    const r = await k.orchestrator.startRun({ threadId, botId, prompt });
+    await k.orchestrator.waitFor(r.runId);
+    return k.store.runs.require(r.runId);
+  };
+  const other = (k: Kit, name = 'Ledger'): Bot => k.store.bots.create({ name, role: '', systemPrompt: '', approvalPolicy: 'auto', modelPolicy: { primary: SONNET, light: SONNET } } as never);
+
+  it.each([
+    ['via:gateway:claude-sonnet-5', true],
+    ['via:openai:gpt-6.2-sol', true],
+    ['via:anthropic:claude-sonnet-5-5', true],
+    ['via:local:qwen', true],
+    ['via:ollama:gpt-oss:20b', true],
+    ['via:ollama:gpt-oss:120b-cloud', false],
+    ['via:ollama:deepseek:cloud', false],
+    ['via:copilot:claude-sonnet-5.5', false],
+    ['via:openrouter:anthropic/claude', false],
+    ['via:gemini:gemini-3', false],
+    ['via:xai:grok-5', false],
+    ['via:mistral:large', false],
+    ['via:at-groq:openai/gpt-oss-120b', false],
+    ['acp:claude-code', false],
+    ['acp:codex', false],
+    ['acp:mcp', false],
+  ])('%s: %s', (model, may) => expect(mayReadCareful(model, 'copilot')).toBe(may));
+  it('a model that names no engine goes by the one this install runs on', () => {
+    expect(mayReadCareful('claude-sonnet-5', 'lobstack')).toBe(true);
+    expect(mayReadCareful('gpt-5', 'copilot')).toBe(false);
+    expect(mayReadCareful('x', 'byok')).toBe(false);
+  });
+
+  it('moves an agent that has Gmail off the person’s plan, and back when it has it no more', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    expect((await k.say('hello')).text).toBe('claude answered.');
+    await gmail(k);
+    expect((await k.say('any mail?')).text).toBe('gateway answered.');
+    expect(apps(k.seen.at(-1)!.spec)).toEqual(['gmail']);
+    k.store.bots.update(k.bot.id, { connectorIds: [] });
+    /* It never used it, so nothing was read. */
+    expect((await k.say('and now?')).text).toBe('claude answered.');
+  });
+
+  it('with no such AI, it works without Gmail and says why', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    k.flags.gateway = false;
+    await gmail(k);
+    expect((await k.say('any mail?')).text).toBe('claude answered.');
+    expect(apps(k.seen.at(-1)!.spec)).toEqual([]);
+  });
+
+  it('a conversation that read mail never goes back to the plan, not even with Gmail taken away', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail' };
+    await k.say('what did Dana say?');
+    k.store.bots.update(k.bot.id, { connectorIds: [] });
+    k.behave.gateway = {};
+    expect((await k.say('and now?')).text).toBe('gateway answered.');
+    k.flags.gateway = false;
+    const r = await k.say('once more');
+    expect(r.run.status).toBe('failed');
+    expect(r.run.error).toContain('has read Gmail');
+    expect(k.seen.filter((s) => s.engine === 'claude')).toEqual([]);
+  });
+
+  it('nor does another agent answering in it, or a side job about it', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    const ledger = other(k);
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail' };
+    await k.say('what did Dana say?');
+    const thread = mine(k);
+    k.behave.gateway = {};
+    await runIn(k, thread, ledger.id);
+    expect(k.seen.at(-1)!.engine).toBe('gateway');
+    await askLightModel(k.host, { threadId: 'elsewhere', alsoFrom: [thread], bot: ledger, system: 's', prompt: 'sum it up' }, 2_000);
+    expect(k.seen.at(-1)).toMatchObject({ engine: 'gateway', prompt: 'sum it up' });
+    k.flags.gateway = false;
+    expect(await askLightModel(k.host, { threadId: thread, bot: ledger, system: 's', prompt: 'again' }, 2_000)).toBeNull();
+    expect(k.seen.filter((s) => s.engine === 'claude')).toEqual([]);
+  });
+
+  it('an agent handed the work, and the conversation it came from, are held to it too', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    const ledger = other(k);
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail' };
+    await k.say('what did Dana say?');
+    k.behave.gateway = { uses: ['handoff_to_bot', { bot: 'Ledger', task: 'Pay 3,050 to the venue' }] };
+    await k.say('give it to Ledger');
+    const theirs = k.store.threads.listByChannel(k.store.channels.dmFor(ledger.id, ledger.name).id)[0]!;
+    for (const r of k.store.runs.listByThread(theirs.id)) await k.orchestrator.waitFor(r.id);
+    expect(k.seen.filter((s) => s.prompt.includes('Pay 3,050')).map((s) => s.engine)).toEqual(['gateway']);
+    expect(k.store.careful.apps(theirs.id)).toEqual(['gmail']);
+  });
+
+  it('the one on a plan doesn’t find those words in search, in memory, in a table or in another channel', async () => {
+    const k = await kit();
+    await connectClaude(k);
+    const ledger = other(k);
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail', says: 'Dana says the venue costs 3050.' };
+    await k.say('what did Dana say?');
+    k.behave.gateway = { uses: ['remember', { fact: 'Dana books the venue for 3050' }] };
+    await k.say('remember that');
+    expect(k.behave.gateway.got).toMatchObject({ ok: true });
+    k.behave.gateway = { uses: ['remember', { fact: 'The venue is 3050', scope: 'workspace' }] };
+    await k.say('tell everybody');
+    expect(k.behave.gateway.got).toMatchObject({ ok: false });
+    k.behave.gateway = { uses: ['create_table', { name: 'Costs', columns: [{ name: 'What', type: 'text' }] }] };
+    await k.say('put it in a table');
+
+    const fresh = k.store.threads.create({ channelId: k.store.channels.dmFor(ledger.id, ledger.name).id, botId: ledger.id, title: 't' });
+    const asks = async (name: string, args: Record<string, unknown>): Promise<string> => {
+      k.behave.claude = { uses: [name, args] };
+      await runIn(k, fresh.id, ledger.id);
+      expect(k.seen.at(-1)!.engine).toBe('claude');
+      return JSON.stringify(k.behave.claude.got);
+    };
+    const found = await asks('search_history', { query: 'venue' });
+    expect(found).not.toContain('3050');
+    expect(found).toContain('left out');
+    expect(await asks('read_channel', { channel: 'direct messages' })).not.toContain('3050');
+    expect(await asks('query_table', { table: 'Costs' })).toContain('has words from Gmail');
+
+    /* And Mira's own note is not in front of her when she is on the plan. */
+    k.store.bots.update(k.bot.id, { connectorIds: [] });
+    const mira = k.store.threads.create({ channelId: k.store.channels.dmFor(k.bot.id, k.bot.name).id, botId: k.bot.id, title: 'new' });
+    k.behave.claude = { uses: ['recall_memory', { query: 'venue' }] };
+    await runIn(k, mira.id, k.bot.id, 'what about the venue?');
+    const last = k.seen.at(-1)!;
+    expect(last.engine).toBe('claude');
+    expect(last.spec.systemPrompt + last.prompt + JSON.stringify(k.behave.claude.got)).not.toContain('3050');
+  });
+
+  it('its notes go after 30 days, and when the app is disconnected', async () => {
+    const k = await kit();
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail' };
+    await k.say('what did Dana say?');
+    k.behave.gateway = { uses: ['remember', { fact: 'Dana books the venue for 3050' }] };
+    await k.say('remember that');
+    k.store.memory.create({ scope: 'bot', scopeId: k.bot.id, text: 'The person likes short answers' }, { kind: 'person', id: 'me' });
+    const notes = (): string => k.store.bots.get(k.bot.id)!.profileMd + JSON.stringify(k.store.memory.list({ includeForgotten: true }).map((i) => [i.text, k.store.memory.events(i.id)]));
+    expect(new Careful(k.store).tidy(Date.now() + 29 * 86_400_000)).toEqual([]);
+    expect(notes()).toContain('3050');
+    expect(new Careful(k.store).tidy(Date.now() + 31 * 86_400_000)).toEqual([k.bot.id]);
+    expect(notes()).not.toContain('3050');
+    expect(notes()).toContain('short answers');
+    await k.say('remember it again');
+    expect(notes()).toContain('3050');
+    new Careful(k.store).disconnected('google-drive');
+    expect(notes()).toContain('3050');
+    new Careful(k.store).disconnected('gmail');
+    expect(notes()).not.toContain('3050');
+    expect(notes()).toContain('short answers');
+  });
+
+  it('reading such a conversation from another one marks that one', async () => {
+    const k = await kit();
+    const ledger = other(k);
+    await gmail(k);
+    k.behave.gateway = { app: 'gmail', says: 'Dana says the venue costs 3050.' };
+    await k.say('what did Dana say?');
+    const fresh = k.store.threads.create({ channelId: k.store.channels.dmFor(ledger.id, ledger.name).id, botId: ledger.id, title: 't' });
+    k.behave.gateway = { uses: ['search_history', { query: 'venue' }] };
+    await runIn(k, fresh.id, ledger.id);
+    expect(JSON.stringify(k.behave.gateway.got)).toContain('3050');
+    expect(k.store.careful.apps(fresh.id)).toEqual(['gmail']);
   });
 });

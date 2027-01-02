@@ -2361,6 +2361,29 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 69,
+    name: 'careful_mark',
+    /*
+     * Conversations, notes and tables with words from Gmail, Google Calendar,
+     * Google Drive or QuickBooks in them (server careful.ts). Conversations
+     * from before are marked by the calls they made.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE careful_mark (
+          of_id TEXT NOT NULL,
+          app   TEXT NOT NULL,
+          at    TEXT NOT NULL,
+          PRIMARY KEY (of_id, app)
+        ) WITHOUT ROWID;
+        INSERT OR IGNORE INTO careful_mark (of_id, app, at)
+          SELECT DISTINCT run.thread_id, tool_call.server, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          FROM tool_call JOIN run ON run.id = tool_call.run_id
+          WHERE tool_call.server IN ('gmail', 'google-calendar', 'google-drive', 'quickbooks');
+      `);
+    },
+  },
 ];
 
 /**

@@ -43,6 +43,10 @@ import { inRoom } from './room.js';
 /** Wire separator between a server name and its tool. */
 export const NS = '__';
 
+/** The server wants the person's own answer, through a form this client doesn't show (MCP 2026-07-28 `MissingRequiredClientCapability`). */
+const WANTS_TO_ASK = -32021;
+const ASK_THERE = 'Error: not done. This app asks the person to confirm this itself, and Lobstack can’t show its question yet. Don’t try another way: tell the person what to do, so they can do it in the app.';
+
 const CONNECT_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 120_000;
 
@@ -535,7 +539,7 @@ export class McpPool {
     } catch (err) {
       return {
         ok: false,
-        text: filtered(redactWithSpec(`Error: ${err instanceof Error ? err.message : String(err)}`, entry.spec)),
+        text: (err as { code?: unknown } | null)?.code === WANTS_TO_ASK ? ASK_THERE : filtered(redactWithSpec(`Error: ${err instanceof Error ? err.message : String(err)}`, entry.spec)),
         images: [],
       };
     }

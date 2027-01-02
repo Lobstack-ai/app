@@ -9,6 +9,7 @@
  */
 
 import {
+  CAREFUL_READERS,
   MAKER_IDS,
   type CatalogModel,
   type CatalogOffer,
@@ -56,6 +57,7 @@ import type { ByokVendor } from '../providers.js';
 import { redact } from '../vault.js';
 import type { ModelsCatalog } from './catalog.js';
 import { addressOf } from './catalog.js';
+import { mayReadCareful } from '../careful.js';
 import { parseVia, sellerEngine, sellerOf, type EnginePool, type PoolEngine } from './engines.js';
 import { huggingFaceAgain, huggingFaceCan, huggingFaceLogin, huggingFaceOut, huggingFaceWho, LoggedOut, type HfLogin } from './huggingface.js';
 import { ASK_ABOUT, KEY_PLACES, SELLER_PLACES, type PlanKeys, type SellerKey } from './keys.js';
@@ -524,7 +526,7 @@ export class ModelsService {
    * have no say: the person never used the page and the agent names no pick,
    * so the engine this install runs on takes it, when it can.
    */
-  async waysForBot(bot: Bot, opts: { alone?: boolean } = {}): Promise<RunWays | null> {
+  async waysForBot(bot: Bot, opts: { alone?: boolean; careful?: boolean } = {}): Promise<RunWays | null> {
     const runtime = cleanRuntime(bot.runtime);
     if (runtime && !isOutsideAgentModel(runtime)) return null;
     const stored = this.storedFor(bot);
@@ -538,12 +540,16 @@ export class ModelsService {
     return this.o.base().engine === 'lobstack' && !(await this.o.gatewayOn().catch(() => false));
   }
 
-  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean; /** Not an old id left on an agent: this is what is wanted. */ picked?: boolean } = {}): Promise<RunWays | null> {
+  async waysForModel(stored: string, opts: { runtime?: string | null; side?: boolean; alone?: boolean; /** Only what may read Gmail and the like (careful.ts). */ careful?: boolean; /** Not an old id left on an agent: this is what is wanted. */ picked?: boolean } = {}): Promise<RunWays | null> {
     if (!opts.picked && !needsPlans(stored) && !this.s.used && !(await this.unpaid())) return null;
     const snap = await this.snapshot();
     let ways = waysFor(stored, snap).filter((w) => (this.refused.get(w.key) ?? 0) <= this.now);
     if (opts.runtime) ways = programFirst(opts.runtime, ways);
     if (opts.side) ways = ways.filter((w) => !isOutsideAgentModel(w.engineModel));
+    if (opts.careful && ways.length) {
+      ways = ways.filter((w) => mayReadCareful(w.engineModel, w.engine));
+      if (!ways.length) return { ways, none: `Only ${CAREFUL_READERS} can do this, because it reads an app like Gmail. Connect one in Settings › Models and Plans, or pick another model for this agent.` };
+    }
     if (opts.alone && ways.length) {
       const held = ways[0]!.paid.plan;
       ways = aloneWays(ways);
@@ -562,9 +568,9 @@ export class ModelsService {
   }
 
   /** A side job or an Astac program asking for a model by an agent's stored name. */
-  async sessionModel(spec: StartSessionSpec): Promise<StartSessionSpec> {
+  async sessionModel(spec: StartSessionSpec, careful = false): Promise<StartSessionSpec> {
     if (spec.agentModel !== undefined || isOutsideAgentModel(spec.model) || spec.model.startsWith('via:')) return spec;
-    const found = await this.waysForModel(spec.model, { side: spec.side === true });
+    const found = await this.waysForModel(spec.model, { side: spec.side === true, careful });
     if (!found) return spec;
     const way = found.ways[0];
     if (!way) throw new Error(found.none);

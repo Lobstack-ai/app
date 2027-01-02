@@ -20,7 +20,8 @@ import { ledgerFields } from './usageLedger.js';
  */
 export async function askLightModel(
   runtime: AgentRuntime,
-  input: { threadId: Id; bot: Bot; prompt: string; system: string },
+  /** `alsoFrom`: other conversations whose words are in the prompt (careful.ts). */
+  input: { threadId: Id; bot: Bot; prompt: string; system: string; alsoFrom?: readonly Id[] },
   timeoutMs: number,
   ledger?: { store: Store; source: Exclude<ModelCallSource, 'turn'> },
   /**
@@ -48,6 +49,7 @@ export async function askLightModel(
       mcpServers: [],
       localTools: [],
       side: true,
+      ...(input.alsoFrom?.length ? { alsoFrom: input.alsoFrom } : {}),
     });
     /* Closing the session is how a call that has been told to stop actually stops. */
     const stop = (): void => void session.close().catch(() => undefined);

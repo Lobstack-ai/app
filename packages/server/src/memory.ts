@@ -91,6 +91,8 @@ export function recallForTurn(
     repoId?: string | null;
     /** False for a replay: recall as normal, record no use. Default true. */
     record?: boolean;
+    /** False for a note this turn's AI may not read (careful.ts). */
+    may?: (item: MemoryItem) => boolean;
   },
 ): TurnRecall {
   try {
@@ -103,7 +105,7 @@ export function recallForTurn(
     if (input.repoId) scopes.push({ scope: 'repo', scopeId: input.repoId });
     const hits: RecallHit[] = store.memory.search(input.query, { scopes, limit: 24 });
     if (userMemory) hits.push(...userMemory.search(input.query, { scopes: [{ scope: 'user', scopeId: USER_SCOPE_ID }], limit: 12 }));
-    const fresh = hits.filter((h) => !input.exclude.has(h.item.id));
+    const fresh = hits.filter((h) => !input.exclude.has(h.item.id) && (input.may?.(h.item) ?? true));
     const items = fitRecall(rankRecall(fresh));
     if (items.length === 0) return { block: '', items: [] };
 

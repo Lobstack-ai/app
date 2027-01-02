@@ -1355,6 +1355,17 @@ export interface ConnectorCheckReport {
   checkedAt: string | null;
 }
 
+/**
+ * Tools whose server asks the person itself, every time, through a form this
+ * app can't show yet (Google's MCP elicitation guide). They could only fail, so
+ * no agent is offered them.
+ */
+const ASKS_ITSELF: Readonly<Record<string, readonly string[]>> = {
+  gmail: ['trash_message', 'trash_thread'],
+  'google-drive': ['trash_file', 'share_file', 'request_access'],
+  'google-calendar': ['delete_event'],
+};
+
 export class ConnectorManager {
   constructor(
     private store: Store,
@@ -1431,7 +1442,7 @@ export class ConnectorManager {
         const prefix = `${built.spec.name}/`;
         const off = opts.toolsOff.filter((t) => t.startsWith(prefix)).map((t) => t.slice(prefix.length));
         if (off.length) {
-          built.spec.excludeTools = off;
+          built.spec.excludeTools = [...(built.spec.excludeTools ?? []), ...off];
           if (built.spec.tools) built.spec.tools = built.spec.tools.filter((t) => !off.includes(t));
         }
       }
@@ -1554,6 +1565,8 @@ export class ConnectorManager {
     // the thing being asked for.
     const spec = connectorSpec(connector.kind, config, secrets, ctx);
     if (!spec) return { spec: null, error: 'Not configured.' };
+    const asks = ASKS_ITSELF[connector.kind];
+    if (asks) spec.excludeTools = [...asks];
     return { spec, error: null };
   }
 

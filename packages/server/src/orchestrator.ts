@@ -36,6 +36,9 @@ import {
   composeConversationContext,
   withBackground,
   briefBlock,
+  CAREFUL_READERS,
+  carefulNames,
+  isCarefulApp,
   composeSystemPrompt,
   fitMemory,
   scanForInjection,
@@ -133,6 +136,7 @@ import {
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
+import { Careful, LEFT_OUT, carefulRefusal, mayReadCareful } from './careful.js';
 import { recallForTurn, systemMemory } from './memory.js';
 import { ledgerFields } from './usageLedger.js';
 import { sampleMemory } from './perf.js';
@@ -736,6 +740,10 @@ export class Orchestrator {
   /** The clock that rings (alarms.ts). Made after this, which its follow-ups start. */
   private alarms: Alarms | null = null;
 
+  /** Who may read what came from Gmail and the like (careful.ts). */
+  private readonly careful: Careful;
+  private unwatchCareful: (() => void) | null = null;
+
   constructor(
     private store: Store,
     private runtime: AgentRuntime,
@@ -843,7 +851,10 @@ export class Orchestrator {
        */
       checkpoints?: Checkpoints | null;
     },
-  ) {}
+  ) {
+    this.careful = new Careful(store);
+    this.unwatchCareful = (runtime as { watchCareful?: (apps: (id: Id) => readonly string[]) => () => void }).watchCareful?.((id) => this.careful.apps(id)) ?? null;
+  }
 
   /** Wire in the dispatcher. See the field. */
   attachAlarms(alarms: Alarms): void {
@@ -1608,6 +1619,7 @@ export class Orchestrator {
       if (this.keepable(run)) continue;
       this.store.runs.finish(run.id, 'failed', reason);
     }
+    this.unwatchCareful?.();
   }
 
   /**
@@ -2217,13 +2229,28 @@ export class Orchestrator {
   private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
     /* Who can make a picture or a video now, for what the tools say about it (makeMedia/tools.ts). */
     if (this.plans) await this.plans.making.look();
-    if (active.engine || !this.plans) return;
-    const found = await this.plans.waysForBot(bot, { alone: active.unattended });
-    if (!found) return;
-    const [first, ...rest] = found.ways;
-    if (!first) throw new Error(found.none);
-    active.way = first;
-    active.waysLeft = rest;
+    /* Gmail and the like are read only by an AI that may (careful.ts): one this agent has, before the one it would use otherwise. */
+    for (const id of this.careful.tidy()) this.bus.emit('memory.changed', { scope: 'bot', scopeId: id });
+    const read = this.careful.apps(active.threadId);
+    const has = bot.connectorIds.some((id) => isCarefulApp(this.store.connectors.get(id)?.kind ?? ''));
+    if (!active.engine && this.plans) {
+      const alone = active.unattended;
+      let found = await this.plans.waysForBot(bot, { alone, careful: has || read.length > 0 });
+      /* Nothing of that kind, and nothing read yet: it works as it always does, without those apps. */
+      if (found && !found.ways.length && !read.length && has) found = await this.plans.waysForBot(bot, { alone });
+      if (found) {
+        const [first, ...rest] = found.ways;
+        if (!first) throw new Error(read.length ? carefulRefusal(carefulNames(read), bot.name) : found.none);
+        active.way = first;
+        active.waysLeft = rest;
+      }
+    }
+    if (read.length && !this.mayRead(active, bot)) throw new Error(carefulRefusal(carefulNames(read), bot.name));
+  }
+
+  /** Whether what runs this turn may read Gmail and the like. */
+  private mayRead(active: ActiveRun, bot: Bot): boolean {
+    return mayReadCareful(active.engine ?? active.way?.engineModel ?? engineModel(bot), this.runtime.engine);
   }
 
   /** Its session, on the way chosen; a way that can't even be opened (its program gone, its key taken back) gives its place to the next. */
@@ -2329,6 +2356,7 @@ export class Orchestrator {
       repoId: bot.repoId,
       // A replay reads memory as a real run would, and leaves no trace of it.
       record: !active.replay,
+      may: this.careful.reads(thread.id, this.mayRead(active, bot)).note,
     });
     /* A note saved from outside content is in front of the model now: the turn has read it (core taint.ts). */
     if (recalled.items.some((i) => isUnverifiedNote(i.text))) this.taintRun(active, TAINT_REASONS.note);
@@ -2786,8 +2814,12 @@ export class Orchestrator {
     const replayed = active.replay?.memory
       ? withReplayMemory({ profileMd: bot.profileMd, knowledgeMd: storedWorkspace.knowledgeMd }, active.replay.memory)
       : null;
-    const workspace = replayed ? { ...storedWorkspace, knowledgeMd: replayed.knowledgeMd } : storedWorkspace;
+    let workspace = replayed ? { ...storedWorkspace, knowledgeMd: replayed.knowledgeMd } : storedWorkspace;
     if (replayed) bot = { ...bot, profileMd: replayed.profileMd };
+    /* Notes with words from Gmail and the like: only for an AI that may read them (careful.ts). */
+    const reader = this.mayRead(active, bot);
+    bot = { ...bot, profileMd: this.careful.notes(bot.profileMd, 'bot', bot.id, reader, thread.id) };
+    workspace = { ...workspace, knowledgeMd: this.careful.notes(workspace.knowledgeMd, 'workspace', workspace.id, reader, thread.id) };
     const channel = this.store.channels.get(thread.channelId);
     const teammates = this.store.bots
       .list()
@@ -2824,7 +2856,9 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds.filter((id) => this.filesInReach(id, thread.id, bot.id)), {
+    const mayRead = this.mayRead(active, bot);
+    const kept = mayRead ? [] : bot.connectorIds.map((id) => this.store.connectors.get(id)?.kind ?? '').filter(isCarefulApp);
+    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds.filter((id) => this.filesInReach(id, thread.id, bot.id) && (mayRead || !isCarefulApp(this.store.connectors.get(id)?.kind ?? ''))), {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       // Tools the person turned off for this agent are not in its toolset (migration 48).
       ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
@@ -2853,6 +2887,7 @@ export class Orchestrator {
       search: (await this.opts.webSearch?.()) ?? null,
       env: (await this.opts.browserEnv?.()) ?? {},
     });
+    if (kept.length) skipped.push(`${carefulNames(kept)}: only ${CAREFUL_READERS} can read it`);
     if (skipped.length > 0) {
       this.bus.emit('notice', {
         level: 'warn',
@@ -3039,6 +3074,7 @@ export class Orchestrator {
     const runsOn = active.way?.engineModel ?? engineModel(bot);
     let startHandoffRun!: LocalToolContext['startHandoffRun'];
     const localTools = buildLocalTools({
+      careful: this.careful.reads(thread.id, mayRead),
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
       isTainted: () => this.taintOf(current()) !== null,
@@ -3113,7 +3149,11 @@ export class Orchestrator {
        * engine turn open while it runs. See `awaitRuns` for what a deadline does
        * to a child that overruns it, which is nothing.
        */
-      awaitRuns: (runIds, timeoutMs) => this.awaitRuns(runIds, timeoutMs),
+      awaitRuns: async (runIds, timeoutMs) =>
+        (await this.awaitRuns(runIds, timeoutMs)).map((r) => {
+          const at = this.careful.threadOfRun(r.runId);
+          return at && !this.careful.reads(thread.id, mayRead).thread(at) ? { ...r, summary: LEFT_OUT } : r;
+        }),
       /*
        * The person's computer (E8.2): only when Labs is on here, this
        * computer has a driver, and somebody is watching. Never unattended --
@@ -3349,7 +3389,7 @@ export class Orchestrator {
       const posts = t.kind === 'artifact' || t.name === 'add_part';
       t.handler = async (args, shown) => redactStrings(await run(posts ? redactStrings(args, 0, redactKnown) : args, shown));
     }
-    const guarded = simulateLocalTools(allowed, {
+    const guarded = simulateLocalTools(allowed.map((t) => this.careful.guard(t, thread.id, mayRead)), {
       isDry: () => current().dryRun,
       policyFor: (ask) =>
         this.policyFor(bot.id, current(), ask, this.liveSessions.get(sessionKey(thread.id, bot.id))?.sessionRules ?? new Set()),
@@ -3683,6 +3723,8 @@ export class Orchestrator {
 
       case 'tool_start': {
         this.closeThinking(active);
+        /* Before the answer comes: every AI call for this conversation from here on is held to who may read it. */
+        if (isCarefulApp(event.server)) this.careful.mark(active.threadId, [event.server]);
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'tool',
@@ -4664,6 +4706,7 @@ export class Orchestrator {
       title: truncate(input.task, 60),
     });
     /* Work handed on is the same job: the same budget, the same folder, the same agents. */
+    this.careful.follow(input.fromThreadId, thread.id);
     const startedIn = this.store.spaces.of(input.fromThreadId);
     if (startedIn) this.store.spaces.put(thread.id, startedIn);
     this.bus.emit('thread.updated', { thread });

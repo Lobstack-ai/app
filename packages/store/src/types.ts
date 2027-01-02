@@ -832,6 +832,15 @@ export interface SpaceRepo {
   spentUsd(id: Id): number;
 }
 
+/** What has words in it from an app only some AI may read (repos/careful.ts). `id`: a conversation, a note or a table. */
+export interface CarefulRepo {
+  apps(id: Id): string[];
+  /** Kept once, and for good. */
+  mark(id: Id, app: string): void;
+  /** A note deleted, with its history. `memory.forget` keeps it so it can be restored. */
+  eraseNote(id: Id): void;
+}
+
 /** Alarms, reminders and follow-ups (repos/alarms.ts). */
 export interface AlarmRepo {
   /** What is set first, soonest first; then what rang and nobody has seen. */
@@ -1445,6 +1454,7 @@ export interface Store {
   readonly grants: AutonomyGrantRepo;
   readonly folderGrants: FolderGrantRepo;
   readonly alarms: AlarmRepo;
+  readonly careful: CarefulRepo;
   /** The desktop's workspaces (migration 71). */
   readonly spaces: SpaceRepo;
   /** Apps outside Lobstack using an agent (migration 61). See repos/outsideAccess.ts. */
